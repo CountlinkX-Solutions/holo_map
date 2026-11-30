@@ -39,6 +39,7 @@ defmodule HoloMap.API do
   | A question for the map, such as which features are in a box | `query_rendered_features/2`, `request/4` |
   | Zoom in on a clicked cluster | a layer's `expand_cluster_on_click`, or `expand_cluster/4` |
   | The points in a cluster | `get_cluster_leaves/4` |
+  | Locate the user from an action | `trigger_geolocate/1` |
 
   An imperative change lasts until the reconciler sets the same thing from the
   props: a paint or layout property when that property's declared value
@@ -176,6 +177,35 @@ defmodule HoloMap.API do
   """
   @spec resize(String.t()) :: :ok
   def resize(cid), do: Runtime.call(cid, "resize", [])
+
+  @doc """
+  Asks for the user's position, as a click on the map's
+  `HoloMap.Control.Geolocate` button does.
+
+      def action(:locate_me, _params, component) do
+        HoloMap.API.trigger_geolocate("explorer")
+        component
+      end
+
+  The answer arrives as the control's events: `on_geolocate` with the
+  position, or `on_error`. The browser asks the user for permission the
+  first time, as it does for a click. With `track_user_location`, the call
+  toggles following the user, as the button does: it starts following,
+  stops when it already follows, and brings the camera back to the user
+  when a move made it stop.
+
+  The control is found by kind. A map with no `HoloMap.Control.Geolocate`
+  logs a console warning and nothing happens. A map with several triggers
+  the first declared in the template, and logs a console warning, once per
+  map, naming that control's corner.
+
+  Like the other calls, it waits for the map to boot and for a style to
+  load. MapLibre sets the control up once the browser has said whether it
+  supports geolocation, and a trigger before then is tried again on each
+  animation frame for about a second, then dropped with a console warning.
+  """
+  @spec trigger_geolocate(String.t()) :: :ok
+  def trigger_geolocate(cid), do: Runtime.call(cid, "triggerGeolocate", [])
 
   @doc """
   Replaces the whole style.
