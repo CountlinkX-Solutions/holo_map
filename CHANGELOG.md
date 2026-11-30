@@ -126,6 +126,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   its own. Each carries the camera, as the other map events do, and a camera
   move the runtime makes for a camera prop reports none of them.
 - Layers report `on_mouse_over`, `on_mouse_out` and `on_touch_cancel`.
+- `HoloMap.Sprite` adds an icon sprite next to the style's own, with
+  MapLibre's `addSprite`, and a symbol layer names its icons
+  `"<id>:<icon>"`. A URL relative to the page is resolved against it, since
+  MapLibre takes only an absolute one. A new `url` replaces the sprite, and
+  the component's removal takes it off. A sprite whose `id` the style's
+  sprite uses is the style's, with a console warning, as a source or a layer
+  is. A style change keeps the sprite: a diff carries it into the new style,
+  after the new style's own, a style built from scratch has it added again,
+  and the style MapLibre builds again after a WebGL context loss holds it.
+- `HoloMap.Map` takes `glyphs`, a glyph server URL, and `font_faces`, font
+  files by the font name a layer's `text_font` names, for scripts a glyph
+  server cannot draw, as a URL or a list of `%{url: url, unicode_range:
+  ranges}`. Each replaces the style's own once the first style has loaded,
+  and as it changes, with `setGlyphs` and `setFontFaces`, and holds through
+  every style change and a WebGL context loss. Set to `nil`, the style's own
+  return. `HoloMap.Map`'s new section, Glyphs and font faces, has the
+  details.
 
 ### Changed
 

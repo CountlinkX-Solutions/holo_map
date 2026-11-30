@@ -224,6 +224,16 @@ draws, and nothing reports why. Register your own with `HoloMap.Image`:
 Order does not matter: the layer starts drawing once the image arrives. The same
 applies to `fill_pattern` and `line_pattern`.
 
+A whole set of icons comes as a sprite: one image and a JSON file naming each
+icon in it. `HoloMap.Sprite` adds one next to the style's own, and a layer
+names its icons with the sprite's `id` in front:
+
+```elixir
+<HoloMap.Sprite id="brand" url="/sprites/brand" />
+
+<HoloMap.Layer.Symbol id="shops" source="shops" layout={%{icon_image: "brand:shop"}} />
+```
+
 ## Showing a popup
 
 A popup in the template is open; closing it means not rendering it:

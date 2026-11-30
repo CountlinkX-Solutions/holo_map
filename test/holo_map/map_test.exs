@@ -244,6 +244,73 @@ defmodule HoloMap.MapTest do
     end
   end
 
+  describe "glyphs and font faces" do
+    @glyphs "https://fonts.example.com/{fontstack}/{range}.pbf"
+
+    defp map_spec(props) do
+      spec_for(render(HoloMap.Map, [cid: "m", style: "s.json"] ++ props), "map")
+    end
+
+    test "sends glyphs as the URL it is" do
+      assert map_spec(glyphs: @glyphs)["glyphs"] == @glyphs
+    end
+
+    test "sends font_faces as MapLibre's font faces, each font name as written" do
+      faces = %{
+        "Noto Sans Arabic" => "https://fonts.example.com/noto-arabic.woff2",
+        noto_sans_khmer: [
+          %{url: "https://fonts.example.com/khmer.ttf", unicode_range: ["U+1780-17FF"]},
+          %{"url" => "https://fonts.example.com/khmer-2.ttf", "unicode-range" => ["U+19E0-19FF"]}
+        ]
+      }
+
+      assert map_spec(font_faces: faces)["fontFaces"] == %{
+               "Noto Sans Arabic" => "https://fonts.example.com/noto-arabic.woff2",
+               "noto_sans_khmer" => [
+                 %{
+                   "url" => "https://fonts.example.com/khmer.ttf",
+                   "unicode-range" => ["U+1780-17FF"]
+                 },
+                 %{
+                   "url" => "https://fonts.example.com/khmer-2.ttf",
+                   "unicode-range" => ["U+19E0-19FF"]
+                 }
+               ]
+             }
+    end
+
+    # MapLibre's validation takes a URL or a list of faces, not one face.
+    test "sends a single font face as a list of one" do
+      faces = %{"Unifont" => %{url: "/fonts/unifont.woff2", unicode_range: ["U+0-FFFF"]}}
+
+      assert map_spec(font_faces: faces)["fontFaces"] == %{
+               "Unifont" => [%{"url" => "/fonts/unifont.woff2", "unicode-range" => ["U+0-FFFF"]}]
+             }
+    end
+
+    test "leaves out a font name set to nil, and font_faces with no name left" do
+      assert map_spec(font_faces: %{"Unifont" => nil, "Geist" => "/geist.woff2"})["fontFaces"] ==
+               %{"Geist" => "/geist.woff2"}
+
+      for props <- [
+            [],
+            [glyphs: nil, font_faces: nil],
+            [font_faces: %{}],
+            [font_faces: %{a: nil}]
+          ] do
+        assert Map.keys(map_spec(props)) == ["style"]
+      end
+    end
+
+    test "raises for font_faces that are not a map of names to faces" do
+      for faces <- [["/geist.woff2"], %{"Geist" => 3}, %{"Geist" => [3]}, %{1 => "/g.woff2"}] do
+        assert_raise ArgumentError, ~r/font_faces|font face/, fn ->
+          map_spec(font_faces: faces)
+        end
+      end
+    end
+  end
+
   describe "events" do
     test "encodes only the handlers that are set" do
       html =

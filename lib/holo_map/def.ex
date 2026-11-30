@@ -11,7 +11,7 @@ defmodule HoloMap.Def do
 
   | Attribute | Meaning |
   | --------- | ------- |
-  | `data-hm` | The kind of definition: `map` (rendered by `HoloMap.Map` itself), `source`, `layer`, `image`, `marker`, `popup`, `control`, `terrain`, `sky` |
+  | `data-hm` | The kind of definition: `map` (rendered by `HoloMap.Map` itself), `source`, `layer`, `image`, `sprite`, `marker`, `popup`, `control`, `terrain`, `sky` |
   | `data-hm-key` | Identity, unique among definitions of the same kind: a source and a layer may share one. Stable across re-renders; changing it is a remove plus an add |
   | `data-hm-spec` | The MapLibre specification, JSON-encoded |
   | `data-hm-events` | Event name to action-dispatch descriptor, JSON-encoded. A layer adds `"expand_cluster_on_click": true` for its `expand_cluster_on_click` |
@@ -82,9 +82,9 @@ defmodule HoloMap.Def do
   def map_cid!(nil) do
     raise ArgumentError,
           "a HoloMap definition component was rendered outside a <HoloMap.Map>. " <>
-            "Sources, layers, markers, popups, controls, terrain and sky must be nested " <>
-            "inside a <HoloMap.Map cid=\"...\">, which is what publishes the map's cid " <>
-            "to them through Hologram's Context."
+            "Sources, layers, images, sprites, markers, popups, controls, terrain and sky " <>
+            "must be nested inside a <HoloMap.Map cid=\"...\">, which is what publishes " <>
+            "the map's cid to them through Hologram's Context."
   end
 
   def map_cid!(cid) when is_binary(cid), do: cid

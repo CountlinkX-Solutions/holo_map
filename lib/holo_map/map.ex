@@ -198,34 +198,78 @@ defmodule HoloMap.Map do
   projection." once when it does. The sky's `atmosphere_blend` is the glow
   around a globe.
 
+  ## Glyphs and font faces
+
+  `glyphs` points the map's text at another glyph server, a URL with the
+  `{fontstack}` and `{range}` tokens MapLibre fills in. `font_faces` names
+  font files to draw text with, for scripts a glyph server cannot draw, such
+  as Arabic or Khmer, whose letters change shape with the marks and letters
+  next to them:
+
+      <HoloMap.Map
+        cid="explorer"
+        style={@style}
+        glyphs="https://fonts.example.com/{fontstack}/{range}.pbf"
+        font_faces={%{"Noto Sans Arabic" => "https://fonts.example.com/noto-arabic.woff2"}}
+      >
+
+  Each key of `font_faces` is a font name a symbol layer's `text_font` names,
+  sent as written. Its value is the URL of a font file, or a list of faces,
+  each a map with the `url` and the `unicode_range` it covers:
+
+      font_faces={%{"Noto Sans Regular" => [
+        %{url: "/fonts/NotoSansKhmer-Regular.ttf", unicode_range: ["U+1780-17FF"]},
+        %{url: "/fonts/NotoSansDevanagari-Regular.ttf", unicode_range: ["U+0900-097F"]}
+      ]}}
+
+  MapLibre draws a character with the first face of its font that covers it,
+  and takes the rest from the glyph server. It downloads a font file only once
+  a character the file covers is drawn, and skips a face it cannot load or
+  read, with a console warning.
+
+  Each replaces the style's own: `font_faces` is not merged with the font
+  faces a style declares. Both belong to the style in MapLibre, which has no
+  option for either. They are put in place once the first style has loaded,
+  and as they change, with `setGlyphs` and `setFontFaces`, and each change
+  lays the map's labels out again. A style change keeps them: every new
+  style, whether MapLibre diffs it or builds it from scratch, has them put in
+  place once it has loaded, before it draws, and after a WebGL context loss
+  MapLibre builds the style with them. Set to `nil`, they go back to the
+  style's own, or to none for a style without: with no glyphs, MapLibre draws
+  text with the fonts the device has. A `glyphs` URL MapLibre refuses, one
+  without its two tokens, is reported through `on_error`, and the map keeps
+  the glyphs it had. Neither fires a map event.
+
   ## Changing the style
 
   `style` applies as it changes, compared by value, so an inline style rendered
   again unchanged does nothing. MapLibre diffs the new style against the one on
-  the map, and the browser runtime carries every source and layer the
-  components declared into the new style, so only the basemap changes: the map
-  does not go blank, sources both styles share keep their tiles, and a sprite
-  and glyphs both styles use are not requested again. The components' layers
-  keep their template order, a `before_id` names a layer of the new style, and
-  each layer goes back to its props, losing whatever `HoloMap.API` set on it.
-  Images, terrain, sky, the feature state of the components' sources, the
-  `global_state` and the `projection` stay as they were. A new style the diff finds nothing to
-  change in leaves the map as it is, and one that fails MapLibre's validation
-  is reported through `on_error`, or the browser console, and the map keeps
-  the style it has.
+  the map, and the browser runtime carries every source, layer and
+  `HoloMap.Sprite` the components declared into the new style, so only the
+  basemap changes: the map does not go blank, sources both styles share keep
+  their tiles, and a sprite and glyphs both styles use are not requested
+  again. The components' layers keep their template order, a `before_id`
+  names a layer of the new style, and each layer goes back to its props,
+  losing whatever `HoloMap.API` set on it. Images, sprites, terrain, sky, the
+  feature state of the components' sources, the `global_state`, the
+  `projection`, `glyphs` and `font_faces` stay as they were. A new style the
+  diff finds nothing to change in leaves the map as it is, and one that fails
+  MapLibre's validation is reported through `on_error`, or the browser
+  console, and the map keeps the style it has.
 
-  A source or layer whose `id` the new style uses is the new style's, as on the
-  first style: its component adds nothing, the layers of such a source stay off
-  the map, and the browser runtime logs a warning naming them.
+  A source, layer or sprite whose `id` the new style uses is the new style's,
+  as on the first style: its component adds nothing, the layers of such a
+  source stay off the map, and the browser runtime logs a warning naming them.
 
   MapLibre builds the new style from scratch instead when it cannot diff it,
   for example when the new style sets `centerAltitude`, and when the change
   comes before the first style has loaded. The map then starts from an empty
-  style, and the components' sources, layers, images, terrain and sky are
-  declared again once it has loaded, over a style that starts with the
-  `global_state`, and the `projection` is put in place again. `HoloMap.API.set_style/3` with
-  `diff: false` asks for that on purpose. Either way, changes and `HoloMap.API`
-  calls made while the style changes wait for it.
+  style, and the components' sources, layers, images, sprites, terrain and
+  sky are declared again once it has loaded, over a style that starts with
+  the `global_state`, and the `projection`, `glyphs` and `font_faces` are put
+  in place again. `HoloMap.API.set_style/3` with `diff: false` asks for that
+  on purpose. Either way, changes and `HoloMap.API` calls made while the style
+  changes wait for it.
 
   ## Losing the WebGL context
 
@@ -235,11 +279,11 @@ defmodule HoloMap.Map do
   and draws nothing, and changes and `HoloMap.API` calls made meanwhile wait,
   as they do while a style changes. Once the context is back, MapLibre builds
   the style the map had again, from a copy it kept, and the components'
-  sources, layers, images, terrain and sky are theirs as they were, with what
-  `HoloMap.API` set on them. The `global_state` and the `projection` are the
-  ones the map declares, a `style` changed meanwhile is then diffed against
-  it, and a source or layer whose `id` the style held before stays the
-  style's, without a second warning. Feature state is gone, and so is a global
+  sources, layers, images, sprites, terrain and sky are theirs as they were,
+  with what `HoloMap.API` set on them. The `global_state`, the `projection`,
+  `glyphs` and `font_faces` are the ones the map declares, a `style` changed
+  meanwhile is then diffed against it, and a source, layer or sprite whose
+  `id` the style held before stays the style's, without a second warning. Feature state is gone, and so is a global
   state value set through `HoloMap.Runtime.call/3`, as on a style MapLibre
   builds from scratch. A context lost while a style is still loading leaves
   MapLibre nothing to build again, and the map stays blank until its `style`
@@ -277,6 +321,8 @@ defmodule HoloMap.Map do
   | `pixel_ratio` | number | Applies | Render at this ratio of canvas pixels to CSS pixels instead of the device's |
   | `projection` | string or list | Applies | `"mercator"`, `"globe"`, `"vertical-perspective"` or an expression. Wins over the style's projection. `nil` returns to it. See [Projection](#module-projection) |
   | `global_state` | map | Applies | Values the style's `global-state` expressions read, by name. A name set to `nil` or taken out goes back to the style's default. See [Global state](#module-global-state) |
+  | `glyphs` | string | Applies | Glyph server URL, with `{fontstack}` and `{range}`. Replaces the style's glyphs. `nil` returns to them. See [Glyphs and font faces](#module-glyphs-and-font-faces) |
+  | `font_faces` | map | Applies | Font files by font name, a URL or a list of `%{url: url, unicode_range: ranges}`. Replaces the style's font faces. `nil` returns to them. See [Glyphs and font faces](#module-glyphs-and-font-faces) |
   | `fade_duration` / `bearing_snap` / `track_resize` / `pitch_with_rotate` / `max_tile_cache_size` / `local_ideograph_font_family` / `validate_style` / `locale` | various | Build only | Passed straight through to MapLibre |
   | `options` | map | Build only, but see above | Raw MapLibre constructor options, merged last. Keys must be MapLibre's own camelCase names: `options={%{"maxCanvasSize" => [2048, 2048]}}`. A `"canvasContextAttributes"` map given here is merged with `antialias`, and its keys win |
   | `worker_url` | string | Build only | Where the application serves `maplibre-gl-worker.mjs`. Default `"/assets/maplibre-gl-worker.mjs?v=<MapLibre version>"`. See [The worker URL](#module-the-worker-url) |
@@ -433,7 +479,9 @@ defmodule HoloMap.Map do
     locale: "locale",
     worker_url: "workerUrl",
     global_state: "globalState",
-    projection: "projection"
+    projection: "projection",
+    glyphs: "glyphs",
+    font_faces: "fontFaces"
   ]
 
   prop :style, :any, required: true
@@ -475,6 +523,8 @@ defmodule HoloMap.Map do
   prop :worker_url, :string, default: nil
   prop :global_state, :map, default: nil
   prop :projection, :any, default: nil
+  prop :glyphs, :string, default: nil
+  prop :font_faces, :map, default: nil
 
   prop :options, :map, default: %{}
   prop :class, :string, default: nil
@@ -610,6 +660,8 @@ defmodule HoloMap.Map do
             worker_url: @worker_url,
             global_state: @global_state,
             projection: @projection,
+            glyphs: @glyphs,
+            font_faces: @font_faces,
             options: @options
           })}
           data-hm-events={HoloMap.Map.__events__(
@@ -716,6 +768,7 @@ defmodule HoloMap.Map do
     |> Map.put(:max_bounds, Spec.bounds(props.max_bounds))
     |> Map.put(:global_state, global_state(props.global_state))
     |> Map.put(:projection, projection(props.projection))
+    |> Map.put(:font_faces, font_faces(props.font_faces))
     |> Spec.take(@option_keys)
     |> Map.merge(options)
     |> Map.put("canvasContextAttributes", canvas_context_attributes(props.antialias, options))
@@ -761,6 +814,49 @@ defmodule HoloMap.Map do
     raise ArgumentError,
           "expected projection to be a projection name, such as \"globe\", or an expression, " <>
             "got: #{inspect(other)}"
+  end
+
+  # The style's `font-faces`: each font name a `text-font` can name, as
+  # written, with a font file's URL, or a list of faces, each a URL and the
+  # `unicode-range` it covers. A name set to nil is left out, as an unset prop
+  # is. MapLibre's validation takes a URL or a list, so a single face is sent
+  # as a list of one.
+  defp font_faces(nil), do: nil
+
+  defp font_faces(faces) when is_map(faces) do
+    named =
+      for {name, face} <- faces, not is_nil(face), into: %{} do
+        {font_name(name), font_face(face)}
+      end
+
+    if named == %{}, do: nil, else: named
+  end
+
+  defp font_faces(other) do
+    raise ArgumentError,
+          "expected font_faces to be a map of font names to font faces, got: #{inspect(other)}"
+  end
+
+  defp font_name(name) when is_binary(name), do: name
+  defp font_name(name) when is_atom(name), do: Atom.to_string(name)
+
+  defp font_name(name) do
+    raise ArgumentError,
+          "expected a font_faces name to be an atom or a string, got: #{inspect(name)}"
+  end
+
+  defp font_face(url) when is_binary(url), do: url
+  defp font_face(face) when is_map(face), do: [Spec.dasherize(face)]
+  defp font_face(faces) when is_list(faces), do: Enum.map(faces, &font_face_entry/1)
+  defp font_face(other), do: invalid_font_face(other)
+
+  defp font_face_entry(face) when is_map(face), do: Spec.dasherize(face)
+  defp font_face_entry(other), do: invalid_font_face(other)
+
+  defp invalid_font_face(other) do
+    raise ArgumentError,
+          "expected a font face to be a URL, a map with :url and :unicode_range, or a list " <>
+            "of such maps, got: #{inspect(other)}"
   end
 
   # MapLibre 5.0.0 moved `antialias` into `canvasContextAttributes`, the
