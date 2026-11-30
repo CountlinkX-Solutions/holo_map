@@ -164,6 +164,11 @@ defmodule HoloMap.Map do
   mercator for a style that declares none. A map without the prop draws with
   the style's projection, as MapLibre does.
 
+  MapLibre keeps the projection an expression made when it is asked for
+  `"globe"` next, and goes on drawing as the expression does. The browser
+  runtime puts mercator in place in between, unreported, so a prop that goes
+  from an expression to `"globe"` draws a globe.
+
   `HoloMap.Control.Globe` switches the projection as the user clicks it. The
   prop is put back only when its value changes, or the style does, as the
   camera props are: a render that leaves it as it was leaves the user's
@@ -174,11 +179,10 @@ defmodule HoloMap.Map do
   the prop, a click on `HoloMap.Control.Globe`, a style MapLibre diffs that
   changes the projection, and every style built from scratch, which puts one
   in place again. A style the prop replaces the projection of reports only
-  the prop's. Its payload is the camera, as for the other map
-  events, and `projection`, the projection's type as the prop takes it: a
-  name, or the expression. An action that writes it back into the state the
-  prop reads from changes nothing, and keeps that state in step with the
-  control:
+  the prop's. Its payload is the camera, as for the other map events, and
+  `projection`, the projection's type as the prop takes it: a name, or the
+  expression. An action that writes it back into the state the prop reads
+  from changes nothing, and keeps that state in step with the control:
 
       def action(:projection_changed, params, component) do
         put_state(component, :projection, params.projection)
