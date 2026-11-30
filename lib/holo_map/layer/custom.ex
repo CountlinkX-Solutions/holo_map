@@ -32,8 +32,10 @@ defmodule HoloMap.Layer.Custom do
   `options` crosses into the browser as JSON, so it holds what JSON can:
   maps, lists, strings, numbers, booleans and `nil`.
 
-  The runtime sets the object's `id` and `type`: the layer is `id`, whatever
-  the object says.
+  MapLibre sees the layer as the component's `id`, of type `"custom"`,
+  whatever the object holds. The runtime hands MapLibre a stand-in that
+  reads and writes the object and calls its methods on it, so the object
+  itself is not changed.
 
   ## Lifecycle
 

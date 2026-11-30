@@ -155,8 +155,9 @@ protocols before the first map boots, as the layout script does.
 `CustomLayerInterface`. MapLibre calls its `render(gl, frame)` on every
 frame, with the WebGL2 context, and its `onAdd(map, gl)` and
 `onRemove(map, gl)` as it goes on and off the map. `prerender` and
-`renderingMode` (`"2d"` or `"3d"`) are optional. The runtime sets the
-object's `id` and `type`.
+`renderingMode` (`"2d"` or `"3d"`) are optional. MapLibre sees the layer as
+the component's `id`, of type `"custom"`, whatever the object holds; the
+object itself is not changed.
 
 This one draws a translucent quad over the area its options give, in raw
 WebGL. The demo's JavaScript page runs a layer like it:
