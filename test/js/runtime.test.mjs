@@ -13,6 +13,7 @@ import { afterEach, describe, mock, test } from "node:test";
 
 import {
   dispatched,
+  invoke,
   logged,
   maplibre,
   mountMap,
@@ -310,7 +311,7 @@ describe("boot", () => {
       const handle = mountMap({ boot: false, events: FAILED });
       bootWithoutWebGL(handle);
 
-      runtime.invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
+      invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
 
       assert.equal(logged.warnings.length, 1);
       assert.match(logged.warnings[0], new RegExp(`could not build the map "${handle.cid}"`));
@@ -335,8 +336,8 @@ describe("boot", () => {
         events: FAILED,
       });
 
-      runtime.invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
-      runtime.invoke(handle.cid, "setPitch", [30]);
+      invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
+      invoke(handle.cid, "setPitch", [30]);
       handle.boot();
 
       assert.equal(logged.warnings.length, 1);
@@ -362,7 +363,7 @@ describe("boot", () => {
     await settle();
 
     handle.container.id = `hm--${handle.cid}`;
-    runtime.invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
+    invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
     handle.boot();
     handle.map.loadStyle();
 
@@ -538,7 +539,7 @@ describe("add", () => {
   test("runs HoloMap.API calls made before the style loads once it has", () => {
     const { cid, map } = mountMap();
 
-    runtime.invoke(cid, "jumpTo", [{ zoom: 4 }]);
+    invoke(cid, "jumpTo", [{ zoom: 4 }]);
     assert.deepEqual(map.callsTo("jumpTo"), []);
 
     map.loadStyle();
@@ -554,9 +555,9 @@ describe("add", () => {
     try {
       const handle = mountMap({ defs: [SOURCE, CIRCLES], boot: false });
 
-      runtime.invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
-      runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
-      runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 12]);
+      invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
+      invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
+      invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 12]);
       handle.boot();
       handle.map.loadStyle();
 
@@ -577,7 +578,7 @@ describe("add", () => {
     try {
       const handle = mountMap({ boot: false });
 
-      runtime.invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
+      invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
       mock.timers.tick(4999);
       assert.deepEqual(logged.warnings, []);
 
@@ -596,6 +597,47 @@ describe("add", () => {
   });
 });
 
+// HoloMap.Runtime.call/3 sends a call as one JSON string. Through Hologram's
+// interop, an atom named after a browser global, such as :top, would reach
+// MapLibre as that global; in JSON it is its name.
+describe("calls", () => {
+  test("hands MapLibre the arguments the call's JSON holds, a global's name as a string", () => {
+    const { cid, map } = loadedCitiesMap();
+
+    runtime.invoke(
+      cid,
+      JSON.stringify({
+        method: "setFeatureState",
+        args: [
+          { source: "cities", id: 7 },
+          { mode: "top", by: "self", label: "name", at: "status", missing: null },
+        ],
+      }),
+    );
+
+    assert.deepEqual(map.getFeatureState({ source: "cities", id: 7 }), {
+      mode: "top",
+      by: "self",
+      label: "name",
+      at: "status",
+      missing: null,
+    });
+    assert.deepEqual(logged.warnings, []);
+  });
+
+  test("ignores, with a warning, a call that names no method or whose arguments are no list", () => {
+    const { cid, map } = loadedCitiesMap();
+
+    runtime.invoke(cid, "{not json");
+    runtime.invoke(cid, JSON.stringify({ args: [{ zoom: 4 }] }));
+    runtime.invoke(cid, JSON.stringify({ method: "jumpTo", args: { zoom: 4 } }));
+
+    assert.deepEqual(map.callsTo("jumpTo"), []);
+    assert.equal(logged.warnings.length, 3);
+    logged.warnings.forEach((warning) => assert.match(warning, new RegExp(`"${cid}"`)));
+  });
+});
+
 // MapLibre takes a camera move's `easing` as a function of time, which JSON
 // cannot carry. HoloMap.API sends the name of a preset or a cubic Bézier
 // curve's control points, and the runtime builds the function.
@@ -604,7 +646,7 @@ describe("camera easing", () => {
   function easingOf(method, easing) {
     const handle = mountMap();
     handle.map.loadStyle();
-    runtime.invoke(handle.cid, method, [{ zoom: 4, duration: 800, easing }]);
+    invoke(handle.cid, method, [{ zoom: 4, duration: 800, easing }]);
 
     const [[options]] = handle.map.callsTo(method);
     assert.equal(options.zoom, 4);
@@ -651,7 +693,7 @@ describe("camera easing", () => {
       logged.warnings.length = 0;
       const handle = mountMap();
       handle.map.loadStyle();
-      runtime.invoke(handle.cid, "easeTo", [{ zoom: 4, easing }]);
+      invoke(handle.cid, "easeTo", [{ zoom: 4, easing }]);
 
       assert.deepEqual(handle.map.callsTo("easeTo"), [[{ zoom: 4 }, {}]]);
       assert.equal(logged.warnings.length, 1);
@@ -663,10 +705,9 @@ describe("camera easing", () => {
   test("hands a call without an easing over as it is", () => {
     const handle = mountMap();
     handle.map.loadStyle();
-    const options = { zoom: 4, duration: 800 };
-    runtime.invoke(handle.cid, "flyTo", [options]);
+    invoke(handle.cid, "flyTo", [{ zoom: 4, duration: 800 }]);
 
-    assert.equal(handle.map.callsTo("flyTo")[0][0], options);
+    assert.deepEqual(handle.map.callsTo("flyTo"), [[{ zoom: 4, duration: 800 }, {}]]);
   });
 });
 
@@ -1969,9 +2010,9 @@ describe("style reload", () => {
   // As a rebuild does: the rendered props are the source of truth.
   test("sets its layers back to their props after a diffed change", async () => {
     const handle = loadedCitiesMap();
-    runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
-    runtime.invoke(handle.cid, "setLayoutProperty", ["cities-labels", "visibility", "none"]);
-    runtime.invoke(handle.cid, "setFilter", ["cities-labels", ["has", "name"]]);
+    invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
+    invoke(handle.cid, "setLayoutProperty", ["cities-labels", "visibility", "none"]);
+    invoke(handle.cid, "setFilter", ["cities-labels", ["has", "name"]]);
 
     await changeStyle(handle);
     handle.map.loadStyle(BASEMAP);
@@ -2021,7 +2062,7 @@ describe("style reload", () => {
     const handle = loadedCitiesMap();
 
     await changeStyle(handle);
-    runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
+    invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
     await changeStyle(handle, "https://tiles.test/light.json");
 
     assert.deepEqual(
@@ -2045,7 +2086,7 @@ describe("style reload", () => {
     await changeStyle(handle);
     handle.add({ kind: "layer", key: "cities-halo", spec: { type: "circle", source: "cities" } });
     await settle();
-    runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
+    invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
 
     assert.equal(handle.map.getLayer("cities-halo"), undefined);
 
@@ -2061,7 +2102,7 @@ describe("style reload", () => {
     const handle = loadedCitiesMap();
 
     await changeStyle(handle);
-    runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
+    invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
     handle.map.loadStyle({ layers: [{ id: "lost", type: "circle", source: "nowhere" }] });
     await settle();
 
@@ -2163,7 +2204,7 @@ describe("style reload", () => {
     await settle();
     handle.add({ kind: "layer", key: "cities-halo", spec: { type: "circle", source: "cities" } });
     await settle();
-    runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
+    invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
 
     handle.map.loadStyle(BASEMAP);
 
@@ -2179,8 +2220,8 @@ describe("style reload", () => {
   test("changes the style for HoloMap.API.set_style/2 the same way", () => {
     const handle = loadedCitiesMap();
 
-    runtime.invoke(handle.cid, "setStyle", [DARK, { diff: true }]);
-    runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
+    invoke(handle.cid, "setStyle", [DARK, { diff: true }]);
+    invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
 
     assert.deepEqual(
       handle.map.callsTo("setStyle").map(([style, options]) => [style, options.diff]),
@@ -2197,8 +2238,8 @@ describe("style reload", () => {
   test("builds the new style from scratch for set_style/3 with diff: false", () => {
     const handle = loadedCitiesMap();
 
-    runtime.invoke(handle.cid, "setStyle", [DARK, { diff: false }]);
-    runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
+    invoke(handle.cid, "setStyle", [DARK, { diff: false }]);
+    invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
 
     assert.deepEqual(handle.map.callsTo("setStyle"), [[DARK, { diff: false }]]);
 
@@ -2217,8 +2258,8 @@ describe("style reload", () => {
   test("runs the calls queued after a set_style/2 on the style it asked for", () => {
     const { cid, map } = mountMap({ defs: [SOURCE, CIRCLES, LABELS] });
 
-    runtime.invoke(cid, "setStyle", [DARK, { diff: true }]);
-    runtime.invoke(cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
+    invoke(cid, "setStyle", [DARK, { diff: true }]);
+    invoke(cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
     map.loadStyle();
 
     assert.deepEqual(map.callsTo("setPaintProperty"), []);
@@ -3202,7 +3243,7 @@ describe("teardown", () => {
       const handle = mountMap();
       runtime.destroy(handle.cid);
 
-      runtime.invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
+      invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
 
       assert.equal(logged.warnings.length, 1);
       assert.match(logged.warnings[0], new RegExp(`"${handle.cid}" was destroyed`));
@@ -3212,7 +3253,7 @@ describe("teardown", () => {
       // only the ones made for it.
       mock.timers.tick(5000);
       handle.boot();
-      runtime.invoke(handle.cid, "jumpTo", [{ zoom: 6 }]);
+      invoke(handle.cid, "jumpTo", [{ zoom: 6 }]);
       handle.map.loadStyle();
 
       assert.equal(logged.warnings.length, 1);
@@ -3231,7 +3272,7 @@ describe("teardown", () => {
     await settle();
 
     const again = mountMap({ cid: first.cid, boot: false });
-    runtime.invoke(again.cid, "jumpTo", [{ zoom: 4 }]);
+    invoke(again.cid, "jumpTo", [{ zoom: 4 }]);
     again.boot();
     again.map.loadStyle();
 
@@ -3250,7 +3291,7 @@ describe("teardown", () => {
     await settle();
 
     handle.container.id = `hm--${handle.cid}`;
-    runtime.invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
+    invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
     handle.boot();
     handle.map.loadStyle();
 

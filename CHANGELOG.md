@@ -18,7 +18,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Coordinates arrive as `[lng, lat]`, pixel positions as `[x, y]`, bounds as
   `[[west, south], [east, north]]`, and features as layer events carry them.
   Requests queue with the other calls, in order, and wait for the map to
-  boot and for a style to load. `HoloMap.Runtime.call/3` is unchanged.
+  boot and for a style to load. `HoloMap.Runtime.call/3` still discards what
+  the method returns.
 - `HoloMap.API.query_rendered_features/2` and `query_source_features/3` find
   features and send them to the reply action. An answer carries at most 100
   features, or the number given with `:limit`, says with `truncated: true`
@@ -31,6 +32,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Each checks its options and raises `ArgumentError` for one it does not
   take. The Imperative API guide's new section, Asking the map, explains the
   pattern and the bound on answers.
+
+### Fixed
+
+- An atom named after a browser global among the arguments of a
+  `HoloMap.API` call or `HoloMap.Runtime.call/3` reached MapLibre as that
+  global: Hologram's interop reads an atom such as `:top`, `:name` or
+  `:status` as `window.top`, `window.name` or `window.status`, so
+  `set_feature_state(cid, feature, %{mode: :top})` set `mode` to the
+  `Window` object. `call/3` now sends the method and its arguments as one
+  JSON string, encoded with `HoloMap.JSON`, as requests do, and every atom
+  arrives as its name. A tuple still arrives as a list, a keyword list as a
+  list of `[key, value]` pairs, and `nil` as `null`. A term JSON cannot
+  carry, such as a struct (a `Hologram.JS.NativeValue` among them), a
+  function or a pid, now raises `ArgumentError` before anything is sent,
+  where the interop handed it over.
 
 ## [0.2.0] - 2026-11-30
 
