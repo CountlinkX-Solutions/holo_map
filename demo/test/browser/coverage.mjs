@@ -288,6 +288,15 @@ record("extrusion: two maps run side by side on one page",
 record("extrusion: each map got its own canvas",
   (await page.evaluate(() => document.querySelectorAll("canvas.maplibregl-canvas").length)) === 2);
 
+// The context MapLibre created, asked for again: getContext returns the same
+// one. `antialias` is set on the buildings map only.
+const antialiased = (cid) => inspect(cid, (map) =>
+  map.getCanvas().getContext("webgl2").getContextAttributes().antialias);
+record("extrusion: antialias gave the buildings map an antialiased context",
+  (await antialiased("buildings")) === true, String(await antialiased("buildings")));
+record("extrusion: the blocks map, without it, kept MapLibre's default",
+  (await antialiased("blocks")) === false, String(await antialiased("blocks")));
+
 r = await inspect("buildings", (map) => {
   const ids = map.getStyle().layers.map((l) => l.id);
   return {

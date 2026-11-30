@@ -42,7 +42,8 @@ defmodule Demo.ExtrusionPage do
       The layer below reads from a source this library did not declare: the
       <code>openmaptiles</code> source that comes with the style itself. A layer can name any
       source the style provides, which is how you add to a basemap rather than replace it.
-      <code>before_id</code> slots the buildings above the roads and beneath the labels.
+      <code>before_id</code> slots the buildings above the roads and beneath the labels, and
+      <code>antialias</code> asks the browser for an antialiased canvas, which smooths their edges.
     </p>
 
     <HoloMap.Map
@@ -55,6 +56,7 @@ defmodule Demo.ExtrusionPage do
       max_pitch={85}
       height="520px"
       class="map"
+      antialias
     >
       <HoloMap.Layer.FillExtrusion
         id="osm-buildings"

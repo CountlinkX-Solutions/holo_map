@@ -79,6 +79,11 @@ can break an application that upgrades are marked **Breaking** below.
 
 ### Fixed
 
+- `HoloMap.Map`'s `antialias` had no effect: it reached MapLibre as a
+  top-level option, which MapLibre has not read since 5.0.0 moved it into
+  `canvasContextAttributes`. It is now sent there, as
+  `%{"antialias" => true}`, merged with any `canvasContextAttributes` given
+  through `options`, whose keys win.
 - A change to `HoloMap.Map`'s `max_bounds` that left the camera outside the
   new bounds reached `on_move_start`, `on_move_end` and `on_zoom_end` as if the
   user had moved the map: since 6.18.0, MapLibre's `setMaxBounds` fires the

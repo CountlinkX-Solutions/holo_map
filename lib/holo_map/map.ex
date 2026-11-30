@@ -88,8 +88,9 @@ defmodule HoloMap.Map do
   | `attribution_control` | boolean | MapLibre's built-in attribution. See `HoloMap.Control.Attribution` to place it yourself |
   | `cooperative_gestures` | boolean | Require ctrl/⌘ to scroll-zoom, so the page still scrolls |
   | `drag_rotate` / `drag_pan` / `scroll_zoom` / `double_click_zoom` / `box_zoom` / `keyboard` / `touch_zoom_rotate` | boolean | Individual interaction handlers |
-  | `antialias` / `pixel_ratio` / `fade_duration` / `render_world_copies` / `bearing_snap` / `track_resize` / `pitch_with_rotate` / `max_tile_cache_size` / `local_ideograph_font_family` / `validate_style` / `locale` | various | Passed straight through to MapLibre |
-  | `options` | map | Raw MapLibre constructor options, merged last. Keys must be MapLibre's own camelCase names: `options={%{"maxCanvasSize" => [2048, 2048]}}` |
+  | `antialias` | boolean | Ask the WebGL context for antialiasing, which smooths the edges of `fill-extrusion` layers. Sent as MapLibre's `canvasContextAttributes` |
+  | `pixel_ratio` / `fade_duration` / `render_world_copies` / `bearing_snap` / `track_resize` / `pitch_with_rotate` / `max_tile_cache_size` / `local_ideograph_font_family` / `validate_style` / `locale` | various | Passed straight through to MapLibre |
+  | `options` | map | Raw MapLibre constructor options, merged last. Keys must be MapLibre's own camelCase names: `options={%{"maxCanvasSize" => [2048, 2048]}}`. A `"canvasContextAttributes"` map given here is merged with `antialias`, and its keys win |
   | `worker_url` | string | Where the application serves `maplibre-gl-worker.mjs`. Default `"/assets/maplibre-gl-worker.mjs?v=<MapLibre version>"`. See below |
   | `class` | string | CSS classes for the wrapper element |
   | `height` / `width` | string | Inline size for the canvas. `nil` opts out and leaves sizing to CSS |
@@ -178,7 +179,6 @@ defmodule HoloMap.Map do
     interactive: "interactive",
     hash: "hash",
     attribution_control: "attributionControl",
-    antialias: "antialias",
     cooperative_gestures: "cooperativeGestures",
     drag_rotate: "dragRotate",
     drag_pan: "dragPan",
@@ -360,12 +360,29 @@ defmodule HoloMap.Map do
   @doc false
   @spec __spec__(map()) :: String.t()
   def __spec__(props) do
+    props = Spec.booleans(props, @boolean_props)
+    options = props.options || %{}
+
     props
-    |> Spec.booleans(@boolean_props)
     |> Map.put(:center, Spec.lng_lat(props.center))
     |> Map.put(:max_bounds, Spec.bounds(props.max_bounds))
     |> Spec.take(@option_keys)
-    |> Map.merge(props.options || %{})
+    |> Map.merge(options)
+    |> Map.put("canvasContextAttributes", canvas_context_attributes(props.antialias, options))
     |> Def.spec()
+  end
+
+  # MapLibre 5.0.0 moved `antialias` into `canvasContextAttributes`, the
+  # attributes MapLibre asks the WebGL context for. Attributes given through
+  # `options` win, as `options` does over every prop.
+  defp canvas_context_attributes(antialias, options) do
+    given = Map.get(options, "canvasContextAttributes")
+
+    cond do
+      is_nil(antialias) -> given
+      is_map(given) -> Map.merge(%{"antialias" => antialias}, given)
+      is_nil(given) -> %{"antialias" => antialias}
+      true -> given
+    end
   end
 end
