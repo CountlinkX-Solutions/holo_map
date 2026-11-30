@@ -8,8 +8,19 @@ defmodule Demo.BasicPage do
   # module attribute, so the style URL goes into state like any other value.
   @style_url "https://demotiles.maplibre.org/style.json"
 
+  # West, south, east and north.
+  @caribbean [-85.0, 10.0, -60.0, 27.0]
+
   def init(_params, component, _server) do
-    put_state(component, style: @style_url, zoom: 3, pitch: 0, log: [], notice: nil)
+    put_state(component,
+      style: @style_url,
+      zoom: 3,
+      pitch: 0,
+      bounds: nil,
+      interactive: true,
+      log: [],
+      notice: nil
+    )
   end
 
   def template do
@@ -27,6 +38,19 @@ defmodule Demo.BasicPage do
       <span>zoom {@zoom} · pitch {@pitch}</span>
     </div>
 
+    <p>
+      The limits and the interaction handlers are state too. Limiting the map holds the camera
+      inside the Caribbean, and lifting the limit sets <code>max_bounds</code> back to
+      <code>nil</code>, which frees it. Locking the map sets <code>interactive</code> to
+      <code>false</code>. Neither the move a limit forces nor any other move the page makes
+      appears in the log below; only the moves you make do.
+    </p>
+
+    <div class="controls">
+      <button $click={:toggle_limit}>{Demo.BasicPage.limit_label(@bounds)}</button>
+      <button $click={:toggle_lock}>{Demo.BasicPage.lock_label(@interactive)}</button>
+    </div>
+
     {%if @notice}
       <p role="alert">The map reported an error: {@notice}</p>
     {/if}
@@ -37,6 +61,8 @@ defmodule Demo.BasicPage do
       center={{0.0, 20.0}}
       zoom={@zoom}
       pitch={@pitch}
+      max_bounds={@bounds}
+      interactive={@interactive}
       height="480px"
       class="map"
       on_move_end={:camera_moved}
@@ -68,6 +94,14 @@ defmodule Demo.BasicPage do
     put_state(component, :pitch, if(component.state.pitch == 0, do: 60, else: 0))
   end
 
+  def action(:toggle_limit, _params, component) do
+    put_state(component, :bounds, if(component.state.bounds, do: nil, else: @caribbean))
+  end
+
+  def action(:toggle_lock, _params, component) do
+    put_state(component, :interactive, !component.state.interactive)
+  end
+
   # Any error MapLibre reports. On a browser that cannot create a WebGL2
   # context MapLibre cannot build the map at all, and this is what says why.
   def action(:map_failed, params, component) do
@@ -84,4 +118,12 @@ defmodule Demo.BasicPage do
 
     put_state(component, :log, Enum.take([entry | component.state.log], 8))
   end
+
+  @doc false
+  def limit_label(nil), do: "Limit to the Caribbean"
+  def limit_label(_bounds), do: "Lift the limit"
+
+  @doc false
+  def lock_label(true), do: "Lock the map"
+  def lock_label(false), do: "Unlock the map"
 end
