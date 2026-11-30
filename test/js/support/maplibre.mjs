@@ -101,6 +101,55 @@ class Evented {
 const DEFAULT_LIMITS = { minZoom: -2, maxZoom: 22, minPitch: 0, maxPitch: 60 };
 const MAX_PITCH_THRESHOLD = 180;
 
+// The interaction handlers a map exposes as properties of the same names that
+// its `interactive` option covers, and the defaults their options and
+// `interactive` take (createMapHandlers in src/ui/handler/create_map_handlers.ts,
+// defaultOptions in src/ui/map.ts).
+export const INTERACTIVE_HANDLERS = [
+  "boxZoom",
+  "doubleClickZoom",
+  "dragPan",
+  "dragRotate",
+  "keyboard",
+  "scrollZoom",
+  "touchPitch",
+  "touchZoomRotate",
+];
+
+const HANDLER_DEFAULTS = {
+  interactive: true,
+  cooperativeGestures: false,
+  ...Object.fromEntries(INTERACTIVE_HANDLERS.map((name) => [name, true])),
+};
+
+// One of a map's interaction handlers, such as map.dragPan: on or off, and
+// what enable() was last given, which the handlers that take settings keep
+// (dragPan's inertia, scrollZoom's `around`). The calls made once the map is
+// built are recorded on it as "<handler>.enable" and "<handler>.disable".
+class Handler {
+  constructor(map, name) {
+    this.map = map;
+    this.name = name;
+    this.enabled = false;
+    this.settings = undefined;
+  }
+
+  enable(settings) {
+    this.map.record(`${this.name}.enable`, settings);
+    this.enabled = true;
+    this.settings = settings;
+  }
+
+  disable() {
+    this.map.record(`${this.name}.disable`);
+    this.enabled = false;
+  }
+
+  isEnabled() {
+    return this.enabled;
+  }
+}
+
 class FakeMap extends Evented {
   // As MapLibre's constructor does: the options are checked before anything
   // else, the camera jumps to the one they describe, and the container is set
@@ -133,6 +182,12 @@ class FakeMap extends Evented {
       this.limits[name] = options[name] ?? value;
     });
     this.maxBounds = options.maxBounds ? boundsOf(options.maxBounds) : null;
+    this.renderWorldCopies = worldCopies(
+      "renderWorldCopies" in options ? options.renderWorldCopies : true,
+    );
+    // The pixel ratio the options override the device's with, if any
+    // (_overridePixelRatio).
+    this.pixelRatio = options.pixelRatio;
     this.camera = this.constrain({
       center: lngLatOf(options.center ?? [0, 0]),
       zoom: options.zoom ?? 0,
@@ -147,12 +202,15 @@ class FakeMap extends Evented {
     // as a listener of the map in its place.
     this.delegates = [];
 
-    this.setupContainer(options.container);
+    const resolved = { ...HANDLER_DEFAULTS, ...options };
+    this.setupContainer(options.container, resolved.interactive);
 
     if (!webgl.available) {
       this.cleanupContainer();
       throw new GPUInitializationError({ alpha: true, depth: true, stencil: true }, null);
     }
+
+    this.createHandlers(resolved);
 
     // Unless the options turn it off, a map starts with MapLibre's attribution
     // control in its default corner. A key given as undefined turns it off, as
@@ -168,15 +226,23 @@ class FakeMap extends Evented {
 
   // What _setupContainer builds inside the container. MapLibre puts marker
   // elements in the canvas container, and makes its own `click` from DOM
-  // clicks that bubble up to it, through a listener in the bubble phase. The
-  // control container holds one element per corner, with MapLibre's class
-  // names.
-  setupContainer(container) {
+  // clicks that bubble up to it, through a listener in the bubble phase. An
+  // interactive map's canvas container has the class that gives it a grab
+  // cursor, and its canvas a place in the tab order. The control container
+  // holds one element per corner, with MapLibre's class names.
+  setupContainer(container, interactive) {
     this.container = container;
     this.canvasContainer = document.createElement("div");
-    this.canvasContainer.className = "maplibregl-canvas-container";
+    this.canvasContainer.className = interactive
+      ? "maplibregl-canvas-container maplibregl-interactive"
+      : "maplibregl-canvas-container";
     this.canvasContainer.addEventListener("click", (event) => this.click(event));
     container.appendChild(this.canvasContainer);
+
+    this.canvas = document.createElement("canvas");
+    this.canvas.className = "maplibregl-canvas";
+    this.canvas.setAttribute("tabindex", interactive ? "0" : "-1");
+    this.canvasContainer.appendChild(this.canvas);
 
     this.controlContainer = document.createElement("div");
     this.controlContainer.className = "maplibregl-control-container";
@@ -200,6 +266,27 @@ class FakeMap extends Evented {
 
   getCanvasContainer() {
     return this.canvasContainer;
+  }
+
+  getCanvas() {
+    return this.canvas;
+  }
+
+  // As createMapHandlers builds them: a handler `interactive` covers is
+  // enabled with its option when the map is interactive and the option is
+  // truthy, and cooperative gestures whenever their option is.
+  createHandlers(options) {
+    INTERACTIVE_HANDLERS.forEach((name) => {
+      this[name] = new Handler(this, name);
+
+      if (options.interactive && options[name]) {
+        this[name].enabled = true;
+        this[name].settings = options[name];
+      }
+    });
+
+    this.cooperativeGestures = new Handler(this, "cooperativeGestures");
+    this.cooperativeGestures.enabled = Boolean(options.cooperativeGestures);
   }
 
   // The map `click` MapLibre fires, synchronously, for a DOM click that
@@ -956,6 +1043,39 @@ class FakeMap extends Evented {
     this.setLimit("maxPitch", maxPitch, "pitch");
   }
 
+  // Whether the world is drawn again beyond 180 degrees of longitude.
+  // MapLibre takes undefined for true and null for false (setRenderWorldCopies
+  // in src/camera/camera_updates.ts).
+  setRenderWorldCopies(renderWorldCopies) {
+    this.record("setRenderWorldCopies", renderWorldCopies);
+    this.renderWorldCopies = worldCopies(renderWorldCopies);
+  }
+
+  getRenderWorldCopies() {
+    return this.renderWorldCopies;
+  }
+
+  // A pixel ratio overrides the device's until it is set to null, and the
+  // map resizes (setPixelRatio and getPixelRatio in src/ui/map.ts). The test
+  // DOM has no devicePixelRatio; it is taken as 1.
+  setPixelRatio(pixelRatio) {
+    this.record("setPixelRatio", pixelRatio);
+    this.pixelRatio = pixelRatio;
+    this.resize();
+  }
+
+  getPixelRatio() {
+    return this.pixelRatio ?? 1;
+  }
+
+  // The canvas takes its container's size, which nothing here has, and since
+  // no move is ever in progress here, the events of one fire synchronously,
+  // `resize` among them, each carrying `eventData` (resize in src/ui/map.ts).
+  resize(eventData = {}) {
+    this.record("resize", eventData);
+    this.fireAll(["movestart", "move", "resize", "moveend"], eventData);
+  }
+
   getCenter() {
     return this.camera.center;
   }
@@ -1013,6 +1133,15 @@ function checkLimits({ minZoom, maxZoom, minPitch, maxPitch }) {
   if (maxPitch != null && maxPitch > MAX_PITCH_THRESHOLD) {
     throw new Error(`maxPitch must be less than or equal to ${MAX_PITCH_THRESHOLD}`);
   }
+}
+
+// renderWorldCopies as MapLibre resolves it: undefined is true, null false.
+function worldCopies(value) {
+  if (value === undefined) {
+    return true;
+  }
+
+  return value === null ? false : value;
 }
 
 // Half the viewport's width and height, in degrees, at `zoom`.

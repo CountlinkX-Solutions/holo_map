@@ -231,7 +231,9 @@ When a change to `max_bounds`, `min_zoom`, `max_zoom`, `min_pitch` or
 `max_pitch` leaves the camera outside the new limits, MapLibre zooms, pitches
 or pans it back, and none of `on_move_start`, `on_move_end`, `on_zoom_end` and
 `on_pitch_end` fires for that move. The next move the user makes reports where
-the camera ended up.
+the camera ended up. A change to `pixel_ratio` resizes the canvas, which
+MapLibre announces with the events of a move, and those are not reported
+either.
 
 Without that, writing the camera from state would echo straight back into an
 action: a feedback loop at best, and at worst an action arriving on a page that

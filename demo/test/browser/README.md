@@ -46,7 +46,10 @@ This file exists because a unit test asserts that `min_zoom` becomes
 against the live map rather than against the DOM: `map.getSource/1`,
 `map.getLayer/1`, `map.getPaintProperty/2`, `map.getTerrain/0`, `map.getSky/0`.
 
-`components.mjs` covers one map booting with a non-zero canvas and its controls; a
+`components.mjs` covers one map booting with a non-zero canvas and its controls;
+`max_bounds` set from state holding the camera in, and set back to `nil` freeing
+it, with neither move reported to `on_move_end` while the user's drags are;
+`interactive` turning MapLibre's handlers off and on; a
 GeoJSON source and its layers reaching MapLibre; a paint change arriving as
 `setPaintProperty` without rebuilding the canvas; a filter change arriving as
 `setFilter`; markers including cloned slot markup; a popup opening from state; a

@@ -2363,6 +2363,275 @@ describe("events", () => {
   });
 });
 
+// Map options that change after the map is built. Hologram renders a prop
+// set back to nil, like one never set, as a key the definition leaves out.
+describe("map options after boot", () => {
+  const CAMERA_EVENTS = {
+    movestart: { action: "move_started", target: "page" },
+    moveend: { action: "moved", target: "page" },
+    zoomend: { action: "zoomed", target: "page" },
+    pitchend: { action: "pitched", target: "page" },
+  };
+
+  const CARIBBEAN = [
+    [-75, 15],
+    [-65, 20],
+  ];
+
+  test("lifts max_bounds set back to nil, reporting no move", async () => {
+    const spec = { style: STYLE, center: [-70, 17.5], zoom: 1 };
+    const handle = mountMap({ spec: { ...spec, maxBounds: CARIBBEAN }, events: CAMERA_EVENTS });
+
+    handle.setSpec("map", spec);
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("setMaxBounds"), [[null]]);
+    assert.equal(handle.map.maxBounds, null);
+    assert.deepEqual(dispatched, []);
+
+    // Nothing holds the camera in the Caribbean any more.
+    handle.map.jumpTo({ center: [100, 50], zoom: 0 });
+    assert.deepEqual(handle.map.getCenter(), { lng: 100, lat: 50 });
+    assert.equal(handle.map.getZoom(), 0);
+  });
+
+  test("lifts zoom and pitch limits set back to nil, reporting no move", async () => {
+    const spec = { style: STYLE, zoom: 6, pitch: 20 };
+    const limits = { minZoom: 5, maxZoom: 8, minPitch: 10, maxPitch: 30 };
+    const handle = mountMap({ spec: { ...spec, ...limits }, events: CAMERA_EVENTS });
+
+    handle.setSpec("map", spec);
+    await settle();
+
+    ["setMinZoom", "setMaxZoom", "setMinPitch", "setMaxPitch"].forEach((name) =>
+      assert.deepEqual(handle.map.callsTo(name), [[null]], name),
+    );
+    // MapLibre's own limits.
+    assert.deepEqual(handle.map.limits, { minZoom: -2, maxZoom: 22, minPitch: 0, maxPitch: 60 });
+    assert.deepEqual(dispatched, []);
+
+    handle.map.jumpTo({ zoom: 1, pitch: 50 });
+    assert.equal(handle.map.getZoom(), 1);
+    assert.equal(handle.map.getPitch(), 50);
+  });
+
+  test("sets a limit given again after it was lifted", async () => {
+    const spec = { style: STYLE, zoom: 6 };
+    const handle = mountMap({ spec: { ...spec, maxZoom: 8 } });
+
+    handle.setSpec("map", spec);
+    await settle();
+    handle.setSpec("map", { ...spec, maxZoom: 7 });
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("setMaxZoom"), [[null], [7]]);
+    assert.equal(handle.map.limits.maxZoom, 7);
+  });
+
+  test("turns world copies off and on, back to MapLibre's default when set back to nil", async () => {
+    const handle = mountMap();
+
+    handle.setSpec("map", { style: STYLE, renderWorldCopies: false });
+    await settle();
+    assert.equal(handle.map.getRenderWorldCopies(), false);
+
+    // MapLibre takes null for false, so the default is given as true.
+    handle.setSpec("map", { style: STYLE });
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("setRenderWorldCopies"), [[false], [true]]);
+    assert.equal(handle.map.getRenderWorldCopies(), true);
+  });
+
+  // setPixelRatio resizes the map, and MapLibre's resize fires the events of
+  // a move, with no event data, when no move is in progress.
+  test("overrides the pixel ratio, and gives the device's back when set back to nil, reporting no move", async () => {
+    const handle = mountMap({ events: CAMERA_EVENTS });
+
+    handle.setSpec("map", { style: STYLE, pixelRatio: 2 });
+    await settle();
+    assert.equal(handle.map.getPixelRatio(), 2);
+
+    handle.setSpec("map", { style: STYLE });
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("setPixelRatio"), [[2], [null]]);
+    assert.equal(handle.map.getPixelRatio(), 1);
+    assert.equal(handle.map.callsTo("resize").length, 2);
+    assert.deepEqual(dispatched, []);
+  });
+
+  // The handlers MapLibre's `interactive` option covers, the seven HoloMap.Map
+  // has props for and touchPitch, which only `options` reaches.
+  const HANDLERS = maplibre.INTERACTIVE_HANDLERS;
+
+  const enabled = (map) => HANDLERS.filter((name) => map[name].isEnabled());
+
+  // The calls made to the handlers, as [handler, "enable" | "disable", settings].
+  const handlerCalls = (map) =>
+    map.calls
+      .filter(([name]) => /^\w+\.(enable|disable)$/.test(name))
+      .map(([name, ...args]) => [...name.split("."), ...args]);
+
+  // How MapLibre's constructor leaves an interactive map, or one that is not.
+  function assertInteractive(map, interactive) {
+    const canvasContainer = map.getCanvasContainer();
+    assert.equal(canvasContainer.classList.contains("maplibregl-interactive"), interactive);
+    assert.equal(map.getCanvas().getAttribute("tabindex"), interactive ? "0" : "-1");
+  }
+
+  test("turns each interaction handler off and on as its prop changes", async () => {
+    const handle = mountMap();
+
+    for (const name of HANDLERS) {
+      handle.map.calls.length = 0;
+      handle.setSpec("map", { style: STYLE, [name]: false });
+      await settle();
+
+      assert.equal(handle.map[name].isEnabled(), false, name);
+      assert.deepEqual(enabled(handle.map), HANDLERS.filter((each) => each !== name));
+
+      // Set back to nil, MapLibre's default: on, given true as MapLibre gives it.
+      handle.setSpec("map", { style: STYLE });
+      await settle();
+
+      assert.deepEqual(handlerCalls(handle.map), [
+        [name, "disable"],
+        [name, "enable", true],
+      ]);
+    }
+
+    assert.deepEqual(enabled(handle.map), HANDLERS);
+  });
+
+  // createMapHandlers enables those handlers only on an interactive map;
+  // cooperative gestures do not depend on it.
+  test("turns off every handler interactive covers, cooperative gestures aside", async () => {
+    const spec = { style: STYLE, cooperativeGestures: true, keyboard: false };
+    const handle = mountMap({ spec });
+    assertInteractive(handle.map, true);
+
+    handle.setSpec("map", { ...spec, interactive: false });
+    await settle();
+
+    assert.deepEqual(enabled(handle.map), []);
+    // The keyboard handler was off already.
+    assert.deepEqual(
+      handlerCalls(handle.map).map(([name]) => name),
+      HANDLERS.filter((name) => name !== "keyboard"),
+    );
+    assert.equal(handle.map.cooperativeGestures.isEnabled(), true);
+    assertInteractive(handle.map, false);
+  });
+
+  test("turns back on, with their settings, the handlers whose own prop is not false", async () => {
+    const spec = { style: STYLE, dragPan: false, scrollZoom: { around: "center" } };
+    const handle = mountMap({ spec: { ...spec, interactive: false } });
+    assert.deepEqual(enabled(handle.map), []);
+    assertInteractive(handle.map, false);
+
+    // A handler prop that changes while the map is not interactive changes
+    // nothing yet.
+    handle.setSpec("map", { ...spec, interactive: false, boxZoom: false });
+    await settle();
+    assert.deepEqual(handlerCalls(handle.map), []);
+
+    handle.setSpec("map", { ...spec, boxZoom: false });
+    await settle();
+
+    assert.deepEqual(
+      enabled(handle.map),
+      HANDLERS.filter((name) => name !== "dragPan" && name !== "boxZoom"),
+    );
+    assert.deepEqual(handle.map.scrollZoom.settings, { around: "center" });
+    assert.ok(handlerCalls(handle.map).every(([, call]) => call === "enable"));
+    assertInteractive(handle.map, true);
+  });
+
+  test("turns cooperative gestures on and off, off when set back to nil", async () => {
+    const handle = mountMap();
+    assert.equal(handle.map.cooperativeGestures.isEnabled(), false);
+
+    handle.setSpec("map", { style: STYLE, cooperativeGestures: true });
+    await settle();
+    assert.equal(handle.map.cooperativeGestures.isEnabled(), true);
+
+    handle.setSpec("map", { style: STYLE });
+    await settle();
+    assert.equal(handle.map.cooperativeGestures.isEnabled(), false);
+    assert.deepEqual(handlerCalls(handle.map), [
+      ["cooperativeGestures", "enable", undefined],
+      ["cooperativeGestures", "disable"],
+    ]);
+    assert.deepEqual(enabled(handle.map), HANDLERS);
+  });
+
+  test("warns once per option and map when one MapLibre reads only to build the map changes", async () => {
+    const spec = { style: STYLE, hash: true, fadeDuration: 300, maxCanvasSize: [4096, 4096] };
+    const handle = mountMap({ spec });
+
+    handle.setSpec("map", { ...spec, fadeDuration: 0 });
+    await settle();
+
+    assert.equal(logged.warnings.length, 1);
+    assert.match(logged.warnings[0], /MapLibre reads fadeDuration only when it builds a map/);
+    assert.match(logged.warnings[0], new RegExp(`"${handle.cid}"`));
+
+    // The same option again says nothing; one set back to nil, a key of
+    // `options` and the antialias attribute each warn once.
+    handle.setSpec("map", { ...spec, fadeDuration: 100 });
+    await settle();
+    handle.setSpec("map", {
+      style: STYLE,
+      fadeDuration: 100,
+      maxCanvasSize: [2048, 2048],
+      canvasContextAttributes: { antialias: true },
+    });
+    await settle();
+    handle.setSpec("map", { style: STYLE, canvasContextAttributes: { antialias: false } });
+    await settle();
+
+    const named = logged.warnings.map((warning) => warning.match(/MapLibre reads (\w+)/)[1]);
+    assert.deepEqual(named, ["fadeDuration", "hash", "maxCanvasSize", "canvasContextAttributes"]);
+
+    // The map was built as it was.
+    assert.equal(handle.map.options.fadeDuration, 300);
+
+    // Another map warns for itself.
+    const other = mountMap({ spec });
+    other.setSpec("map", { ...spec, fadeDuration: 0 });
+    await settle();
+    assert.equal(logged.warnings.length, 5);
+  });
+
+  test("says nothing about the options a built map takes as they change", async () => {
+    const handle = mountMap();
+
+    handle.setSpec("map", {
+      style: "https://tiles.test/dark.json",
+      center: [10, 20],
+      zoom: 4,
+      bearing: 30,
+      pitch: 20,
+      minZoom: 1,
+      maxZoom: 18,
+      minPitch: 0,
+      maxPitch: 50,
+      maxBounds: CARIBBEAN,
+      interactive: false,
+      cooperativeGestures: true,
+      renderWorldCopies: false,
+      pixelRatio: 2,
+      ...Object.fromEntries(HANDLERS.map((name) => [name, false])),
+    });
+    await settle();
+    handle.setSpec("map", { style: STYLE });
+    await settle();
+
+    assert.deepEqual(logged.warnings, []);
+  });
+});
+
 describe("teardown", () => {
   test("destroy/1 removes the map and detaches its listeners", () => {
     const handle = mountMap({ events: { moveend: { action: "moved" } } });

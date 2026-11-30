@@ -63,6 +63,101 @@ record("basic: three controls attached", r.controls >= 3, `found ${r.controls}`)
 record("basic: the map is reachable from plain JavaScript",
   await page.evaluate(() => Boolean(window.HoloMap && window.HoloMap.map("basic"))));
 
+// --- basic page: a limit set and lifted from state, the map locked ----------
+// What the page logs is what on_move_end reported, so an unchanged log means
+// no move reached the application.
+const basicLog = () => page.locator(".log").innerText();
+const basicCamera = () => page.evaluate(() => {
+  const map = window.HoloMap.map("basic");
+  const center = map.getCenter();
+  return {
+    lng: center.lng, lat: center.lat, zoom: map.getZoom(),
+    bounds: map.getMaxBounds() ? map.getMaxBounds().toArray() : null,
+  };
+});
+const inCaribbean = (c) => c.lng >= -85 && c.lng <= -60 && c.lat >= 10 && c.lat <= 27;
+
+// Drags the map leftwards the way a person does, by `dx` pixels from three
+// quarters of its width, and waits for the inertia that follows to end and its
+// moveend to be reported. The pointer stays over the map: in this Chromium a
+// drag released outside it does not end until the next pointer event.
+async function dragBasic(dx) {
+  const box = await page.locator("#hm--basic").boundingBox();
+  const [x, y] = [box.x + box.width * 0.75, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + 20, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  await page.waitForFunction(() => !window.HoloMap.map("basic").isMoving(), null, { timeout: 10000 });
+  await page.waitForTimeout(800);
+}
+
+await page.waitForTimeout(1500);
+let logBefore = await basicLog();
+const free = await basicCamera();
+
+await page.getByRole("button", { name: "Limit to the Caribbean" }).click();
+await page.waitForTimeout(1500);
+let cam = await basicCamera();
+record("basic: max_bounds reached MapLibre",
+  JSON.stringify(cam.bounds) === JSON.stringify([[-85, 10], [-60, 27]]), JSON.stringify(cam.bounds));
+record("basic: the limit moved the camera into the Caribbean",
+  inCaribbean(cam) && cam.zoom > free.zoom, JSON.stringify(cam));
+record("basic: the move the limit forced was not reported", (await basicLog()) === logBefore);
+
+await dragBasic(-400);
+cam = await basicCamera();
+record("basic: a drag towards Africa stayed inside the limit", inCaribbean(cam), JSON.stringify(cam));
+record("basic: the user's drag was reported", (await basicLog()) !== logBefore);
+
+logBefore = await basicLog();
+await page.getByRole("button", { name: "Lift the limit" }).click();
+await page.waitForTimeout(1200);
+cam = await basicCamera();
+record("basic: max_bounds={nil} lifted the limit", cam.bounds === null, JSON.stringify(cam.bounds));
+record("basic: lifting the limit reported no move", (await basicLog()) === logBefore);
+
+await dragBasic(-400);
+await dragBasic(-400);
+cam = await basicCamera();
+record("basic: once lifted, a drag takes the camera out of the Caribbean", !inCaribbean(cam),
+  JSON.stringify(cam));
+
+const handlers = () => page.evaluate(() => {
+  const map = window.HoloMap.map("basic");
+  return {
+    on: ["dragPan", "scrollZoom", "keyboard", "doubleClickZoom", "boxZoom", "dragRotate",
+      "touchZoomRotate", "touchPitch"].filter((name) => map[name].isEnabled()),
+    grab: map.getCanvasContainer().classList.contains("maplibregl-interactive"),
+    tabindex: map.getCanvas().getAttribute("tabindex"),
+  };
+});
+
+await page.getByRole("button", { name: "Lock the map" }).click();
+await page.waitForTimeout(800);
+let h = await handlers();
+record("basic: interactive={false} turned every handler off", h.on.length === 0, h.on.join(", "));
+record("basic: and took the grab cursor and the tab stop away",
+  !h.grab && h.tabindex === "-1", JSON.stringify(h));
+const locked = await basicCamera();
+logBefore = await basicLog();
+await dragBasic(-300);
+cam = await basicCamera();
+record("basic: a locked map does not move under a drag",
+  cam.lng === locked.lng && cam.lat === locked.lat && (await basicLog()) === logBefore,
+  JSON.stringify(cam));
+
+await page.getByRole("button", { name: "Unlock the map" }).click();
+await page.waitForTimeout(800);
+h = await handlers();
+record("basic: interactive back on turned the handlers on", h.on.length === 8, h.on.join(", "));
+record("basic: and gave the grab cursor and the tab stop back",
+  h.grab && h.tabindex === "0", JSON.stringify(h));
+await dragBasic(-300);
+cam = await basicCamera();
+record("basic: an unlocked map moves under a drag again", cam.lng !== locked.lng, JSON.stringify(cam));
+
 // --- geojson page: source + layers reach MapLibre ----------------------------
 await page.goto(`${BASE}/geojson`, { waitUntil: "domcontentloaded" });
 await waitForMap("cities");

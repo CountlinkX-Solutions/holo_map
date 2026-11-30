@@ -103,6 +103,36 @@ can break an application that upgrades are marked **Breaking** below.
   `canvasContextAttributes`. It is now sent there, as
   `%{"antialias" => true}`, merged with any `canvasContextAttributes` given
   through `options`, whose keys win.
+- A `HoloMap.Map` limit set back to `nil`, `max_bounds`, `min_zoom`,
+  `max_zoom`, `min_pitch` or `max_pitch`, stayed in force: a prop set to `nil`
+  leaves its key out of the map's specification, like one never set, and the
+  browser runtime skipped a key that was gone. It now lifts the limit, as
+  MapLibre's setters do when given `null`, and the camera is as free as on a
+  map built without it. Like setting a limit, lifting one reports no move.
+- `HoloMap.Map`'s `render_world_copies` and `pixel_ratio` were read only when
+  the map was built. A change now goes through MapLibre's
+  `setRenderWorldCopies` and `setPixelRatio`, and `nil` returns to MapLibre's
+  defaults, world copies drawn and the device's pixel ratio. A new pixel ratio
+  resizes the canvas, which MapLibre announces as a move, and that move is not
+  reported to `on_move_start` or `on_move_end`.
+- `HoloMap.Map`'s `interactive`, `cooperative_gestures` and the seven
+  interaction handler props, `drag_rotate`, `drag_pan`, `scroll_zoom`,
+  `double_click_zoom`, `box_zoom`, `keyboard` and `touch_zoom_rotate`, were
+  read only when the map was built, so a "lock the map" toggle bound to one
+  did nothing. They now turn MapLibre's handlers on and off as they change.
+  MapLibre has no setter for `interactive`, so the runtime makes the choices
+  its constructor makes: `interactive={false}` turns off every handler that
+  option covers, `touchPitch` included, and takes away the grab cursor and the
+  canvas's place in the tab order; turned back on, it turns on each handler
+  whose own prop is not `false`. It leaves `cooperative_gestures` alone, as
+  MapLibre does.
+- A change to a `HoloMap.Map` prop that MapLibre reads only while it builds
+  the map, such as `hash`, `fade_duration`, `antialias` or `locale`, was
+  dropped without a word, and nothing said which props those are. The props
+  table now marks each prop *build only* or *applies*, and a change to a build
+  only prop, or to a key of `options` that is not the name of an option that
+  applies, logs a console warning naming the MapLibre option, once for each
+  option on each map.
 - A change to `HoloMap.Map`'s `max_bounds` that left the camera outside the
   new bounds reached `on_move_start`, `on_move_end` and `on_zoom_end` as if the
   user had moved the map: since 6.18.0, MapLibre's `setMaxBounds` fires the

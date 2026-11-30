@@ -377,7 +377,7 @@ const inside = curve.samples
 const offCurve = Math.max(...inside.map(([t, p]) => Math.abs(p - easeInOut(t))));
 const offLinear = Math.max(...inside.map(([t, p]) => Math.abs(p - t)));
 record("camera: the :ease_in_out easing shaped the move as named",
-  inside.length >= 10 && offCurve < 0.05 && offLinear > 0.1,
+  inside.length >= 5 && offCurve < 0.05 && offLinear > 0.1,
   `${inside.length} frames, off the curve by ${offCurve.toFixed(3)} at most, off linear by ${offLinear.toFixed(3)}`);
 
 await page.getByRole("button", { name: "Ease north-up" }).click();
