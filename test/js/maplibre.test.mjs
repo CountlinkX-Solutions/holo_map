@@ -182,6 +182,120 @@ describe("the fake's setStyle", () => {
   });
 });
 
+// The runtime's global_state rests on where MapLibre keeps the style's global
+// state and when it resets it (setGlobalStateProperty, setGlobalState,
+// _setGlobalStateValues, _load and setState in src/style/style.ts, and the
+// options setStyle defaults in src/ui/map.ts).
+describe("the fake's global state", () => {
+  // A style that declares two state properties, with their defaults.
+  const STATEFUL = { ...FIRST, state: { theme: { default: "light" }, min: { default: 0 } } };
+
+  function statefulMap(options = {}) {
+    const map = new maplibre.Map({
+      container: document.createElement("div"),
+      style: STATEFUL,
+      ...options,
+    });
+    map.loadStyle();
+    return map;
+  }
+
+  test("starts from the defaults the style declares, overridden by the map's globalState", () => {
+    assert.deepEqual(statefulMap().getGlobalState(), { theme: "light", min: 0 });
+    assert.deepEqual(statefulMap({ globalState: { theme: "dark", extra: 1 } }).getGlobalState(), {
+      theme: "dark",
+      min: 0,
+      extra: 1,
+    });
+  });
+
+  test("throws for a property set before the style has loaded", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: STATEFUL });
+
+    assert.throws(() => map.setGlobalStateProperty("theme", "dark"), /Style is not done loading/);
+  });
+
+  test("sets a property, and sets one given null to the style's default, or to null", () => {
+    const map = statefulMap({ globalState: { theme: "dark" } });
+
+    map.setGlobalStateProperty("theme", "sepia");
+    map.setGlobalStateProperty("undeclared", 5);
+
+    assert.deepEqual(map.getGlobalState(), { theme: "sepia", min: 0, undeclared: 5 });
+
+    // To the style's default, not to the map's globalState.
+    map.setGlobalStateProperty("theme", null);
+    map.setGlobalStateProperty("undeclared", null);
+
+    assert.deepEqual(map.getGlobalState(), { theme: "light", min: 0, undeclared: null });
+    assert.deepEqual(map.callsTo("setGlobalStateProperty"), [
+      ["theme", "sepia"],
+      ["undeclared", 5],
+      ["theme", null],
+      ["undeclared", null],
+    ]);
+  });
+
+  test("keeps every property through a diff that leaves the style's state as it was", () => {
+    const map = statefulMap();
+    map.setGlobalStateProperty("theme", "sepia");
+    map.setGlobalStateProperty("undeclared", 5);
+
+    map.setStyle({ ...SECOND, state: STATEFUL.state }, { globalState: { theme: "dark" } });
+
+    assert.deepEqual(map.getLayersOrder(), ["land", "places"]);
+    assert.deepEqual(map.getGlobalState(), { theme: "sepia", min: 0, undeclared: 5 });
+  });
+
+  test("sets a diffed style's new state from the globalState given, else its defaults", () => {
+    const map = statefulMap({ globalState: { min: 3 } });
+    map.setGlobalStateProperty("theme", "sepia");
+    map.setGlobalStateProperty("undeclared", 5);
+    const state = { theme: { default: "night" }, min: { default: 1 } };
+
+    // The map's globalState stands in for one setStyle is not given.
+    map.setStyle({ ...SECOND, state });
+
+    assert.deepEqual(map.getGlobalState(), { theme: "night", min: 3, undeclared: 5 });
+
+    map.setStyle({ ...SECOND, state: { theme: { default: "dusk" } } }, { globalState: {} });
+
+    // Only the keys of the new state and of the globalState given are set.
+    assert.deepEqual(map.getGlobalState(), { theme: "dusk", min: 3, undeclared: 5 });
+  });
+
+  test("starts a rebuilt style from the globalState given, else the map's, over its defaults", () => {
+    const map = statefulMap({ globalState: { min: 3 } });
+    map.setGlobalStateProperty("theme", "sepia");
+
+    map.setStyle(STATEFUL, { diff: false, globalState: { theme: "dark" } });
+
+    // A new style object, with nothing set yet.
+    assert.deepEqual(map.getGlobalState(), {});
+
+    map.loadStyle();
+
+    assert.deepEqual(map.getGlobalState(), { theme: "dark", min: 0 });
+
+    map.setStyle(STATEFUL, { diff: false });
+    map.loadStyle();
+
+    assert.deepEqual(map.getGlobalState(), { theme: "light", min: 3 });
+  });
+
+  // setGlobalState reads the style's state only for a key whose initial value
+  // is null or missing, and a style without state has none to read.
+  test("fails to load a style without state when the globalState given holds null", () => {
+    const map = new maplibre.Map({
+      container: document.createElement("div"),
+      style: FIRST,
+      globalState: { theme: null },
+    });
+
+    assert.throws(() => map.loadStyle(), TypeError);
+  });
+});
+
 // The runtime orders the two ends of a zoom or pitch range by what the map
 // holds, so the fake refuses the same limits MapLibre does and reports the
 // limits in force as MapLibre does (setMinZoom, setMaxZoom, setMinPitch,

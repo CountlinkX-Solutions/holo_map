@@ -5,11 +5,11 @@
 // every method modelled here.
 //
 // Every class records the calls the runtime makes and keeps just the state
-// those calls imply (the sources, the layer stack, images, controls in their
-// corners, the camera and its limits, markers and popups on the map, a
-// marker's popup and alignment, a popup's options and classes), so a test can
-// assert both on what was asked and on what a real map would now hold.
-// Nothing here renders, fetches or parses.
+// those calls imply (the sources, the layer stack, images, the style's global
+// state, controls in their corners, the camera and its limits, markers and
+// popups on the map, a marker's popup and alignment, a popup's options and
+// classes), so a test can assert both on what was asked and on what a real
+// map would now hold. Nothing here renders, fetches or parses.
 //
 // MapLibre's events are driven by hand: `map.loadStyle()` plays a style
 // arriving, which either diffs it into the current style or loads it as a new
@@ -280,6 +280,14 @@ class FakeMap extends Evented {
     // The style's own top-level keys, such as its sprite, glyphs and sky, as
     // the style that loaded last gave them or a diff left them.
     this.stylesheet = null;
+    // The globalState option, which setStyle hands a style it is not given
+    // one for (_initialGlobalState in src/ui/map.ts).
+    this.initialGlobalState = options.globalState;
+    // The style object's global state, and the values it sets over the
+    // defaults of the style's `state` (_globalState and _initialGlobalState
+    // in src/style/style.ts). A new style object starts with both empty.
+    this.globalState = {};
+    this.styleInitialGlobalState = options.globalState ?? {};
     // Whether the map has a style object, loaded or not. setStyle diffs only
     // then (setStyle in src/ui/map.ts).
     this.hasStyle = Boolean(options.style);
@@ -536,8 +544,9 @@ class FakeMap extends Evented {
 
   // _load in src/style/style.ts: the style the transform returns, if one was
   // given, is validated, and one that fails is reported and never loads.
-  // Otherwise its sources, sprite, glyphs, layers, sky and terrain replace
-  // whatever the previous style held, and `styledata` and `style.load` fire.
+  // Otherwise its global state is set first, and its sources, sprite,
+  // glyphs, layers, sky and terrain replace whatever the previous style
+  // held, and `styledata` and `style.load` fire.
   load(json, options = {}, previous = undefined) {
     const next = options.transformStyle ? options.transformStyle(previous, json) : json;
 
@@ -549,6 +558,7 @@ class FakeMap extends Evented {
 
     this.stylesheet = { ...next };
     this.styleLoaded = true;
+    this.setGlobalState(next.state ?? null);
     this.sources = new Map(
       Object.entries(sources).map(([id, spec]) => [id, this.sourceObject(id, spec)]),
     );
@@ -647,9 +657,11 @@ class FakeMap extends Evented {
   // against it unless the options say `diff: false`, and otherwise builds a
   // new style (updateStyle). The URL of a style to diff is fetched first, and
   // loadStyle() plays its JSON arriving; a new setStyle drops the request. A
-  // style object is diffed at once (_diffStyle).
-  setStyle(style, options = {}) {
-    this.record("setStyle", style, options);
+  // style object is diffed at once (_diffStyle). Options it is not given
+  // default to the map's: here only `globalState`.
+  setStyle(style, given = {}) {
+    this.record("setStyle", style, given);
+    const options = { globalState: this.initialGlobalState, ...given };
 
     if (options.diff !== false && this.hasStyle && style) {
       if (typeof style === "string") {
@@ -682,8 +694,9 @@ class FakeMap extends Evented {
   }
 
   // _updateStyle in src/ui/map.ts: the style object is replaced by a new one,
-  // which holds no source, layer or image and takes no work until it has
-  // loaded; the terrain stays until then. Its loadURL or loadJSON fires
+  // which holds no source, layer, image or global state and takes no work
+  // until it has loaded; the terrain stays until then. The new style keeps
+  // the globalState it is given, to set once it loads. Its loadURL or loadJSON fires
   // `styledataloading` at once (src/style/style.ts). A transform is handed
   // the style as it was before the change, so with one MapLibre first waits
   // for a style that has not loaded to load. (It waits on the style object's
@@ -704,6 +717,8 @@ class FakeMap extends Evented {
     this.sources = new Map();
     this.layers = [];
     this.images = new Map();
+    this.globalState = {};
+    this.styleInitialGlobalState = options.globalState ?? {};
     this.styleRequest = { diff: false, style, options, previous };
     this.fire("styledataloading", { dataType: "style" });
   }
@@ -713,8 +728,10 @@ class FakeMap extends Evented {
   // reported and changes nothing. The diff of the two (diff in the style
   // spec's src/diff.ts) becomes operations, and a command with none is thrown
   // before any operation runs (_getOperationsToPerform). A diff with nothing
-  // to do changes nothing and fires nothing. Otherwise the operations run, the
-  // style keeps its images, and `style.load` fires.
+  // to do changes nothing and fires nothing. Otherwise the style takes the
+  // globalState it is given as the values to set over its defaults, the
+  // operations run, the style keeps its images and its global state, but for
+  // the keys a change to its `state` sets, and `style.load` fires.
   setState(nextState, options = {}) {
     this.checkLoaded();
 
@@ -736,6 +753,7 @@ class FakeMap extends Evented {
       return false;
     }
 
+    this.styleInitialGlobalState = options.globalState ?? {};
     operations.forEach((operation) => operation());
     this.stylesheet = next;
     this.fire("style.load", { style: this });
@@ -745,11 +763,11 @@ class FakeMap extends Evented {
   // The operations setState runs to turn `before` into `after`, and the
   // commands of the diff it has none for. Only what the runtime can observe is
   // modelled: which sources and layers stay the same objects, the layer stack,
-  // the sprite and glyphs requested, the terrain and the sky. The diff ignores
-  // the camera keys, `name`, `metadata` and a layer's `metadata`. MapLibre
-  // moves a layer by removing it and adding it again, and changes a layer's
-  // paint or layout on the same object; here a layer stays the same object
-  // exactly when nothing about it changed.
+  // the sprite and glyphs requested, the global state, the terrain and the
+  // sky. The diff ignores the camera keys, `name`, `metadata` and a layer's
+  // `metadata`. MapLibre moves a layer by removing it and adding it again,
+  // and changes a layer's paint or layout on the same object; here a layer
+  // stays the same object exactly when nothing about it changed.
   styleOperations(before, after) {
     const operations = [];
     const unimplemented = [];
@@ -770,7 +788,11 @@ class FakeMap extends Evented {
       operations.push(() => this.requestResources(null, after.glyphs));
     }
 
-    ["state", "font-faces", "transition", "light", "sky", "projection"].forEach((key) => {
+    if (!deepEqual(before.state, after.state)) {
+      operations.push(() => this.setGlobalState(after.state));
+    }
+
+    ["font-faces", "transition", "light", "sky", "projection"].forEach((key) => {
       if (!deepEqual(before[key], after[key])) {
         operations.push(() => {});
       }
@@ -1235,6 +1257,59 @@ class FakeMap extends Evented {
 
   getSky() {
     return this.stylesheet ? this.stylesheet.sky : undefined;
+  }
+
+  // --- global state --------------------------------------------------------
+
+  // setGlobalStateProperty in src/style/style.ts: null sets the property to
+  // the default the style's `state` declares for it, or to null, whatever
+  // the map's globalState held. Any name is taken, declared or not. MapLibre
+  // repaints the layers that read the property, which nothing here models;
+  // it fires no event for it.
+  setGlobalStateProperty(name, value) {
+    this.record("setGlobalStateProperty", name, value);
+    this.checkLoaded();
+
+    const newValue = value === null ? (this.stylesheet.state?.[name]?.default ?? null) : value;
+    this.setGlobalStateValues({ [name]: newValue });
+  }
+
+  // The style object's own state object, as MapLibre hands it out.
+  getGlobalState() {
+    return this.globalState;
+  }
+
+  // setGlobalState in src/style/style.ts, which a style runs as it loads and
+  // a diff runs for a changed `state`: each key the state declares or the
+  // style's initial values hold is set to its initial value, else to its
+  // default, else to null. As in MapLibre, a style without state throws for
+  // a key whose initial value is null.
+  setGlobalState(newStylesheetState) {
+    this.checkLoaded();
+
+    const values = {};
+    const propertyNames = new Set([
+      ...Object.keys(newStylesheetState ?? {}),
+      ...Object.keys(this.styleInitialGlobalState),
+    ]);
+
+    for (const propertyName of propertyNames) {
+      values[propertyName] =
+        this.styleInitialGlobalState[propertyName] ??
+        newStylesheetState[propertyName]?.default ??
+        null;
+    }
+
+    this.setGlobalStateValues(values);
+  }
+
+  // _setGlobalStateValues: only the keys whose value changed are set.
+  setGlobalStateValues(values) {
+    Object.entries(values).forEach(([name, value]) => {
+      if (!deepEqual(value, this.globalState[name])) {
+        this.globalState[name] = value;
+      }
+    });
   }
 
   // --- overlays ------------------------------------------------------------
