@@ -270,3 +270,51 @@ describe("the projection through a style change", () => {
     assert.deepEqual(reported(), ["mercator"]);
   });
 });
+
+// MapLibre builds the style it had again once the WebGL context is back, with
+// the projection the map had in it (see the fake's loseContext and
+// restoreContext).
+describe("the projection through a WebGL context restore", () => {
+  async function loseAndRestore(handle) {
+    handle.map.loseContext();
+    handle.map.restoreContext();
+    handle.map.loadStyle();
+    await settle();
+  }
+
+  test("stays as it was, reported once as the rebuilt style puts it in place", async () => {
+    const handle = await loadedMap("globe");
+
+    await loseAndRestore(handle);
+
+    assert.deepEqual(projectionCalls(handle.map), []);
+    assert.deepEqual(handle.map.getProjection(), { type: "globe" });
+    assert.deepEqual(reported(), ["globe"]);
+  });
+
+  test("goes back to the style's own when it is taken away after the restore", async () => {
+    const handle = await loadedMap("globe", { ...BASEMAP, projection: { type: STEP } });
+    const mercator = await loadedMap("globe");
+
+    await loseAndRestore(handle);
+    await loseAndRestore(mercator);
+    await render(handle, {});
+    await render(mercator, {});
+
+    assert.deepEqual(handle.map.getProjection(), { type: STEP });
+    assert.deepEqual(mercator.map.getProjection(), { type: "mercator" });
+  });
+
+  test("changed while the context is lost, is put in place on its return", async () => {
+    const handle = await loadedMap("globe");
+
+    handle.map.loseContext();
+    await render(handle, { projection: "vertical-perspective" });
+    handle.map.restoreContext();
+    handle.map.loadStyle();
+    await settle();
+
+    assert.deepEqual(projectionCalls(handle.map), [[{ type: "vertical-perspective" }]]);
+    assert.deepEqual(handle.map.getProjection(), { type: "vertical-perspective" });
+  });
+});

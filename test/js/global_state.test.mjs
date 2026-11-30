@@ -198,3 +198,33 @@ describe("global state through a style change", () => {
     assert.deepEqual(options.globalState, { min: 1 });
   });
 });
+
+// MapLibre builds the style it had again once the WebGL context is back, and
+// hands it the global state the map was built with, as setStyle does when it
+// is given none (see the fake's loseContext and restoreContext).
+describe("global state through a WebGL context restore", () => {
+  async function loseAndRestore(handle, meanwhile = async () => {}) {
+    handle.map.loseContext();
+    await meanwhile();
+    handle.map.restoreContext();
+    handle.map.loadStyle();
+    await settle();
+  }
+
+  test("is the one the definition holds, not the one the map was built with", async () => {
+    const handle = loadedMap({ theme: "dark", min: 5 });
+    await render(handle, { globalState: { min: 7, extra: true } });
+
+    await loseAndRestore(handle);
+
+    assert.deepEqual(handle.map.getGlobalState(), { theme: "light", min: 7, extra: true });
+  });
+
+  test("changed while the context is lost, is set on its return", async () => {
+    const handle = loadedMap({ theme: "dark" });
+
+    await loseAndRestore(handle, () => render(handle, { globalState: { theme: "dusk" } }));
+
+    assert.deepEqual(handle.map.getGlobalState(), { theme: "dusk", min: 0 });
+  });
+});

@@ -129,6 +129,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- After the browser took a map's WebGL context away and gave it back, prop
+  changes no longer reached the components' sources and layers. MapLibre
+  builds the style it had again from a snapshot that holds them, and the
+  browser runtime took it for a new style that used their ids: it logged a
+  "the new style already defines" warning for each and left them to the
+  style. The rebuilt style now counts as the map's own: the components'
+  sources, layers, images, terrain and sky stay theirs, an id the style held
+  before stays the style's without a second warning, and the declared
+  `global_state` and `projection` hold, where MapLibre would hand the style
+  the global state the map was built with. Changes, `HoloMap.API` calls, an
+  image that arrives and a `style` change made while the context is lost wait
+  for the rebuilt style, where they reached a map with no style and were
+  dropped, or made MapLibre build an empty one. `HoloMap.Map`'s new section,
+  Losing the WebGL context, has the details.
 - An event a map fired while Hologram navigated away could run its action
   on the next page, raising `FunctionClauseError` there: the morph patches
   the map's container into an element of the next page, which stays in the

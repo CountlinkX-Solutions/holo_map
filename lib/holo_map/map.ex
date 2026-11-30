@@ -227,6 +227,24 @@ defmodule HoloMap.Map do
   `diff: false` asks for that on purpose. Either way, changes and `HoloMap.API`
   calls made while the style changes wait for it.
 
+  ## Losing the WebGL context
+
+  A browser can take a page's WebGL context away, when the GPU resets or too
+  many contexts are open, and give it back later. `on_webgl_context_lost` and
+  `on_webgl_context_restored` report both. In between MapLibre has no style
+  and draws nothing, and changes and `HoloMap.API` calls made meanwhile wait,
+  as they do while a style changes. Once the context is back, MapLibre builds
+  the style the map had again, from a copy it kept, and the components'
+  sources, layers, images, terrain and sky are theirs as they were, with what
+  `HoloMap.API` set on them. The `global_state` and the `projection` are the
+  ones the map declares, a `style` changed meanwhile is then diffed against
+  it, and a source or layer whose `id` the style held before stays the
+  style's, without a second warning. Feature state is gone, and so is a global
+  state value set through `HoloMap.Runtime.call/3`, as on a style MapLibre
+  builds from scratch. A context lost while a style is still loading leaves
+  MapLibre nothing to build again, and the map stays blank until its `style`
+  changes.
+
   ## Props read only when the map is built
 
   MapLibre reads some options only while it builds the map, and has no setter

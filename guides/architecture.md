@@ -124,6 +124,17 @@ first style has loaded. That returns the map to the state above: the runtime
 declares everything it owns again on the next `style.load`, and the work that
 waited runs after it.
 
+A WebGL context loss takes the style away: MapLibre destroys it, and once the
+browser gives the context back, builds it again from a snapshot taken at the
+loss, which holds the runtime's own sources, layers, terrain, sky and images.
+So style-scoped work and `HoloMap.API` calls made in between wait, and the
+`style.load` of the rebuilt style is not a new style's: what the runtime had
+added stays its own, an id it had left to the style stays the style's, and
+only a definition rendered in between is decided as on a new style. The
+runtime sets the declared global state again, which MapLibre replaces with
+the one the map was built with, and diffs a style change asked for in between
+against the rebuilt style, which would otherwise replace it.
+
 Markers, popups and controls wait for nothing. They attach to the map object,
 not to the style, and queueing them would mean controls that never appear when a
 tile server is slow.
