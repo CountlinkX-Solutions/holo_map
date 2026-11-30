@@ -66,6 +66,13 @@ defmodule HoloMap.Map do
   When a camera move is an *event* rather than a value, such as flying to a
   search result, use `HoloMap.API.fly_to/2` and leave the props alone.
 
+  The limits, `min_zoom`, `max_zoom`, `min_pitch`, `max_pitch` and
+  `max_bounds`, are state as well. A change that leaves the camera outside the
+  new limits makes MapLibre zoom, pitch or pan it back within them. Like a
+  jump, that move is not reported: `on_move_start`, `on_move_end`,
+  `on_zoom_end` and `on_pitch_end` do not fire for it. The camera props keep
+  the values the application gave them, and the next move the user makes
+  reports where the limits left the camera.
 
   ## Props
 

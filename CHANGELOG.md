@@ -79,6 +79,14 @@ can break an application that upgrades are marked **Breaking** below.
 
 ### Fixed
 
+- A change to `HoloMap.Map`'s `max_bounds` that left the camera outside the
+  new bounds reached `on_move_start`, `on_move_end` and `on_zoom_end` as if the
+  user had moved the map: since 6.18.0, MapLibre's `setMaxBounds` fires the
+  events of the move that brings the camera back, with nothing to tell them
+  from a user's. A change to `min_zoom`, `max_zoom`, `min_pitch` or
+  `max_pitch` that moved the camera did the same, `on_pitch_end` included.
+  Like a change to `center` or `zoom`, these moves are no longer reported, and
+  the next move the user makes reports where the camera ended up.
 - A map that asked for another `worker_url` than the first map on the page ran
   on the first map's worker without a word, since MapLibre keeps one worker URL
   per page. The browser runtime now warns, once for each other URL, naming the

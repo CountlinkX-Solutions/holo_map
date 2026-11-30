@@ -1774,6 +1774,59 @@ describe("events", () => {
     assert.deepEqual(dispatched, []);
   });
 
+  const CAMERA_EVENTS = {
+    movestart: { action: "move_started", target: "page" },
+    moveend: { action: "moved", target: "page" },
+    zoomend: { action: "zoomed", target: "page" },
+    pitchend: { action: "pitched", target: "page" },
+  };
+
+  // What the application hears of the camera, as [action, center, zoom, pitch].
+  const heard = () =>
+    dispatched.map(([action, , params]) => [action, params.center, params.zoom, params.pitch]);
+
+  // Since MapLibre 6.18.0, setMaxBounds fires move and zoom events, with no
+  // event data, when the new bounds move the camera.
+  test("reports no move or zoom when a max_bounds change moves the camera", async () => {
+    const spec = { style: STYLE, center: [0, 0], zoom: 0 };
+    const handle = mountMap({ spec, events: CAMERA_EVENTS });
+    const caribbean = [
+      [-75, 15],
+      [-65, 20],
+    ];
+
+    handle.setSpec("map", { ...spec, maxBounds: caribbean });
+    await settle();
+
+    // Bounds half as wide as the viewport: MapLibre zoomed in a level and
+    // moved the centre into them.
+    assert.deepEqual(handle.map.callsTo("setMaxBounds"), [[caribbean]]);
+    assert.deepEqual(handle.map.getCenter(), { lng: -70, lat: 17.5 });
+    assert.equal(handle.map.getZoom(), 1);
+    assert.deepEqual(dispatched, []);
+
+    // The user's next move is reported, from where the bounds left the camera.
+    handle.map.fire("moveend", {});
+    assert.deepEqual(heard(), [["moved", [-70, 17.5], 1, 0]]);
+  });
+
+  // MapLibre fires the same events when a new zoom or pitch limit moves the
+  // camera.
+  test("reports no move, zoom or pitch when a zoom or pitch limit moves the camera", async () => {
+    const spec = { style: STYLE, zoom: 3, pitch: 50 };
+    const handle = mountMap({ spec, events: CAMERA_EVENTS });
+
+    handle.setSpec("map", { ...spec, minZoom: 5, maxPitch: 30 });
+    await settle();
+
+    assert.equal(handle.map.getZoom(), 5);
+    assert.equal(handle.map.getPitch(), 30);
+    assert.deepEqual(dispatched, []);
+
+    handle.map.fire("moveend", {});
+    assert.deepEqual(heard(), [["moved", [0, 0], 5, 30]]);
+  });
+
   test("gives on_error what failed, as plain values, next to the camera", () => {
     const handle = mountMap({ events: { error: { action: "failed", target: "page" } } });
     const camera = {
