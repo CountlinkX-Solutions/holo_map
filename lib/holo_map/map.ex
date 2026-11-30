@@ -440,7 +440,12 @@ defmodule HoloMap.Map do
   to change them afterwards. The props table below marks them *build only*:
   `hash`, `attribution_control`, `antialias`, `pitch_with_rotate`,
   `fade_duration`, `bearing_snap`, `track_resize`, `max_tile_cache_size`,
-  `local_ideograph_font_family`, `validate_style`, `locale` and `worker_url`.
+  `local_ideograph_font_family`, `validate_style`, `locale`, `worker_url`,
+  `bounds`, `fit_bounds_options`, `rotate_speed`, `pitch_speed`,
+  `roll_enabled`, `reduce_motion`, `click_tolerance`, `max_canvas_size`,
+  `max_tile_cache_zoom_levels`, `zoom_levels_to_overscale`,
+  `terrain_skirt_length`, `cross_source_collisions` and
+  `refresh_expired_tiles`.
   A change to one leaves the map as it was built, and the browser runtime logs
   a console warning that names the MapLibre option, once for each option on
   each map. A key of `options` is build only as well, unless it is the
@@ -474,7 +479,23 @@ defmodule HoloMap.Map do
   | `request_rules` | list of maps | Applies | Headers and credentials to add to the requests whose URL starts with a prefix. Rendered into the page. See [Request rules](#module-request-rules) |
   | `missing_image_resolver` | string | Applies | The name of a function registered in JavaScript that adds an image a layer asks for and the map lacks. See [Request transform and missing images](#module-request-transform-and-missing-images) |
   | `fade_duration` / `bearing_snap` / `track_resize` / `pitch_with_rotate` / `max_tile_cache_size` / `local_ideograph_font_family` / `validate_style` / `locale` | various | Build only | Passed straight through to MapLibre |
-  | `options` | map | Build only, but see above | Raw MapLibre constructor options, merged last. Keys must be MapLibre's own camelCase names: `options={%{"maxCanvasSize" => [2048, 2048]}}`. A `"canvasContextAttributes"` map given here is merged with `antialias`, and its keys win |
+  | `bounds` | bounds | Build only | A box, in any shape `HoloMap.Spec.bounds/1` accepts, that the first view fits. It wins over `center` and `zoom`. `HoloMap.API.fit_bounds/3` fits a box later |
+  | `fit_bounds_options` | map | Build only | How the first view fits `bounds`: the options of `HoloMap.API.fit_bounds/3`, such as `padding` and `max_zoom`. MapLibre fits it without animating |
+  | `center_clamped_to_ground` | boolean | Applies | `false` stops MapLibre keeping the centre on the terrain, which a pitch past 90 degrees needs. Default true. See `HoloMap.API.set_center_clamped_to_ground/2` |
+  | `zoom_snap` | number | Applies | The camera's moves, and the glide that ends a zoom gesture, land on a zoom that is a multiple of it: `1` for whole levels. Default 0, any zoom |
+  | `anisotropic_filter_pitch` | number | Applies | The pitch, from 0 to 180, above which raster layers are filtered anisotropically. Default 20 |
+  | `cancel_pending_tile_requests_while_zooming` | boolean | Applies | `false` keeps loading the tiles of the zoom levels a zoom passes through, so detail appears gradually, at the cost of more requests. Default true |
+  | `rotate_speed` / `pitch_speed` | number | Build only | Degrees a mouse drag turns or tilts the map per pixel. Default 0.8 and -0.5 |
+  | `roll_enabled` | boolean | Build only | Let a right-button drag with Ctrl held roll the camera. Default false |
+  | `reduce_motion` | boolean | Build only | `true` skips the animation of camera moves not marked `:essential` and the glide after a gesture; `false` keeps both whatever the user's system asks. MapLibre sets it for every map the page's copy of MapLibre draws. Left out, MapLibre follows `prefers-reduced-motion` |
+  | `click_tolerance` | number | Build only | The pixels the pointer may move between press and release for it to count as a click. Default 3 |
+  | `max_canvas_size` | `{width, height}` | Build only | The largest canvas MapLibre draws, in pixels. Default `{4096, 4096}` |
+  | `max_tile_cache_zoom_levels` | integer | Build only | How many zoom levels of each source's tiles MapLibre keeps in its cache. Default 5 |
+  | `zoom_levels_to_overscale` | integer | Build only | Past a source's `maxzoom`, how many zoom levels up to the map's `max_zoom` stretch its tiles rather than split them, which is cheaper at high zooms but moves labels centred on polygons. Default 4 |
+  | `terrain_skirt_length` | `"auto"` or `"none"` | Build only | `"none"` leaves out the skirts along terrain tiles' edges, which can show as lines under a see-through background, at the cost of hairline gaps between tiles. Default `"auto"` |
+  | `cross_source_collisions` | boolean | Build only | `false` lets labels of different sources overlap. Default true |
+  | `refresh_expired_tiles` | boolean | Build only | `false` keeps tiles past the expiry their server gave them. Default true |
+  | `options` | map | Build only, but see above | Raw MapLibre constructor options, merged last. Keys must be MapLibre's own camelCase names: `options={%{"maplibreLogo" => true}}`. A typed prop is the better choice where there is one. A `"canvasContextAttributes"` map given here is merged with `antialias`, and its keys win |
   | `worker_url` | string | Build only | Where the application serves `maplibre-gl-worker.mjs`. Default `"/assets/maplibre-gl-worker.mjs?v=<MapLibre version>"`. See [The worker URL](#module-the-worker-url) |
   | `class` | string | Applies | CSS classes for the wrapper element |
   | `height` / `width` | string | Applies | Inline size for the canvas. `nil` opts out and leaves sizing to CSS |
@@ -586,7 +607,13 @@ defmodule HoloMap.Map do
     :pitch_with_rotate,
     :render_world_copies,
     :track_resize,
-    :validate_style
+    :validate_style,
+    :center_clamped_to_ground,
+    :reduce_motion,
+    :roll_enabled,
+    :cancel_pending_tile_requests_while_zooming,
+    :cross_source_collisions,
+    :refresh_expired_tiles
   ]
 
   @option_keys [
@@ -631,7 +658,24 @@ defmodule HoloMap.Map do
     font_faces: "fontFaces",
     transform_request: "transformRequest",
     request_rules: "requestRules",
-    missing_image_resolver: "missingImageResolver"
+    missing_image_resolver: "missingImageResolver",
+    bounds: "bounds",
+    fit_bounds_options: "fitBoundsOptions",
+    center_clamped_to_ground: "centerClampedToGround",
+    zoom_snap: "zoomSnap",
+    rotate_speed: "rotateSpeed",
+    pitch_speed: "pitchSpeed",
+    reduce_motion: "reduceMotion",
+    roll_enabled: "rollEnabled",
+    click_tolerance: "clickTolerance",
+    max_canvas_size: "maxCanvasSize",
+    cancel_pending_tile_requests_while_zooming: "cancelPendingTileRequestsWhileZooming",
+    max_tile_cache_zoom_levels: "maxTileCacheZoomLevels",
+    anisotropic_filter_pitch: "anisotropicFilterPitch",
+    zoom_levels_to_overscale: "zoomLevelsToOverscale",
+    terrain_skirt_length: "terrainSkirtLength",
+    cross_source_collisions: "crossSourceCollisions",
+    refresh_expired_tiles: "refreshExpiredTiles"
   ]
 
   prop :style, :any, required: true
@@ -681,6 +725,23 @@ defmodule HoloMap.Map do
   prop :transform_request, :string, default: nil
   prop :request_rules, :list, default: nil
   prop :missing_image_resolver, :string, default: nil
+  prop :bounds, :any, default: nil
+  prop :fit_bounds_options, :any, default: nil
+  prop :center_clamped_to_ground, :any, default: nil
+  prop :zoom_snap, :any, default: nil
+  prop :rotate_speed, :any, default: nil
+  prop :pitch_speed, :any, default: nil
+  prop :reduce_motion, :any, default: nil
+  prop :roll_enabled, :any, default: nil
+  prop :click_tolerance, :any, default: nil
+  prop :max_canvas_size, :any, default: nil
+  prop :cancel_pending_tile_requests_while_zooming, :any, default: nil
+  prop :max_tile_cache_zoom_levels, :any, default: nil
+  prop :anisotropic_filter_pitch, :any, default: nil
+  prop :zoom_levels_to_overscale, :any, default: nil
+  prop :terrain_skirt_length, :any, default: nil
+  prop :cross_source_collisions, :any, default: nil
+  prop :refresh_expired_tiles, :any, default: nil
 
   prop :options, :map, default: %{}
   prop :class, :string, default: nil
@@ -824,6 +885,23 @@ defmodule HoloMap.Map do
             transform_request: @transform_request,
             request_rules: @request_rules,
             missing_image_resolver: @missing_image_resolver,
+            bounds: @bounds,
+            fit_bounds_options: @fit_bounds_options,
+            center_clamped_to_ground: @center_clamped_to_ground,
+            zoom_snap: @zoom_snap,
+            rotate_speed: @rotate_speed,
+            pitch_speed: @pitch_speed,
+            reduce_motion: @reduce_motion,
+            roll_enabled: @roll_enabled,
+            click_tolerance: @click_tolerance,
+            max_canvas_size: @max_canvas_size,
+            cancel_pending_tile_requests_while_zooming: @cancel_pending_tile_requests_while_zooming,
+            max_tile_cache_zoom_levels: @max_tile_cache_zoom_levels,
+            anisotropic_filter_pitch: @anisotropic_filter_pitch,
+            zoom_levels_to_overscale: @zoom_levels_to_overscale,
+            terrain_skirt_length: @terrain_skirt_length,
+            cross_source_collisions: @cross_source_collisions,
+            refresh_expired_tiles: @refresh_expired_tiles,
             options: @options
           })}
           data-hm-events={HoloMap.Map.__events__(
@@ -932,10 +1010,49 @@ defmodule HoloMap.Map do
     |> Map.put(:projection, projection(props.projection))
     |> Map.put(:font_faces, font_faces(props.font_faces))
     |> Map.put(:request_rules, request_rules(props.request_rules))
+    |> Map.put(:bounds, Spec.bounds(props.bounds))
+    |> Map.put(:fit_bounds_options, fit_bounds_options(props.fit_bounds_options))
+    |> Map.put(:max_canvas_size, max_canvas_size(props.max_canvas_size))
+    |> Map.put(:terrain_skirt_length, terrain_skirt_length(props.terrain_skirt_length))
     |> Spec.take(@option_keys)
     |> Map.merge(options)
     |> Map.put("canvasContextAttributes", canvas_context_attributes(props.antialias, options))
     |> Def.spec()
+  end
+
+  # The options of the fit MapLibre makes to `bounds` as it builds the map,
+  # the options HoloMap.API.fit_bounds/3 takes.
+  defp fit_bounds_options(nil), do: nil
+
+  defp fit_bounds_options(options) when is_map(options) or is_list(options),
+    do: HoloMap.API.__fit_options__(Enum.to_list(options))
+
+  defp fit_bounds_options(other) do
+    raise ArgumentError,
+          "expected fit_bounds_options to be a map of fit_bounds/3's options, got: #{inspect(other)}"
+  end
+
+  # The most pixels MapLibre's canvas may have across and down.
+  defp max_canvas_size(nil), do: nil
+  defp max_canvas_size({width, height}), do: max_canvas_size([width, height])
+
+  defp max_canvas_size([width, height] = size) when is_number(width) and is_number(height),
+    do: size
+
+  defp max_canvas_size(other) do
+    raise ArgumentError,
+          "expected max_canvas_size to be a {width, height} pair of pixels, got: #{inspect(other)}"
+  end
+
+  # MapLibre's terrainSkirtLength: the skirts under terrain tiles' edges, or
+  # none.
+  defp terrain_skirt_length(nil), do: nil
+  defp terrain_skirt_length(length) when length in [:auto, :none], do: Atom.to_string(length)
+  defp terrain_skirt_length(length) when length in ["auto", "none"], do: length
+
+  defp terrain_skirt_length(other) do
+    raise ArgumentError,
+          ~s(expected terrain_skirt_length to be "auto" or "none", got: #{inspect(other)})
   end
 
   # The interaction handlers, each with the settings a map may give it in

@@ -3909,6 +3909,65 @@ describe("map options after boot", () => {
     assert.deepEqual(enabled(handle.map), HANDLERS);
   });
 
+  // zoom_snap, anisotropic_filter_pitch and center_clamped_to_ground have
+  // setters, and cancel_pending_tile_requests_while_zooming is a property of
+  // the map that MapLibre reads on each tile update.
+  test("applies the constructor options a built map changes, back to MapLibre's defaults for nil", async () => {
+    const handle = mountMap();
+    const live = {
+      zoomSnap: 0.5,
+      anisotropicFilterPitch: 45,
+      centerClampedToGround: false,
+      cancelPendingTileRequestsWhileZooming: false,
+    };
+    const held = (map) => [
+      map.getZoomSnap(),
+      map.getAnisotropicFilterPitch(),
+      map.getCenterClampedToGround(),
+      map.cancelPendingTileRequestsWhileZooming,
+    ];
+
+    handle.setSpec("map", { style: STYLE, ...live });
+    await settle();
+    assert.deepEqual(held(handle.map), [0.5, 45, false, false]);
+
+    handle.setSpec("map", { style: STYLE });
+    await settle();
+    assert.deepEqual(held(handle.map), [0, 20, true, true]);
+    assert.deepEqual(handle.map.callsTo("setZoomSnap"), [[0.5], [0]]);
+    assert.deepEqual(handle.map.callsTo("setAnisotropicFilterPitch"), [[45], [null]]);
+    assert.deepEqual(handle.map.callsTo("setCenterClampedToGround"), [[false], [true]]);
+    assert.deepEqual(logged.warnings, []);
+  });
+
+  test("warns once for each constructor option that has no setter", async () => {
+    const built = {
+      bounds: [
+        [0, 0],
+        [10, 10],
+      ],
+      fitBoundsOptions: { padding: 20 },
+      rotateSpeed: 1,
+      pitchSpeed: -1,
+      reduceMotion: true,
+      rollEnabled: true,
+      clickTolerance: 5,
+      maxCanvasSize: [2048, 2048],
+      maxTileCacheZoomLevels: 3,
+      zoomLevelsToOverscale: 2,
+      terrainSkirtLength: "none",
+      crossSourceCollisions: false,
+      refreshExpiredTiles: false,
+    };
+    const handle = mountMap({ spec: { style: STYLE } });
+
+    handle.setSpec("map", { style: STYLE, ...built });
+    await settle();
+
+    const named = logged.warnings.map((warning) => warning.match(/MapLibre reads (\w+)/)[1]);
+    assert.deepEqual(named.sort(), Object.keys(built).sort());
+  });
+
   test("warns once per option and map when one MapLibre reads only to build the map changes", async () => {
     const spec = { style: STYLE, hash: true, fadeDuration: 300, maxCanvasSize: [4096, 4096] };
     const handle = mountMap({ spec });

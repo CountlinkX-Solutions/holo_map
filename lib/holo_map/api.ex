@@ -242,8 +242,14 @@ defmodule HoloMap.API do
   @doc false
   @spec __fit_bounds__(term(), keyword()) :: list()
   def __fit_bounds__(bounds, opts) do
-    [Spec.bounds(bounds), move_options(opts, @fit_keys)]
+    [Spec.bounds(bounds), __fit_options__(opts)]
   end
+
+  # The options of a fit, checked as fit_bounds/3 checks them. HoloMap.Map's
+  # fit_bounds_options are these.
+  @doc false
+  @spec __fit_options__(keyword()) :: Spec.t()
+  def __fit_options__(opts), do: move_options(opts, @fit_keys)
 
   # --- camera methods ---------------------------------------------------------
 
@@ -310,7 +316,8 @@ defmodule HoloMap.API do
 
   Takes the options of an animation: `:duration`, `:easing`, `:offset`,
   `:animate`, `:essential` and `:freeze_elevation`, as `fly_to/2` documents
-  them. Any other option raises `ArgumentError`.
+  them. Any other option raises `ArgumentError`. On a map with a `zoom_snap`
+  (see `HoloMap.Map`), it lands on a multiple of it.
 
       HoloMap.API.zoom_in("explorer", duration: 300)
   """

@@ -181,6 +181,72 @@ defmodule HoloMap.MapTest do
     end
   end
 
+  describe "constructor options" do
+    test "send each under MapLibre's name, a bare attribute meaning true" do
+      html =
+        render(HoloMap.Map,
+          cid: "m",
+          style: "s.json",
+          bounds: [-71.0, 19.0, -70.0, 20.0],
+          fit_bounds_options: %{padding: 32, max_zoom: 12, offset: {0, 10}},
+          center_clamped_to_ground: false,
+          zoom_snap: 0.5,
+          rotate_speed: 1.2,
+          pitch_speed: -0.8,
+          reduce_motion: "",
+          roll_enabled: true,
+          click_tolerance: 5,
+          max_canvas_size: {2048, 1024},
+          cancel_pending_tile_requests_while_zooming: false,
+          max_tile_cache_zoom_levels: 3,
+          anisotropic_filter_pitch: 30,
+          zoom_levels_to_overscale: 2,
+          terrain_skirt_length: :none,
+          cross_source_collisions: false,
+          refresh_expired_tiles: "false"
+        )
+
+      assert Map.delete(spec_for(html, "map"), "style") == %{
+               "bounds" => [[-71.0, 19.0], [-70.0, 20.0]],
+               "fitBoundsOptions" => %{"padding" => 32, "maxZoom" => 12, "offset" => [0, 10]},
+               "centerClampedToGround" => false,
+               "zoomSnap" => 0.5,
+               "rotateSpeed" => 1.2,
+               "pitchSpeed" => -0.8,
+               "reduceMotion" => true,
+               "rollEnabled" => true,
+               "clickTolerance" => 5,
+               "maxCanvasSize" => [2048, 1024],
+               "cancelPendingTileRequestsWhileZooming" => false,
+               "maxTileCacheZoomLevels" => 3,
+               "anisotropicFilterPitch" => 30,
+               "zoomLevelsToOverscale" => 2,
+               "terrainSkirtLength" => "none",
+               "crossSourceCollisions" => false,
+               "refreshExpiredTiles" => false
+             }
+    end
+
+    test "raise for a value MapLibre does not take" do
+      bad = [
+        {:bounds, "Caribbean", ~r/expected a \{south_west, north_east\} pair/},
+        {:fit_bounds_options, %{center: {0, 0}}, ~r/unknown keys \[:center\]/},
+        {:fit_bounds_options, %{easing: :bounce}, ~r/expected :easing/},
+        {:fit_bounds_options, 40, ~r/expected fit_bounds_options to be a map/},
+        {:max_canvas_size, {2048}, ~r/expected max_canvas_size to be a \{width, height\} pair/},
+        {:terrain_skirt_length, "short",
+         ~r/expected terrain_skirt_length to be "auto" or "none"/},
+        {:reduce_motion, "sometimes", ~r/expected a boolean/}
+      ]
+
+      for {prop, value, message} <- bad do
+        assert_raise ArgumentError, message, fn ->
+          render(HoloMap.Map, [{:cid, "m"}, {:style, "s.json"}, {prop, value}])
+        end
+      end
+    end
+  end
+
   describe "interaction handlers" do
     @handler_keys ~w(dragRotate dragPan scrollZoom doubleClickZoom boxZoom keyboard
                      touchZoomRotate touchPitch)

@@ -131,6 +131,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   again for the settings MapLibre reads as it turns on, and the others go
   through the handler's setters. Booleans work as before. A setting a
   handler does not take raises `ArgumentError`.
+- Typed `HoloMap.Map` props for MapLibre's other constructor options,
+  rather than `options` in camelCase: `bounds` with `fit_bounds_options`,
+  which take the options of `HoloMap.API.fit_bounds/3`, `rotate_speed`,
+  `pitch_speed`, `roll_enabled`, `reduce_motion`, `click_tolerance`,
+  `max_canvas_size`, `max_tile_cache_zoom_levels`,
+  `zoom_levels_to_overscale`, `terrain_skirt_length`,
+  `cross_source_collisions` and `refresh_expired_tiles`, which MapLibre
+  reads only as it builds the map and which warn once when they change, and
+  `zoom_snap`, `anisotropic_filter_pitch`, `center_clamped_to_ground` and
+  `cancel_pending_tile_requests_while_zooming`, which apply as they change.
+  The props table says which is which.
 - The demo's camera page steps the camera with the new methods, stops a
   long flight, opens a side panel with `set_padding/2` and fits a box
   beside it with `absolute_padding`. The coverage suite reads each step

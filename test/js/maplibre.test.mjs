@@ -1084,6 +1084,62 @@ describe("the fake's camera", () => {
   });
 });
 
+// The constructor options a built map can change: setZoomSnap and
+// setAnisotropicFilterPitch in src/ui/map.ts, and the map's
+// cancelPendingTileRequestsWhileZooming property, which
+// src/tile/tile_manager.ts reads on each update.
+describe("the fake's options a built map changes", () => {
+  const optionsMap = (options = {}) =>
+    new maplibre.Map({ container: document.createElement("div"), style: FIRST, ...options });
+
+  test("starts with MapLibre's defaults, or the options it is built with", () => {
+    const map = optionsMap();
+    assert.deepEqual(
+      [map.getZoomSnap(), map.getAnisotropicFilterPitch(), map.cancelPendingTileRequestsWhileZooming],
+      [0, 20, true],
+    );
+
+    const built = optionsMap({
+      zoomSnap: 0.5,
+      anisotropicFilterPitch: 40,
+      cancelPendingTileRequestsWhileZooming: false,
+    });
+    assert.deepEqual(
+      [
+        built.getZoomSnap(),
+        built.getAnisotropicFilterPitch(),
+        built.cancelPendingTileRequestsWhileZooming,
+      ],
+      [0.5, 40, false],
+    );
+  });
+
+  test("sets the zoom snap and the anisotropic filter pitch, the pitch's default for null", () => {
+    const map = optionsMap();
+
+    map.setZoomSnap(0.25);
+    map.setAnisotropicFilterPitch(45);
+    assert.deepEqual([map.getZoomSnap(), map.getAnisotropicFilterPitch()], [0.25, 45]);
+
+    map.setAnisotropicFilterPitch(null);
+    assert.equal(map.getAnisotropicFilterPitch(), 20);
+  });
+
+  test("refuses an anisotropic filter pitch outside 0 to 180, keeping the one it has", () => {
+    const map = optionsMap({ anisotropicFilterPitch: 40 });
+
+    assert.throws(
+      () => map.setAnisotropicFilterPitch(200),
+      /anisotropicFilterPitch must be less than or equal to 180/,
+    );
+    assert.throws(
+      () => map.setAnisotropicFilterPitch(-1),
+      /anisotropicFilterPitch must be greater than or equal to 0/,
+    );
+    assert.equal(map.getAnisotropicFilterPitch(), 40);
+  });
+});
+
 // The handler settings HoloMap.Map's handler props send: scrollZoom's
 // enable(), which does nothing while the handler is on, and its rates
 // (src/ui/handler/scroll_zoom.ts); touchZoomRotate's rotation switch, rate

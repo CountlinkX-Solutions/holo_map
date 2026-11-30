@@ -303,6 +303,11 @@ const NO_PADDING = { top: 0, bottom: 0, left: 0, right: 0 };
 const DEFAULT_FOV = (0.6435011087932844 * 180) / Math.PI;
 const FOV_RANGE = [0.1, 150];
 
+// The pitch above which MapLibre filters raster layers anisotropically, and
+// the range it takes (defaultAnisotropicFilterPitch, defaultMinPitch and
+// maxPitchThreshold in src/ui/map.ts).
+const DEFAULT_ANISOTROPIC_PITCH = 20;
+
 // The interaction handlers a map exposes as properties of the same names that
 // its `interactive` option covers, and the defaults their options and
 // `interactive` take (createMapHandlers in src/ui/handler/create_map_handlers.ts,
@@ -524,6 +529,12 @@ class FakeMap extends Evented {
     // north a bearing snaps back to it (defaultOptions in src/ui/map.ts).
     this.centerClampedToGround = options.centerClampedToGround ?? true;
     this.bearingSnap = options.bearingSnap ?? 7;
+    // The options a built map changes with a setter, or a property of its
+    // own, as MapLibre's constructor reads them (src/ui/map.ts).
+    this.zoomSnap = options.zoomSnap ?? 0;
+    this.anisotropicFilterPitch = options.anisotropicFilterPitch ?? DEFAULT_ANISOTROPIC_PITCH;
+    this.cancelPendingTileRequestsWhileZooming =
+      (options.cancelPendingTileRequestsWhileZooming ?? true) === true;
 
     // Features a test places under the pointer, by layer id, for the layer
     // events a click delegates.
@@ -2436,6 +2447,44 @@ class FakeMap extends Evented {
     }
 
     return this;
+  }
+
+  // The zoom levels a zoom snaps to multiples of, none for 0 (setZoomSnap in
+  // src/ui/map.ts).
+  setZoomSnap(zoomSnap) {
+    this.record("setZoomSnap", zoomSnap);
+    this.zoomSnap = zoomSnap;
+    return this;
+  }
+
+  getZoomSnap() {
+    return this.zoomSnap;
+  }
+
+  // MapLibre's default for null or undefined, and a pitch outside 0 to 180
+  // thrown (setAnisotropicFilterPitch in src/ui/map.ts).
+  setAnisotropicFilterPitch(pitch) {
+    this.record("setAnisotropicFilterPitch", pitch);
+    const value = pitch ?? DEFAULT_ANISOTROPIC_PITCH;
+
+    if (value > MAX_PITCH_THRESHOLD) {
+      throw new Error(
+        `anisotropicFilterPitch must be less than or equal to ${MAX_PITCH_THRESHOLD}`,
+      );
+    }
+
+    if (value < DEFAULT_LIMITS.minPitch) {
+      throw new Error(
+        `anisotropicFilterPitch must be greater than or equal to ${DEFAULT_LIMITS.minPitch}`,
+      );
+    }
+
+    this.anisotropicFilterPitch = value;
+    return this;
+  }
+
+  getAnisotropicFilterPitch() {
+    return this.anisotropicFilterPitch;
   }
 
   // A setting the camera reads on its next move; nothing moves now.
