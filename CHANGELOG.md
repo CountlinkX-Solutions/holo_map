@@ -129,6 +129,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- An event a map fired while Hologram navigated away could run its action
+  on the next page, raising `FunctionClauseError` there: the morph patches
+  the map's container into an element of the next page, which stays in the
+  document under another id, and the browser runtime dispatched until it
+  disposed of the map, a moment later. It now dispatches nothing from a map
+  whose container no longer has the map's id. A navigation away from a page
+  with `on_source_data` hit it every time.
 - An atom named after a browser global among the arguments of a
   `HoloMap.API` call or `HoloMap.Runtime.call/3` reached MapLibre as that
   global: Hologram's interop reads an atom such as `:top`, `:name` or

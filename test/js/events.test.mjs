@@ -478,3 +478,23 @@ describe("layer events", () => {
     );
   });
 });
+
+// Hologram morphs the page it leaves into the one it shows, patching the
+// map's container into an element of the next page, which stays in the
+// document under another id. Until the runtime notices and disposes of the
+// map, MapLibre can go on firing, as a source does that the patched
+// definitions take away, and Hologram would run the action on the next page.
+describe("a map whose container the next page took over", () => {
+  test("dispatches none of its events, though the container is still in the document", () => {
+    const handle = mapHearing({
+      sourcedata: handler("progress"),
+      click: handler("clicked"),
+    });
+
+    handle.container.id = "hm--markers";
+    handle.map.fire("sourcedata", { dataType: "source", sourceId: "ports", isSourceLoaded: true });
+
+    assert.equal(handle.container.isConnected, true);
+    assert.deepEqual(dispatched, []);
+  });
+});
