@@ -9,6 +9,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 This release moves to Hologram 0.12 and MapLibre GL JS 6.19. The changes that
 can break an application that upgrades are marked **Breaking** below.
 
+### Added
+
+- `HoloMap.API.set_style/3` takes `diff: false`, which asks MapLibre to build
+  the new style from scratch, as every style change did before this release:
+  the map starts from an empty style, and the runtime declares the components'
+  sources, layers, images, terrain and sky again once it has loaded.
+  `set_style/2` lets MapLibre diff the new style, as the `style` prop does. An
+  unknown option, or a `:diff` that is not a boolean, raises `ArgumentError`.
+
 ### Changed
 
 - **Breaking:** `HoloMap` is now written against MapLibre GL JS 6.19.0, and

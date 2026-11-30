@@ -1962,7 +1962,7 @@ describe("style reload", () => {
   test("changes the style for HoloMap.API.set_style/2 the same way", () => {
     const handle = loadedCitiesMap();
 
-    runtime.invoke(handle.cid, "setStyle", [DARK]);
+    runtime.invoke(handle.cid, "setStyle", [DARK, { diff: true }]);
     runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
 
     assert.deepEqual(
@@ -2000,7 +2000,7 @@ describe("style reload", () => {
   test("runs the calls queued after a set_style/2 on the style it asked for", () => {
     const { cid, map } = mountMap({ defs: [SOURCE, CIRCLES, LABELS] });
 
-    runtime.invoke(cid, "setStyle", [DARK]);
+    runtime.invoke(cid, "setStyle", [DARK, { diff: true }]);
     runtime.invoke(cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
     map.loadStyle();
 
