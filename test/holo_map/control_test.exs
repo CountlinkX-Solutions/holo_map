@@ -65,13 +65,38 @@ defmodule HoloMap.ControlTest do
     assert spec["customAttribution"] == "© Example"
   end
 
-  test "an invalid position is rejected by name" do
+  test "every control rejects a position outside positions/0 by name" do
     # MapLibre would otherwise throw from inside addControl, naming neither the
     # control nor the prop that was wrong. Hologram checks the prop's `values:`
-    # as it renders, before the template runs.
-    assert_raise Hologram.PropError,
-                 ~r/prop "position" of component "HoloMap.Control.Navigation" must be one of .*, got: "middle"/,
-                 fn -> render_def(HoloMap.Control.Navigation, position: "middle") end
+    # as it renders, before the template runs, so each control has to declare
+    # them, and declare all four corners.
+    for {control, props} <- [
+          {HoloMap.Control.Navigation, []},
+          {HoloMap.Control.Scale, []},
+          {HoloMap.Control.Geolocate, []},
+          {HoloMap.Control.Fullscreen, []},
+          {HoloMap.Control.Attribution, []},
+          {HoloMap.Control.Globe, []},
+          {HoloMap.Control.Terrain, [source: "dem"]}
+        ] do
+      {:position, :string, opts} = List.keyfind(control.__props__(), :position, 0)
+      assert opts[:values] == HoloMap.Control.positions(), "#{inspect(control)} values:"
+
+      message =
+        ~r/prop "position" of component "#{Regex.escape(inspect(control))}" must be one of .*, got: "middle"/
+
+      assert_raise Hologram.PropError, message, fn ->
+        render_def(control, [{:position, "middle"} | props])
+      end
+    end
+  end
+
+  test "build/5 rejects a position outside positions/0 by name" do
+    # The guard every control goes through, for a position that got past a
+    # control's `values:` declaration.
+    assert_raise ArgumentError, ~r/invalid position "middle" for the navigation control/, fn ->
+      HoloMap.Control.build(%{}, [], "navigation", "middle")
+    end
   end
 
   test "controls require a surrounding map" do
@@ -129,16 +154,6 @@ defmodule HoloMap.NewControlTest do
                    ~r/component "HoloMap.Control.Terrain" is missing required prop "source"/,
                    fn -> render_def(HoloMap.Control.Terrain, []) end
     end
-  end
-
-  test "both reject an invalid position by name" do
-    assert_raise Hologram.PropError,
-                 ~r/prop "position" of component "HoloMap.Control.Globe" must be one of .*, got: "middle"/,
-                 fn -> render_def(HoloMap.Control.Globe, position: "middle") end
-
-    assert_raise Hologram.PropError,
-                 ~r/prop "position" of component "HoloMap.Control.Terrain" must be one of .*, got: "middle"/,
-                 fn -> render_def(HoloMap.Control.Terrain, source: "dem", position: "middle") end
   end
 
   test "both require a surrounding map" do
