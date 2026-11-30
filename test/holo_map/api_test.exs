@@ -61,4 +61,30 @@ defmodule HoloMap.APITest do
       end
     end
   end
+
+  describe "style options" do
+    test "ask MapLibre to diff the new style unless diff: false asks for a new one" do
+      assert API.__style_options__([]) == %{"diff" => true}
+      assert API.__style_options__(diff: true) == %{"diff" => true}
+      assert API.__style_options__(diff: false) == %{"diff" => false}
+    end
+
+    test "refuse an option set_style/3 does not take, and a diff that is not a boolean" do
+      assert_raise ArgumentError, ~r/unknown keys \[:difff\]/, fn ->
+        API.__style_options__(difff: false)
+      end
+
+      error = assert_raise ArgumentError, fn -> API.__style_options__(diff: "no") end
+      assert error.message =~ ~s(expected :diff to be true or false, got: "no")
+    end
+
+    test "are checked by set_style/3 before anything is sent" do
+      assert API.set_style("explorer", "https://tiles.test/dark.json") == :ok
+      assert API.set_style("explorer", %{"version" => 8}, diff: false) == :ok
+
+      assert_raise ArgumentError, fn ->
+        API.set_style("explorer", "https://tiles.test/dark.json", diff: nil)
+      end
+    end
+  end
 end

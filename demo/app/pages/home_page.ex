@@ -12,6 +12,8 @@ defmodule Demo.HomePage do
   @entries [
     {Demo.BasicPage, "Basic map",
      "The container, sizing, controls, and a camera driven by component state."},
+    {Demo.StylesPage, "Style changes",
+     "Two basemaps that share a sprite, swapped without reloading what the page declared."},
     {Demo.GeoJSONPage, "GeoJSON layers",
      "One source feeding several layers, with live paint changes, filters and click events."},
     {Demo.VectorPage, "Vector tiles",

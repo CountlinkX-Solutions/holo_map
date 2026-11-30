@@ -37,9 +37,10 @@ defmodule HoloMap.API do
   declared `center`, `zoom`, `bearing` or `pitch` changes, which sets only the
   values that changed. A change to any other prop leaves it in place, so an
   imperative `fill-color` survives a new `fill-opacity` or `filter`. A layer
-  that is added again, because its `type`, `source` or `source_layer` changed,
-  its source was rebuilt or the style changed, comes back as declared. The
-  reconciler treats the rendered props as the source of truth.
+  that is added again, because its `type`, `source` or `source_layer` changed
+  or its source was rebuilt, comes back as declared, and so does every layer
+  when the style changes. The reconciler treats the rendered props as the
+  source of truth.
   """
 
   alias HoloMap.Runtime
@@ -169,13 +170,43 @@ defmodule HoloMap.API do
   @doc """
   Replaces the whole style.
 
-  Prefer `HoloMap.Map`'s `style` prop. Either way the new style is built from
-  scratch: a style swap discards every source, layer and registered image, and
-  the reconciler re-declares the ones it owns on the next `style.load` event.
-  Calls made while the new style loads wait for it.
+  Prefer `HoloMap.Map`'s `style` prop. Either way MapLibre diffs the new style
+  against the one on the map, and the sources, layers, images, terrain and sky
+  the components declared stay on the map, so only the basemap changes.
+  `HoloMap.Map`'s [Changing the style](HoloMap.Map.html#module-changing-the-style)
+  describes what is kept, and when MapLibre builds the new style from scratch
+  instead. Calls made while the new style loads wait for it.
+
+      HoloMap.API.set_style("explorer", "https://tiles.example.com/dark.json")
+
+  ## Options
+
+    * `:diff` - `false` asks MapLibre to build the new style from scratch: the
+      map starts from an empty style, and the reconciler declares the sources,
+      layers, images, terrain and sky it owns again once the new style has
+      loaded. Their feature state is cleared. Defaults to `true`.
+
+  Any other option, or a `:diff` that is not a boolean, raises
+  `ArgumentError`.
   """
-  @spec set_style(String.t(), String.t() | map()) :: :ok
-  def set_style(cid, style), do: Runtime.call(cid, "setStyle", [style])
+  @spec set_style(String.t(), String.t() | map(), keyword()) :: :ok
+  def set_style(cid, style, opts \\ []) do
+    Runtime.call(cid, "setStyle", [style, style_options(opts)])
+  end
+
+  @doc false
+  @spec __style_options__(keyword()) :: Spec.t()
+  def __style_options__(opts), do: style_options(opts)
+
+  defp style_options(opts) do
+    case Keyword.validate!(opts, diff: true) do
+      [diff: diff] when is_boolean(diff) ->
+        %{"diff" => diff}
+
+      [diff: diff] ->
+        raise ArgumentError, "expected :diff to be true or false, got: #{inspect(diff)}"
+    end
+  end
 
   @doc """
   Sets a layer's filter, or clears it when `filter` is `nil`.

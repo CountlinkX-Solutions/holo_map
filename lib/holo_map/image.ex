@@ -75,9 +75,10 @@ defmodule HoloMap.Image do
   ## Lifetime
 
   The image is registered while the component renders and removed when it stops.
-  A style change discards registered images along with sources and layers, and
-  the runtime registers them again once the new style has loaded, so swapping
-  `HoloMap.Map`'s `style` does not cost you the icons.
+  A change to `HoloMap.Map`'s `style` that MapLibre diffs keeps registered
+  images. One it builds from scratch discards them along with sources and
+  layers, and the runtime registers them again once the new style has loaded.
+  Either way the style change does not cost you the icons.
 
   Removing an image that a layer still references is not an error; that layer
   goes back to drawing nothing.

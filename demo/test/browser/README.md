@@ -54,6 +54,11 @@ GeoJSON source and its layers reaching MapLibre; a paint change arriving as
 `setPaintProperty` without rebuilding the canvas; a filter change arriving as
 `setFilter`; markers including cloned slot markup; a popup opening from state; a
 clustered source surviving a structural rebuild with its three layers re-added;
+a style change between two OpenFreeMap basemaps that MapLibre diffs, keeping
+the page's sources as the same objects, its layers in order beneath their
+`before_id`, its image, terrain, sky and feature state, and requesting no
+sprite or glyph a second time, then a style MapLibre cannot diff and a
+`set_style/3` with `diff: false`, each declaring everything again;
 `HoloMap.API.fly_to/2`; teardown releasing the WebGL context; and, in a
 Chromium started without WebGL, a map MapLibre cannot build reporting it
 through `on_error`, each of two maps on a page reporting its own failure, and

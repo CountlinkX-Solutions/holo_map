@@ -7,11 +7,16 @@ defmodule Demo.MainLayout do
   prop :page_title, :string, default: "HoloMap"
   prop :active, :atom, default: nil
 
-  # Eleven destinations do not fit on one line at desktop, and a nav that wraps
+  # Twelve destinations do not fit on one line at desktop, and a nav that wraps
   # to two lines is broken. Grouping them in a sidebar is what this actually is:
   # documentation you can click through.
   @sections [
-    {"Start", [{:index, "Index", Demo.HomePage}, {:basic, "Basic", Demo.BasicPage}]},
+    {"Start",
+     [
+       {:index, "Index", Demo.HomePage},
+       {:basic, "Basic", Demo.BasicPage},
+       {:styles, "Styles", Demo.StylesPage}
+     ]},
     {"Data",
      [
        {:geojson, "GeoJSON", Demo.GeoJSONPage},

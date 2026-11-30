@@ -317,6 +317,149 @@ await page.waitForTimeout(3000);
 const flew = await page.locator(".controls span").first().innerText();
 record("camera: fly_to ran and the action updated state", flew.includes("Kyoto"), flew);
 
+// --- styles: a style change keeps what the components declared -------------
+// Bright and Positron share their sprite, glyphs and sources, so MapLibre
+// diffs one into the other, and the runtime carries the page's own sources
+// and layers into the new style. The plain style sets `centerAltitude`, which
+// MapLibre cannot diff, so it builds that style from scratch and the runtime
+// declares everything again; HoloMap.API.set_style/3 with `diff: false` asks
+// for the same.
+const requested = [];
+const noteRequest = (request) => requested.push(request.url());
+const styleWarnings = [];
+const noteWarning = (m) => { if (m.type() === "warning") styleWarnings.push(m.text()); };
+page.on("request", noteRequest);
+page.on("console", noteWarning);
+
+// The requests for the basemaps' sprite and glyphs, from the `from`th on.
+const sharedRequests = (from = 0) => requested.slice(from).filter((url) =>
+  url.startsWith("https://tiles.openfreemap.org/sprites/") ||
+  url.startsWith("https://tiles.openfreemap.org/fonts/"));
+
+// Notes the map's sources as they are now, so a later read tells whether they
+// are the same objects, puts feature state on a station, and counts from the
+// first call on the styles MapLibre starts building from scratch, which
+// MapLibre announces with `styledataloading` and a diff does not.
+const probeStyles = () => page.evaluate(() => {
+  const map = window.HoloMap.map("styles");
+  if (!window.__styleProbe) {
+    window.__styleProbe = { rebuilds: 0 };
+    map.on("styledataloading", () => { window.__styleProbe.rebuilds += 1; });
+  }
+  window.__styleProbe.sources = {
+    stations: map.getSource("stations"),
+    dem: map.getSource("dem"),
+    openmaptiles: map.getSource("openmaptiles"),
+  };
+  map.setFeatureState({ source: "stations", id: 1 }, { picked: true });
+});
+
+const stylesState = () => page.evaluate(() => {
+  const map = window.HoloMap.map("styles");
+  const { rebuilds, sources } = window.__styleProbe;
+  return {
+    rebuilds,
+    order: map.getLayersOrder(),
+    sameStations: map.getSource("stations") === sources.stations,
+    sameDem: map.getSource("dem") === sources.dem,
+    sameBasemap: map.getSource("openmaptiles") === sources.openmaptiles,
+    image: map.hasImage("station"),
+    terrain: map.getTerrain(),
+    sky: map.getSky(),
+    picked: map.getFeatureState({ source: "stations", id: 1 }).picked === true,
+  };
+});
+
+// Waits until the map holds the basemap layer `layer`, or with none the plain
+// style, and everything the page declared.
+const settledOn = (layer) => page.waitForFunction((layer) => {
+  const map = window.HoloMap.map("styles");
+  const basemap = layer ? map.getLayer(layer) : map.getLayersOrder().length === 3;
+  return Boolean(basemap && map.getLayer("stations-halo") && map.getLayer("stations-label") &&
+    map.hasImage("station") && map.getTerrain() && map.getSky());
+}, layer, { timeout: 30000 });
+
+// The halo directly beneath `anchor`, the station labels on top.
+const placed = (order, anchor) =>
+  order.indexOf("stations-halo") === order.indexOf(anchor) - 1 && order.at(-1) === "stations-label";
+const declared = (state) => state.image && state.terrain?.source === "dem" &&
+  state.sky?.["sky-color"] === "#199EF3";
+
+await step("styles: the page loads", async () => {
+  await page.goto(`${BASE}/styles`, { waitUntil: "domcontentloaded" });
+  await waitForMap("styles");
+  await settledOn("waterway_line_label");
+  // The sprite and the glyphs the first view needs.
+  await page.waitForTimeout(4000);
+  await probeStyles();
+});
+
+await step("styles: Bright to Positron", async () => {
+  const before = sharedRequests();
+  const from = requested.length;
+  await page.getByRole("button", { name: "Positron" }).click();
+  await settledOn("highway_major_inner");
+  await page.waitForTimeout(4000);
+  const state = await stylesState();
+  const again = sharedRequests(from).filter((url) => before.includes(url));
+  record("styles: MapLibre diffed Bright into Positron, building no new style",
+    state.rebuilds === 0, `${state.rebuilds} built`);
+  record("styles: the declared and the shared sources stayed the same objects",
+    state.sameStations && state.sameDem && state.sameBasemap,
+    JSON.stringify([state.sameStations, state.sameDem, state.sameBasemap]));
+  record("styles: no sprite or glyph requested before the change was requested again",
+    before.length > 0 && again.length === 0,
+    `${before.length} before, ${sharedRequests(from).length} after, ${again.length} again ${again.slice(0, 2).join(" ")}`);
+  record("styles: the halo is beneath waterway_line_label and the labels on top",
+    placed(state.order, "waterway_line_label"), state.order.slice(-4).join(", "));
+  record("styles: the image, terrain and sky stayed", declared(state),
+    JSON.stringify([state.image, state.terrain, state.sky]).slice(0, 120));
+  record("styles: feature state on a declared source survived the diff", state.picked);
+});
+
+await step("styles: Positron to the plain style", async () => {
+  const from = requested.length;
+  await page.getByRole("button", { name: "Plain (built from scratch)" }).click();
+  await settledOn(null);
+  await page.waitForTimeout(3000);
+  const state = await stylesState();
+  record("styles: MapLibre could not diff the plain style and built it from scratch",
+    state.rebuilds === 1 && styleWarnings.some((text) => text.includes("Unimplemented: setCenterAltitude")),
+    `${state.rebuilds} built; ${styleWarnings.slice(-1)[0]?.slice(0, 80)}`);
+  record("styles: the declared sources were declared again, as new objects",
+    !state.sameStations && !state.sameDem);
+  record("styles: the declared layers were declared again, in order",
+    JSON.stringify(state.order) === JSON.stringify(["background", "stations-halo", "stations-label"]),
+    state.order.join(", "));
+  record("styles: the image, terrain and sky were declared again", declared(state),
+    JSON.stringify([state.image, state.terrain, state.sky]).slice(0, 120));
+  record("styles: a style built from scratch requested the shared sprite again",
+    sharedRequests(from).some((url) => url.includes("/sprites/")), `${sharedRequests(from).length} requests`);
+});
+
+await step("styles: the plain style to Bright, then a reload with diff: false", async () => {
+  await probeStyles();
+  await page.getByRole("button", { name: "Bright" }).click();
+  await settledOn("waterway_line_label");
+  await page.waitForTimeout(2500);
+  let state = await stylesState();
+  record("styles: MapLibre diffed the plain style into Bright, the halo beneath waterway_line_label",
+    state.rebuilds === 1 && state.sameStations && placed(state.order, "waterway_line_label"),
+    `${state.rebuilds} built; ${state.order.slice(-4).join(", ")}`);
+
+  await page.getByRole("button", { name: "Reload from scratch (imperative)" }).click();
+  await page.waitForFunction(() => window.__styleProbe.rebuilds === 2, null, { timeout: 15000 });
+  await settledOn("waterway_line_label");
+  await page.waitForTimeout(2500);
+  state = await stylesState();
+  record("styles: set_style/3 with diff: false built the style from scratch and declared everything again",
+    state.rebuilds === 2 && !state.sameStations && placed(state.order, "waterway_line_label") && declared(state),
+    `${state.rebuilds} built; ${state.order.slice(-4).join(", ")}`);
+});
+
+page.off("request", noteRequest);
+page.off("console", noteWarning);
+
 // --- teardown: navigating away must dispose the WebGL context ---------------
 await page.goto(`${BASE}/basic`, { waitUntil: "domcontentloaded" });
 await waitForMap("basic");

@@ -1603,29 +1603,295 @@ describe("shared ids", () => {
 });
 
 describe("style reload", () => {
-  test("re-declares its sources and layers in template order when a new style loads", async () => {
+  const DARK = "https://tiles.test/dark.json";
+
+  // What a style URL serves when a test plays it arriving.
+  const BASEMAP = { layers: [{ id: "background", type: "background" }] };
+
+  // MapLibre's serialize() leaves `centerAltitude` out and setState has no
+  // operation for setCenterAltitude, so a style that sets it is never diffed:
+  // MapLibre rebuilds it from scratch.
+  const UNDIFFABLE = { ...BASEMAP, centerAltitude: 0 };
+
+  const PIN = { kind: "image", key: "pin", spec: { url: "https://tiles.test/pin.png" } };
+  const DEM = {
+    kind: "source",
+    key: "dem",
+    spec: { type: "raster-dem", tiles: ["https://dem.test/{z}/{x}/{y}.png"] },
+  };
+  const TERRAIN = { kind: "terrain", key: "terrain", spec: { source: "dem", exaggeration: 1.4 } };
+  const SKY = { kind: "sky", key: "sky", spec: { "sky-color": "#199EF3" } };
+
+  // Changes the map's `style` prop, and lets the runtime act on it.
+  async function changeStyle(handle, style = DARK) {
+    handle.setSpec("map", { style });
+    await settle();
+  }
+
+  // A map with everything style-scoped a page can declare, its first style
+  // and its image loaded.
+  async function loadedEverythingMap() {
+    const handle = mountMap({ defs: [SOURCE, CIRCLES, LABELS, PIN, DEM, TERRAIN, SKY] });
+    handle.map.loadStyle();
+    await settle();
+    handle.map.calls.length = 0;
+    return handle;
+  }
+
+  test("asks MapLibre to diff the new style, and keeps its own sources and layers", async () => {
     const handle = loadedCitiesMap([{ kind: "marker", key: "pin", spec: { lngLat: [0, 0] } }]);
     const [marker] = handle.map.markers;
+    const source = handle.map.getSource("cities");
+    const circles = handle.map.getLayer("cities-circles");
 
-    handle.setSpec("map", { style: "https://tiles.test/dark.json" });
+    await changeStyle(handle);
+    const [[style, options], ...more] = handle.map.callsTo("setStyle");
+
+    assert.equal(style, DARK);
+    assert.equal(options.diff, true);
+    assert.equal(typeof options.transformStyle, "function");
+    assert.deepEqual(more, []);
+
+    handle.map.calls.length = 0;
+    handle.map.loadStyle(BASEMAP);
+
+    // MapLibre kept them, so nothing is declared again.
+    assert.deepEqual(
+      sequence(handle.map, ["addSource", "addLayer", "removeSource", "removeLayer", "moveLayer"]),
+      [],
+    );
+    assert.equal(handle.map.getSource("cities"), source);
+    assert.equal(handle.map.getLayer("cities-circles"), circles);
+    assert.deepEqual(handle.map.layerIds(), ["background", "cities-circles", "cities-labels"]);
+    assert.deepEqual([...handle.map.markers], [marker]);
+    assert.deepEqual(handle.map.warnings, []);
+  });
+
+  test("places its layers in the new style in template order, beneath their before_id", async () => {
+    const circles = { ...CIRCLES, spec: { ...CIRCLES.spec, beforeId: "water" } };
+    // The new style has no "roads", so these labels go on top.
+    const labels = { ...LABELS, spec: { ...LABELS.spec, beforeId: "roads" } };
+    const halo = {
+      kind: "layer",
+      key: "cities-halo",
+      spec: { type: "circle", source: "cities", beforeId: "cities-labels" },
+    };
+    const handle = mountMap({ defs: [SOURCE, circles, labels, halo] });
+    handle.map.loadStyle({
+      layers: [
+        { id: "water", type: "background" },
+        { id: "roads", type: "background" },
+      ],
+    });
+
+    assert.deepEqual(handle.map.layerIds(), [
+      "cities-circles",
+      "water",
+      "cities-halo",
+      "cities-labels",
+      "roads",
+    ]);
+
+    await changeStyle(handle);
+    handle.map.loadStyle({
+      layers: [
+        { id: "background", type: "background" },
+        { id: "water", type: "background" },
+        { id: "place-labels", type: "background" },
+      ],
+    });
+
+    assert.deepEqual(handle.map.layerIds(), [
+      "background",
+      "cities-circles",
+      "water",
+      "place-labels",
+      "cities-halo",
+      "cities-labels",
+    ]);
+  });
+
+  test("keeps its images, terrain and sky through a diffed change, setting none again", async () => {
+    const handle = await loadedEverythingMap();
+    const dem = handle.map.getSource("dem");
+
+    await changeStyle(handle);
+    handle.map.calls.length = 0;
+    handle.map.loadStyle(BASEMAP);
     await settle();
 
     assert.deepEqual(
-      handle.map.callsTo("setStyle").map(([style]) => style),
-      ["https://tiles.test/dark.json"],
+      sequence(handle.map, ["loadImage", "addImage", "removeImage", "setTerrain", "setSky"]),
+      [],
     );
+    assert.ok(handle.map.hasImage("pin"));
+    assert.equal(handle.map.getSource("dem"), dem);
+    assert.deepEqual(handle.map.getTerrain(), TERRAIN.spec);
+    assert.equal(handle.map.terrain.source, dem);
+    assert.deepEqual(handle.map.getSky(), SKY.spec);
+    assert.deepEqual(logged.warnings, []);
+  });
+
+  test("keeps a layer's events bound through a diffed change", async () => {
+    const picked = { click: { action: "picked", target: "page" } };
+    const handle = mountMap({ defs: [SOURCE, { ...CIRCLES, events: picked }] });
+    handle.map.loadStyle();
+    handle.map.featuresUnderPointer = { "cities-circles": [{ id: 1, properties: {} }] };
+
+    await changeStyle(handle);
+    handle.map.loadStyle(BASEMAP);
+    await userClick(handle.map.getCanvasContainer());
+
+    assert.equal(handle.map.listenerCount("click", "cities-circles"), 1);
+    assert.deepEqual(
+      dispatched.map(([action]) => action),
+      ["picked"],
+    );
+  });
+
+  // As a rebuild does: the rendered props are the source of truth.
+  test("sets its layers back to their props after a diffed change", async () => {
+    const handle = loadedCitiesMap();
+    runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
+    runtime.invoke(handle.cid, "setLayoutProperty", ["cities-labels", "visibility", "none"]);
+    runtime.invoke(handle.cid, "setFilter", ["cities-labels", ["has", "name"]]);
+
+    await changeStyle(handle);
+    handle.map.loadStyle(BASEMAP);
+
+    assert.equal(handle.map.getLayer("cities-circles").paint["circle-radius"], 4);
+    assert.equal(handle.map.getLayer("cities-labels").layout.visibility, undefined);
+    assert.ok(!handle.map.getLayer("cities-labels").filter);
+  });
+
+  // MapLibre's terrain holds the source object it was given, and its diff
+  // does not set an unchanged terrain again when it replaces that source.
+  test("puts terrain back on a style's source that the new style changes", async () => {
+    const dem = { type: "raster-dem", tiles: ["https://dem.test/{z}/{x}/{y}.png"] };
+    const handle = mountMap({ defs: [TERRAIN] });
+    handle.map.loadStyle({ sources: { dem } });
+
+    await changeStyle(handle);
+    handle.map.loadStyle({ sources: { dem: { ...dem, tileSize: 512 } } });
+
+    assert.deepEqual(handle.map.getTerrain(), TERRAIN.spec);
+    assert.equal(handle.map.terrain.source, handle.map.getSource("dem"));
+  });
+
+  test("leaves off a layer on a source the new style lacks, until a style brings it", async () => {
+    const tiles = { type: "vector", url: "https://tiles.test/basemap.json" };
+    const buildings = {
+      kind: "layer",
+      key: "buildings",
+      spec: { type: "fill", source: "basemap", "source-layer": "building" },
+    };
+    const handle = mountMap({ defs: [SOURCE, CIRCLES, buildings] });
+    handle.map.loadStyle({ sources: { basemap: tiles } });
+
+    await changeStyle(handle);
+    handle.map.loadStyle(BASEMAP);
+
+    assert.deepEqual(handle.map.layerIds(), ["background", "cities-circles"]);
+
+    await changeStyle(handle, STYLE);
+    handle.map.loadStyle({ sources: { basemap: tiles }, layers: BASEMAP.layers });
+
+    assert.deepEqual(handle.map.layerIds(), ["background", "cities-circles", "buildings"]);
+    assert.deepEqual(logged.warnings, []);
+  });
+
+  test("diffs only the style asked for last when the style changes again while it is fetched", async () => {
+    const handle = loadedCitiesMap();
+
+    await changeStyle(handle);
+    runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
+    await changeStyle(handle, "https://tiles.test/light.json");
+
+    assert.deepEqual(
+      handle.map.callsTo("setStyle").map(([style, options]) => [style, options.diff]),
+      [
+        [DARK, true],
+        ["https://tiles.test/light.json", true],
+      ],
+    );
+    assert.deepEqual(handle.map.callsTo("setPaintProperty"), []);
+
+    handle.map.loadStyle(BASEMAP);
+
+    assert.deepEqual(handle.map.layerIds(), ["background", "cities-circles", "cities-labels"]);
+    assert.equal(handle.map.getLayer("cities-circles").paint["circle-radius"], 9);
+  });
+
+  test("goes on with the work it held when the diff leaves the style as it was", async () => {
+    const handle = loadedCitiesMap();
+
+    await changeStyle(handle);
+    handle.add({ kind: "layer", key: "cities-halo", spec: { type: "circle", source: "cities" } });
+    await settle();
+    runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
+
+    assert.equal(handle.map.getLayer("cities-halo"), undefined);
+
+    // The same style again: MapLibre has nothing to change and says nothing.
+    handle.map.loadStyle({});
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ["cities-circles", "cities-labels", "cities-halo"]);
+    assert.equal(handle.map.getLayer("cities-circles").paint["circle-radius"], 9);
+  });
+
+  test("goes on with the work it held on the old style when the new one fails validation", async () => {
+    const handle = loadedCitiesMap();
+
+    await changeStyle(handle);
+    runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
+    handle.map.loadStyle({ layers: [{ id: "lost", type: "circle", source: "nowhere" }] });
+    await settle();
+
+    assert.match(logged.errors.splice(0).join("\n"), /layers\.lost: source "nowhere" not found/);
+    assert.deepEqual(handle.map.layerIds(), ["cities-circles", "cities-labels"]);
+    assert.equal(handle.map.getLayer("cities-circles").paint["circle-radius"], 9);
+  });
+
+  test("declares everything again in template order when MapLibre cannot diff the new style", async () => {
+    const handle = await loadedEverythingMap();
+
+    await changeStyle(handle);
+    handle.map.loadStyle(UNDIFFABLE);
+
+    assert.match(handle.map.warnings[0], /Unimplemented: setCenterAltitude/);
+    assert.deepEqual(sequence(handle.map, ["addSource", "addLayer"]), []);
 
     handle.map.calls.length = 0;
-    handle.map.loadStyle({ layers: [{ id: "background", type: "background" }] });
+    // The rebuilt style arrives.
+    handle.map.loadStyle();
+    await settle();
 
     assert.deepEqual(sequence(handle.map, ["addSource", "addLayer"]), [
       ["addSource", "cities"],
       ["addLayer", "cities-circles"],
       ["addLayer", "cities-labels"],
+      ["addSource", "dem"],
     ]);
-    assert.deepEqual(handle.map.callsTo("addSource"), [["cities", SOURCE.spec]]);
     assert.deepEqual(handle.map.layerIds(), ["background", "cities-circles", "cities-labels"]);
-    assert.deepEqual([...handle.map.markers], [marker]);
+    assert.ok(handle.map.hasImage("pin"));
+    assert.deepEqual(handle.map.callsTo("setTerrain"), [[TERRAIN.spec]]);
+    assert.equal(handle.map.terrain.source, handle.map.getSource("dem"));
+    assert.deepEqual(handle.map.callsTo("setSky"), [[SKY.spec]]);
+    assert.deepEqual(logged.warnings, []);
+  });
+
+  test("builds the new style from scratch while the first one is still loading", async () => {
+    const handle = mountMap({ defs: [SOURCE, CIRCLES, LABELS] });
+
+    await changeStyle(handle);
+
+    // MapLibre cannot diff against a style it has not loaded.
+    assert.deepEqual(handle.map.callsTo("setStyle"), [[DARK, { diff: false }]]);
+
+    handle.map.loadStyle(BASEMAP);
+
+    assert.deepEqual(handle.map.layerIds(), ["background", "cities-circles", "cities-labels"]);
   });
 
   test("leaves an id the new style already uses to that style, with a warning", () => {
@@ -1644,8 +1910,6 @@ describe("style reload", () => {
     assert.equal(logged.warnings.length, 1);
     assert.match(logged.warnings[0], /the new style already defines a source called "cities"/);
   });
-
-  const DARK = "https://tiles.test/dark.json";
 
   test("leaves an unchanged inline style alone when another map prop changes", async () => {
     const inline = { version: 8, sources: {}, layers: [{ id: "background", type: "background" }] };
@@ -1667,35 +1931,12 @@ describe("style reload", () => {
     handle.setSpec("map", { style: changed, zoom: 5 });
     await settle();
 
-    assert.deepEqual(handle.map.callsTo("setStyle"), [[changed, { diff: false }]]);
-  });
-
-  test("declares terrain and sky again with the rest, warning about nothing it owns", async () => {
-    const terrain = { source: "dem", exaggeration: 1.4 };
-    const sky = { "sky-color": "#199EF3" };
-    const handle = mountMap({
-      defs: [
-        SOURCE,
-        CIRCLES,
-        LABELS,
-        { kind: "source", key: "dem", spec: { type: "raster-dem", tiles: ["https://dem.test"] } },
-        { kind: "terrain", key: "terrain", spec: terrain },
-        { kind: "sky", key: "sky", spec: sky },
-      ],
-    });
-    handle.map.loadStyle();
-
-    handle.setSpec("map", { style: DARK });
-    await settle();
-    handle.map.calls.length = 0;
-    handle.map.loadStyle({ layers: [{ id: "background", type: "background" }] });
-
-    assert.deepEqual(handle.map.layerIds(), ["background", "cities-circles", "cities-labels"]);
-    assert.ok(handle.map.getSource("cities"));
-    assert.ok(handle.map.getSource("dem"));
-    assert.deepEqual(handle.map.callsTo("setTerrain"), [[terrain]]);
-    assert.deepEqual(handle.map.callsTo("setSky"), [[sky]]);
-    assert.deepEqual(logged.warnings, []);
+    // An inline style is diffed at once.
+    assert.deepEqual(
+      handle.map.callsTo("setStyle").map(([style, options]) => [style, options.diff]),
+      [[changed, true]],
+    );
+    assert.deepEqual(handle.map.layerIds(), ["land", "cities-circles", "cities-labels"]);
   });
 
   test("holds definitions and HoloMap.API calls that come while a new style loads", async () => {
@@ -1707,37 +1948,67 @@ describe("style reload", () => {
     await settle();
     runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
 
-    handle.map.loadStyle();
+    handle.map.loadStyle(BASEMAP);
 
-    assert.deepEqual(handle.map.layerIds(), ["cities-circles", "cities-labels", "cities-halo"]);
+    assert.deepEqual(handle.map.layerIds(), [
+      "background",
+      "cities-circles",
+      "cities-labels",
+      "cities-halo",
+    ]);
     assert.equal(handle.map.getLayer("cities-circles").paint["circle-radius"], 9);
   });
 
-  test("swaps the style for HoloMap.API.set_style/2 the same way", () => {
+  test("changes the style for HoloMap.API.set_style/2 the same way", () => {
     const handle = loadedCitiesMap();
 
-    runtime.invoke(handle.cid, "setStyle", [DARK]);
+    runtime.invoke(handle.cid, "setStyle", [DARK, { diff: true }]);
     runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
-    handle.map.loadStyle();
 
-    // Never a diff, so `style.load` always follows and nothing is lost.
+    assert.deepEqual(
+      handle.map.callsTo("setStyle").map(([style, options]) => [style, options.diff]),
+      [[DARK, true]],
+    );
+    assert.deepEqual(handle.map.callsTo("setPaintProperty"), []);
+
+    handle.map.loadStyle(BASEMAP);
+
+    assert.deepEqual(handle.map.layerIds(), ["background", "cities-circles", "cities-labels"]);
+    assert.equal(handle.map.getLayer("cities-circles").paint["circle-radius"], 9);
+  });
+
+  test("builds the new style from scratch for set_style/3 with diff: false", () => {
+    const handle = loadedCitiesMap();
+
+    runtime.invoke(handle.cid, "setStyle", [DARK, { diff: false }]);
+    runtime.invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
+
     assert.deepEqual(handle.map.callsTo("setStyle"), [[DARK, { diff: false }]]);
-    assert.deepEqual(handle.map.layerIds(), ["cities-circles", "cities-labels"]);
+
+    handle.map.calls.length = 0;
+    handle.map.loadStyle(BASEMAP);
+
+    assert.deepEqual(sequence(handle.map, ["addSource", "addLayer"]), [
+      ["addSource", "cities"],
+      ["addLayer", "cities-circles"],
+      ["addLayer", "cities-labels"],
+    ]);
+    assert.deepEqual(handle.map.layerIds(), ["background", "cities-circles", "cities-labels"]);
     assert.equal(handle.map.getLayer("cities-circles").paint["circle-radius"], 9);
   });
 
   test("runs the calls queued after a set_style/2 on the style it asked for", () => {
     const { cid, map } = mountMap({ defs: [SOURCE, CIRCLES, LABELS] });
 
-    runtime.invoke(cid, "setStyle", [DARK]);
+    runtime.invoke(cid, "setStyle", [DARK, { diff: true }]);
     runtime.invoke(cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
     map.loadStyle();
 
     assert.deepEqual(map.callsTo("setPaintProperty"), []);
 
-    map.loadStyle();
+    map.loadStyle({ layers: [{ id: "background", type: "background" }] });
 
-    assert.deepEqual(map.layerIds(), ["cities-circles", "cities-labels"]);
+    assert.deepEqual(map.layerIds(), ["background", "cities-circles", "cities-labels"]);
     assert.equal(map.getLayer("cities-circles").paint["circle-radius"], 9);
   });
 
@@ -1772,7 +2043,7 @@ describe("style reload", () => {
     handle.map.loadStyle();
     handle.setSpec("map", { style: DARK });
     await settle();
-    handle.map.loadStyle({ sources: { cities: { type: "geojson", data: POINTS } } });
+    handle.map.loadStyle({ sources: { cities: { type: "geojson", data: POINTS, maxzoom: 12 } } });
     const theirs = handle.map.getSource("cities");
     handle.map.calls.length = 0;
 

@@ -130,9 +130,9 @@ defmodule Demo.VectorPage do
     put_state(component, :last, "set_filter")
   end
 
-  # A style swap discards every source and layer MapLibre knows about. The
-  # reconciler re-declares the ones it owns on the next style.load, which is
-  # what makes this survivable at all.
+  # MapLibre diffs the new style against the map, and the runtime carries the
+  # source and layers the components declared into it, so they stay, set back
+  # to their props: the imperative changes above are gone afterwards.
   def action(:swap_style, _params, component) do
     HoloMap.API.set_style("vector", "https://demotiles.maplibre.org/style.json")
     put_state(component, :last, "set_style")

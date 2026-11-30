@@ -107,10 +107,22 @@ Not on `load`. MapLibre's `load` event also waits for the first complete render,
 which never arrives if a tile request hangs; gating on it produced a map that
 rendered its background and stayed permanently empty.
 
-A style change returns the map to that state. The runtime asks MapLibre for a
-new style rather than a diff against the current one, so a `style.load` always
-follows; style-scoped work and `HoloMap.API` calls made meanwhile wait for it
-and run once everything the runtime owns has been declared again.
+A style change asks MapLibre to diff the new style against the one on the map,
+with a `transformStyle` that carries the runtime's own sources and layers into
+the new style, so the diff leaves them where they are. The map does not go
+blank, sources both styles share keep their tiles, and a sprite and glyphs both
+styles use are not requested again. The carried layers keep their template
+order and their `before_id`, and go back to their props. The runtime's
+sources keep their feature state, and its images, terrain and sky stay as
+declared. Style-scoped work and `HoloMap.API` calls made meanwhile wait until
+MapLibre has made the change.
+
+A change the diff cannot make, such as a style that sets `centerAltitude`,
+makes MapLibre build the new style from scratch, and so does
+`HoloMap.API.set_style/3` with `diff: false` and a change made before the
+first style has loaded. That returns the map to the state above: the runtime
+declares everything it owns again on the next `style.load`, and the work that
+waited runs after it.
 
 Markers, popups and controls wait for nothing. They attach to the map object,
 not to the style, and queueing them would mean controls that never appear when a
@@ -131,7 +143,7 @@ Not every prop change costs the same. In rough order:
 | The map's `center` / `zoom` / `bearing` / `pitch` | `jumpTo`. Free |
 | A layer's `type`, `source` or `source_layer` | Remove and re-add the layer, at its place |
 | Any other source key | Detach the dependent layers and terrain, rebuild the source, re-add the layers at their places and the terrain |
-| The map's `style` | Everything is discarded and re-declared on the next `style.load` |
+| The map's `style` | MapLibre diffs the basemap; the runtime's sources, layers, images, terrain and sky stay. A change the diff cannot make discards everything and declares it again on the next `style.load` |
 | A control's props | Remove and re-add the control, at its place in its corner |
 
 The practical guidance: put frequently-changing data in a GeoJSON source's
@@ -170,8 +182,10 @@ the BEAM:
   fake `maplibre-gl` and a minimal DOM, both in `test/js/support/`. The tests
   change definition attributes the way Hologram does and assert on what the
   reconciler asked MapLibre for: which call a prop change becomes, what waits
-  for `style.load`, what a style swap declares again. They need Node.js 22.15 or
-  later and nothing else, so no npm install, browser or network:
+  for `style.load`, what a style change keeps and what it declares again.
+  `test/js/maplibre.test.mjs` checks the fake's model of a style change
+  against MapLibre's. The tests need Node.js 22.15 or later and nothing else,
+  so no npm install, browser or network:
 
   ```console
   $ node --test "test/js/**/*.test.mjs"
