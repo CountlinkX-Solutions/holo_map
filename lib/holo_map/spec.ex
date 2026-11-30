@@ -209,15 +209,10 @@ defmodule HoloMap.Spec do
   """
   @spec booleans(map(), [atom()]) :: map()
   def booleans(props, keys) when is_map(props) and is_list(keys) do
-    # `Map.fetch/2` is avoided deliberately: in Hologram 0.11.0 the client-side
-    # port of `:maps.find/2` returns the bare value instead of `{:ok, value}`,
-    # so the usual fetch-and-match reduces to a CaseClauseError in the browser
-    # while working perfectly on the server. `Map.get/3` with a sentinel behaves
-    # the same on both sides.
     Enum.reduce(keys, props, fn key, acc ->
-      case Map.get(acc, key, :__holo_map_absent__) do
-        :__holo_map_absent__ -> acc
-        value -> Map.put(acc, key, boolean(value))
+      case Map.fetch(acc, key) do
+        {:ok, value} -> Map.put(acc, key, boolean(value))
+        :error -> acc
       end
     end)
   end

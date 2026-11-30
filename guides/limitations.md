@@ -110,13 +110,7 @@ though Hologram itself already requires cids to be unique.
 ## Hologram gaps this library works around
 
 These are upstream, not `HoloMap`'s, and are worth knowing if you write your own
-interop.
-
-**`Map.fetch/2` is broken client-side in Hologram 0.11.0.** The port of
-`:maps.find/2` returns the bare value instead of `{:ok, value}`, so the usual
-fetch-and-match reduces to a `CaseClauseError` in the browser while working
-perfectly on the server. `HoloMap` uses `Map.get/3` with a sentinel instead.
-Reported against `bartblast/hologram`.
+interop. This section was last checked against Hologram 0.12.11.
 
 **`Float.round/2` rejects integers.** MapLibre reports a whole-number coordinate
 as an integer, and `Float.round/2` only accepts floats. Widen with `* 1.0`
@@ -127,6 +121,11 @@ the values come from JavaScript, where there is no distinction.
 [client runtime reference](https://hologram.page/reference/client-runtime)
 tracks what is available. Anything in a template expression or an action runs in
 the browser and is subject to it.
+
+Hologram 0.11.0's client-side port of `:maps.find/2` returned the bare value
+instead of `{:ok, value}`, which broke `Map.fetch/2` in the browser. Hologram
+0.12 returns `{:ok, value}`, checked in a browser on 0.12.11, and `HoloMap` no
+longer works around it.
 
 ## Things Hologram does not offer yet
 
