@@ -402,11 +402,11 @@ describe("errors", () => {
     const { cid } = loadedMap();
 
     ask(cid, "getData", [], { source: "missing" });
-    ask(cid, "getClusterLeaves", [1, 10, 0], { source: "cities" });
+    ask(cid, "getClusterTree", [1], { source: "cities" });
 
     assert.deepEqual(answers(), [
       { error: { message: `the map "${cid}" has no source "missing"` } },
-      { error: { message: 'the source "cities" has no method "getClusterLeaves()"' } },
+      { error: { message: 'the source "cities" has no method "getClusterTree()"' } },
     ]);
   });
 

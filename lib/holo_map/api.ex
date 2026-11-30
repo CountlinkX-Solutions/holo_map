@@ -37,6 +37,8 @@ defmodule HoloMap.API do
   | A layer's paint reflects state | `HoloMap.Layer.*`'s `paint` prop |
   | A one-off highlight your state does not track | `set_paint_property/4` |
   | A question for the map, such as which features are in a box | `query_rendered_features/2`, `request/4` |
+  | Zoom in on a clicked cluster | a layer's `expand_cluster_on_click`, or `expand_cluster/4` |
+  | The points in a cluster | `get_cluster_leaves/4` |
 
   An imperative change lasts until the reconciler sets the same thing from the
   props: a paint or layout property when that property's declared value
@@ -352,10 +354,15 @@ defmodule HoloMap.API do
       it, or `HoloMap.Runtime.destroy/1` tore it down.
 
   A method that finds features, `queryRenderedFeatures` or
-  `querySourceFeatures`, answers with a list of features as layer events
-  carry them (`id`, `source`, `source_layer`, `properties`, `geometry`), at
-  most `:limit` of them, and with `truncated: true` when it left any out.
-  A method that returns a promise is answered when the promise settles.
+  `querySourceFeatures`, or with `:source` a clustered GeoJSON source's
+  `getClusterLeaves` or `getClusterChildren`, answers with a list of features
+  as layer events carry them (`id`, `source`, `source_layer`, `properties`,
+  `geometry`), at most `:limit` of them, and with `truncated: true` when it
+  left any out. `getClusterLeaves(cluster_id, limit, offset)` takes its
+  `limit` from `:limit`, in place of the one in `args`, and its `offset`
+  from `args`; `get_cluster_leaves/4` sends both. A source that is not
+  clustered answers those two with an `:error`. A method that returns a
+  promise is answered when the promise settles.
 
   | Method | `:result` |
   | ------ | --------- |
@@ -657,6 +664,174 @@ defmodule HoloMap.API do
   def __get_feature_state__(feature, opts) do
     opts = Keyword.validate!(opts, @reply_options)
     request_spec("getFeatureState", [feature_ref(feature)], opts)
+  end
+
+  # --- clusters ---------------------------------------------------------------
+
+  # The options of ease_to/2 that shape a move whose zoom is a cluster's.
+  @expand_cluster_options [
+    :center,
+    :bearing,
+    :pitch,
+    :duration,
+    :easing,
+    :offset,
+    :padding,
+    :animate,
+    :essential
+  ]
+
+  @doc """
+  Zooms in to where a cluster breaks apart.
+
+  Eases the camera to the zoom at which the cluster `cluster_id` of the
+  clustered `HoloMap.Source.GeoJSON` `source_id` breaks apart, as MapLibre's
+  `getClusterExpansionZoom` works it out. `cluster_id` is the `cluster_id`
+  property of a cluster feature, as a layer event carries it:
+
+      def action(:cluster_clicked, params, component) do
+        case params.features do
+          [%{properties: %{cluster_id: id}, geometry: %{coordinates: point}} | _rest] ->
+            HoloMap.API.expand_cluster("explorer", "stops", id, center: point, duration: 300)
+
+          _not_a_cluster ->
+            :ok
+        end
+
+        component
+      end
+
+  A layer's `expand_cluster_on_click` does the same with no action, with
+  MapLibre's default move (see "Expanding clusters" in `HoloMap.Layer`).
+
+  ## Options
+
+  The options of `ease_to/2` that shape the move: `:center`, `:bearing`,
+  `:pitch`, `:duration`, `:easing`, `:offset`, `:padding`, `:animate` and
+  `:essential`. Without `:center`, the camera zooms in about its current
+  centre; give the cluster's point, a layer event's feature's
+  `geometry.coordinates`, to bring the cluster to the middle. `:zoom` is the
+  cluster's and raises `ArgumentError`, as does any other option.
+
+  The source's worker works the zoom out, so the camera moves a moment after
+  the call, and the move is reported to the map's move events, as one
+  `ease_to/2` makes is. A source the map lacks, one that is not clustered,
+  and a source that refuses the question log a console warning, and the
+  camera stays put. Like the other calls, it waits for the map to boot and
+  for a style to load.
+  """
+  @spec expand_cluster(String.t(), String.t(), integer(), keyword()) :: :ok
+  def expand_cluster(cid, source_id, cluster_id, opts \\ []) do
+    Runtime.call(cid, "expandCluster", __expand_cluster__(source_id, cluster_id, opts))
+  end
+
+  @doc false
+  @spec __expand_cluster__(String.t(), integer(), keyword()) :: list()
+  def __expand_cluster__(source_id, cluster_id, opts) do
+    opts = Keyword.validate!(opts, @expand_cluster_options)
+    [source_id(source_id), cluster_id(cluster_id), camera_options(opts)]
+  end
+
+  @doc """
+  Reads the points a cluster holds, and dispatches them to an action.
+
+  `cluster_id` is the `cluster_id` property of a cluster of the clustered
+  `HoloMap.Source.GeoJSON` `source_id`, as layer events carry it. The answer
+  holds the points as layer events carry features, each with `source_id` as
+  its `source`, and `:truncated` says whether the cluster holds more points
+  after them:
+
+      HoloMap.API.get_cluster_leaves("explorer", "stops", cluster_id,
+        limit: 20,
+        reply: :leaves_loaded
+      )
+
+      def action(:leaves_loaded, %{result: leaves, truncated: more}, component) do
+        names = Enum.map(leaves, fn leaf -> leaf.properties.name end)
+        put_state(component, leaves: names, more: more)
+      end
+
+  ## Options
+
+    * `:reply` - required. The action that receives the points; see
+      `request/4`.
+    * `:limit` - the most points the answer carries, a positive integer;
+      defaults to #{@default_feature_limit}. It is the `limit` MapLibre's
+      `getClusterLeaves` takes: the answer holds the points from `:offset`
+      on, at most `:limit` of them.
+    * `:offset` - how many of the cluster's points to skip, a non-negative
+      integer; defaults to 0. While `:truncated` is `true`, the next page
+      starts at `offset + limit`.
+    * `:geometry` - `false` leaves each point's geometry out.
+
+  Any other option raises `ArgumentError`. An `:error` arrives instead for a
+  `cluster_id` that names no cluster, a source the map lacks, and a source
+  that is not clustered.
+  """
+  @spec get_cluster_leaves(String.t(), String.t(), integer(), keyword()) :: :ok
+  def get_cluster_leaves(cid, source_id, cluster_id, opts) do
+    Runtime.request(cid, __get_cluster_leaves__(source_id, cluster_id, opts))
+  end
+
+  @doc false
+  @spec __get_cluster_leaves__(String.t(), integer(), keyword()) :: map()
+  def __get_cluster_leaves__(source_id, cluster_id, opts) do
+    opts = Keyword.validate!(opts, [{:offset, 0} | @feature_options])
+    args = [cluster_id(cluster_id), opts[:limit], offset(opts[:offset])]
+
+    request_spec("getClusterLeaves", args, [{:source, source_id(source_id)} | opts])
+  end
+
+  @doc """
+  Reads what a cluster breaks into at the next zoom, and dispatches it to an
+  action.
+
+  `cluster_id` is the `cluster_id` property of a cluster of the clustered
+  `HoloMap.Source.GeoJSON` `source_id`. The answer holds the smaller
+  clusters and the single points the cluster breaks into, as layer events
+  carry features, each with `source_id` as its `source`. A cluster among
+  them has `cluster: true`, its own `cluster_id` and its `point_count` in its
+  properties.
+
+      HoloMap.API.get_cluster_children("explorer", "stops", cluster_id, reply: :children_read)
+
+  Takes `:reply`, `:limit` and `:geometry`, as `get_cluster_leaves/4` does,
+  and raises `ArgumentError` for any other option. An `:error` arrives as it
+  does there.
+  """
+  @spec get_cluster_children(String.t(), String.t(), integer(), keyword()) :: :ok
+  def get_cluster_children(cid, source_id, cluster_id, opts) do
+    Runtime.request(cid, __get_cluster_children__(source_id, cluster_id, opts))
+  end
+
+  @doc false
+  @spec __get_cluster_children__(String.t(), integer(), keyword()) :: map()
+  def __get_cluster_children__(source_id, cluster_id, opts) do
+    opts = Keyword.validate!(opts, @feature_options)
+
+    request_spec(
+      "getClusterChildren",
+      [cluster_id(cluster_id)],
+      [{:source, source_id(source_id)} | opts]
+    )
+  end
+
+  defp source_id(source_id) when is_binary(source_id), do: source_id
+
+  defp source_id(source_id) do
+    raise ArgumentError, "expected the source id to be a string, got: #{inspect(source_id)}"
+  end
+
+  defp cluster_id(cluster_id) when is_integer(cluster_id), do: cluster_id
+
+  defp cluster_id(cluster_id) do
+    raise ArgumentError, "expected the cluster id to be an integer, got: #{inspect(cluster_id)}"
+  end
+
+  defp offset(offset) when is_integer(offset) and offset >= 0, do: offset
+
+  defp offset(offset) do
+    raise ArgumentError, "expected :offset to be a non-negative integer, got: #{inspect(offset)}"
   end
 
   # The request HoloMap.Runtime.request/2 sends, from options already

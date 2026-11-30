@@ -94,6 +94,8 @@ defmodule HoloMap.Layer.Base do
       prop :on_touch_start, :any, default: nil
       prop :on_touch_end, :any, default: nil
 
+      prop :expand_cluster_on_click, :any, default: nil
+
       @impl Hologram.Component
       def template do
         unquote(template_ast)
@@ -121,7 +123,7 @@ defmodule HoloMap.Layer.Base do
         visible: @visible,
         metadata: @metadata
       })}
-      data-hm-events={HoloMap.Def.events(
+      data-hm-events={HoloMap.Layer.Base.events([
         click: @on_click,
         dblclick: @on_dbl_click,
         contextmenu: @on_context_menu,
@@ -132,10 +134,33 @@ defmodule HoloMap.Layer.Base do
         mouseup: @on_mouse_up,
         touchstart: @on_touch_start,
         touchend: @on_touch_end
-      )}
+      ], @expand_cluster_on_click)}
     ></div>
     """
   end
+
+  @doc """
+  Encodes a layer's `data-hm-events`: its event handlers, as
+  `HoloMap.Def.events/1` encodes them, and `"expand_cluster_on_click": true`
+  when the layer has the runtime expand a clicked cluster, which needs no
+  round trip to an action. A change to either rebinds the layer's listeners.
+
+      iex> HoloMap.Layer.Base.events([click: :picked], "")
+      ~s({"click":{"action":"picked","params":{},"target":"page"},"expand_cluster_on_click":true})
+
+      iex> HoloMap.Layer.Base.events([click: nil], false)
+      "{}"
+  """
+  @spec events(keyword(), boolean() | String.t() | nil) :: String.t()
+  def events(handlers, expand_cluster_on_click) do
+    handlers
+    |> HoloMap.Def.handlers()
+    |> put_expand_cluster(HoloMap.Spec.boolean(expand_cluster_on_click))
+    |> HoloMap.JSON.encode()
+  end
+
+  defp put_expand_cluster(events, true), do: Map.put(events, "expand_cluster_on_click", true)
+  defp put_expand_cluster(events, _off), do: events
 
   @doc """
   Builds the JSON layer specification for a definition element.

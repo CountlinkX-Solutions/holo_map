@@ -164,6 +164,53 @@ defmodule HoloMap.LayerTest do
       assert Map.keys(events) |> Enum.sort() == ["click", "mouseenter", "mouseleave"]
       assert events["click"]["action"] == "picked"
     end
+
+    # The runtime expands a clicked cluster itself, with no round trip, so the
+    # switch travels with the layer's events and a change to it rebinds them.
+    test "asks the runtime to expand a clicked cluster, alongside on_click" do
+      html =
+        render_def(HoloMap.Layer.Circle, id: "l", source: "s", expand_cluster_on_click: true)
+
+      assert events_for(html, "l") == %{"expand_cluster_on_click" => true}
+
+      html =
+        render_def(HoloMap.Layer.Symbol,
+          id: "l",
+          source: "s",
+          on_click: :picked,
+          expand_cluster_on_click: true
+        )
+
+      events = events_for(html, "l")
+      assert Map.keys(events) |> Enum.sort() == ["click", "expand_cluster_on_click"]
+      assert events["click"]["action"] == "picked"
+
+      html =
+        render_def(HoloMap.Layer,
+          id: "l",
+          type: "circle",
+          source: "s",
+          expand_cluster_on_click: true
+        )
+
+      assert events_for(html, "l") == %{"expand_cluster_on_click" => true}
+    end
+
+    test "takes expand_cluster_on_click as a bare attribute, and leaves it out when off" do
+      bare = render_def(HoloMap.Layer.Circle, id: "l", source: "s", expand_cluster_on_click: "")
+      assert events_for(bare, "l") == %{"expand_cluster_on_click" => true}
+
+      for off <- [false, "false", nil] do
+        html =
+          render_def(HoloMap.Layer.Circle, id: "l", source: "s", expand_cluster_on_click: off)
+
+        assert events_for(html, "l") == %{}
+      end
+
+      assert_raise ArgumentError, ~r/expected a boolean, got: "yes"/, fn ->
+        render_def(HoloMap.Layer.Circle, id: "l", source: "s", expand_cluster_on_click: "yes")
+      end
+    end
   end
 
   test "requires a surrounding map, and says so" do

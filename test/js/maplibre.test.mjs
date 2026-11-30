@@ -415,6 +415,95 @@ describe("the fake's queries and camera math", () => {
   });
 });
 
+// A clustered GeoJSON source answers questions about its clusters in promises,
+// from the index its worker built (getClusterExpansionZoom, getClusterChildren
+// and getClusterLeaves in src/source/geojson_source.ts and
+// src/source/geojson_worker_source.ts of 6.20.0, and ClusterTileIndex in
+// @maplibre/geojson-vt's src/cluster-tile-index.ts). A test describes the
+// index in the source's `clusters`.
+describe("the fake's cluster index", () => {
+  const leaf = (id) => ({
+    type: "Feature",
+    id,
+    properties: { name: `Stop ${id}` },
+    geometry: { type: "Point", coordinates: [id, id] },
+  });
+
+  const LEAVES = Array.from({ length: 12 }, (_, index) => leaf(index + 1));
+  const CHILD = {
+    type: "Feature",
+    id: 389,
+    properties: { cluster: true, cluster_id: 389, point_count: 11 },
+    geometry: { type: "Point", coordinates: [6, 6] },
+  };
+
+  // A map with a GeoJSON source of the twelve leaves, clustered unless
+  // `cluster` is false, whose index holds cluster 4012: it breaks apart at
+  // zoom 7 into one leaf and cluster 389.
+  function clusteredMap({ cluster = true } = {}) {
+    const map = new maplibre.Map({
+      container: document.createElement("div"),
+      style: {
+        ...FIRST,
+        sources: { stops: { type: "geojson", data: { ...POINTS, features: LEAVES }, cluster } },
+        layers: [BACKGROUND, { id: "stops", type: "circle", source: "stops" }],
+      },
+    });
+    map.loadStyle();
+    map.getSource("stops").clusters = {
+      4012: { zoom: 7, children: [LEAVES[0], CHILD], leaves: LEAVES },
+    };
+    return map;
+  }
+
+  test("answers a cluster's expansion zoom, its children and its leaves in promises", async () => {
+    const source = clusteredMap().getSource("stops");
+    const zoom = source.getClusterExpansionZoom(4012);
+
+    assert.ok(zoom instanceof Promise);
+    assert.equal(await zoom, 7);
+    assert.deepEqual(await source.getClusterChildren(4012), [LEAVES[0], CHILD]);
+    assert.deepEqual(await source.getClusterLeaves(4012, 3, 2), LEAVES.slice(2, 5));
+  });
+
+  // getLeaves in src/cluster-tile-index.ts: `limit = limit || 10`.
+  test("pages leaves by limit and offset, ten of them for a limit of none or zero", async () => {
+    const source = clusteredMap().getSource("stops");
+
+    assert.deepEqual(await source.getClusterLeaves(4012), LEAVES.slice(0, 10));
+    assert.deepEqual(await source.getClusterLeaves(4012, 0, 0), LEAVES.slice(0, 10));
+    assert.deepEqual(await source.getClusterLeaves(4012, 5, 10), LEAVES.slice(10));
+    assert.deepEqual(await source.getClusterLeaves(4012, Infinity, 0), LEAVES);
+  });
+
+  test("hands over copies, as features come from the worker", async () => {
+    const source = clusteredMap().getSource("stops");
+    const [first] = await source.getClusterLeaves(4012, 1, 0);
+
+    first.properties.name = "changed";
+    assert.deepEqual(await source.getClusterLeaves(4012, 1, 0), [LEAVES[0]]);
+  });
+
+  // getChildren throws for an id it cannot find, and getLeaves through it;
+  // getClusterExpansionZoom only decodes the id: (id - points) % 32.
+  test("rejects the children and leaves of an id that names no cluster", async () => {
+    const source = clusteredMap().getSource("stops");
+
+    await assert.rejects(source.getClusterChildren(7), /No cluster with the specified id: 7/);
+    await assert.rejects(source.getClusterLeaves(7, 10, 0), /No cluster with the specified id: 7/);
+    assert.equal(await source.getClusterExpansionZoom(7), -5);
+  });
+
+  // TileIndex answers null for each, and the worker hands null over.
+  test("answers null from a source that is not clustered", async () => {
+    const source = clusteredMap({ cluster: false }).getSource("stops");
+
+    assert.equal(await source.getClusterExpansionZoom(4012), null);
+    assert.equal(await source.getClusterChildren(4012), null);
+    assert.equal(await source.getClusterLeaves(4012, 10, 0), null);
+  });
+});
+
 // MapLibre's setHTML parses its string as markup, and setText puts its string
 // in a text node. Either replaces whatever the popup showed (setHTML,
 // setText and setDOMContent in src/ui/popup.ts), so the fake keeps the one

@@ -16,6 +16,8 @@ whole point. That is the category `HoloMap.API` exists for.
 | A one-off highlight your state does not track | `set_paint_property/4` |
 | Hover and selection styling | `set_feature_state/3` |
 | A question for the map, such as which features are in a box | `query_rendered_features/2`, `request/4` |
+| Zoom in on a clicked cluster | a layer's `expand_cluster_on_click`, or `expand_cluster/4` |
+| The points in a cluster | `get_cluster_leaves/4` |
 
 An imperative change lasts until the reconciler sets the same thing from the
 props. A paint or layout property is set again when that property's declared
@@ -136,6 +138,48 @@ Feature state lasts as long as the source does. A style change MapLibre diffs
 keeps it on the sources the components declared. One it builds from scratch
 clears it, as a structural change to the source does.
 
+## Clusters
+
+A clustered `HoloMap.Source.GeoJSON` gathers nearby points into clusters, each
+a feature with `cluster: true`, a `cluster_id` and a `point_count` in its
+properties. The usual way to open one up is a click that zooms in to where it
+breaks apart, which a layer does by itself with `expand_cluster_on_click`.
+`expand_cluster/4` makes the same move from an action, with the options of
+`ease_to/2`:
+
+```elixir
+def action(:cluster_clicked, params, component) do
+  case params.features do
+    [%{properties: %{cluster_id: id}, geometry: %{coordinates: point}} | _rest] ->
+      HoloMap.API.expand_cluster("explorer", "stops", id, center: point, duration: 300)
+
+    _not_a_cluster ->
+      :ok
+  end
+
+  component
+end
+```
+
+Without `:center`, the camera zooms in about its current centre. The cluster's
+point, the feature's `geometry.coordinates`, brings it to the middle.
+
+The points inside a cluster, for a list or a popup, come back through the
+reply channel described below, as features:
+
+```elixir
+HoloMap.API.get_cluster_leaves("explorer", "stops", id, limit: 20, reply: :leaves_loaded)
+
+def action(:leaves_loaded, %{result: leaves, truncated: more}, component) do
+  put_state(component, leaves: leaves, more: more)
+end
+```
+
+`:limit` is how many points the answer holds, 100 unless given, and `:offset`
+how many it skips. While `truncated` is `true`, the next page starts at
+`offset + limit`. `get_cluster_children/4` answers with what the cluster
+breaks into at the next zoom instead: smaller clusters and single points.
+
 ## Asking the map
 
 The calls above tell the map to do something, and return `:ok` at once. A
@@ -203,6 +247,8 @@ The answer's params hold one of two keys:
 | The terrain's elevation at a coordinate | `query_terrain_elevation/3` | metres, or `nil` without terrain |
 | The camera that fits a box | `camera_for_bounds/3` | `%{center: [lng, lat], zoom: z, bearing: b}`, or `nil` |
 | A feature's state | `get_feature_state/3` | a map |
+| The points in a cluster, a page at a time | `get_cluster_leaves/4` | features |
+| What a cluster breaks into at the next zoom | `get_cluster_children/4` | features |
 | Anything else, by method name | `request/4` | see `HoloMap.API.request/4` |
 
 `request/4` reaches any method of the map, and with `:source` any method of
