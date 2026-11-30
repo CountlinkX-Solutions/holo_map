@@ -24,6 +24,36 @@ listener at all, so an event prop can be driven from state:
 on_click={if @selectable do :parcel_clicked end}
 ```
 
+## Throttling and debouncing
+
+Some events come many times a second, such as `on_mouse_move`. A handler map
+can limit how often its action is dispatched, in milliseconds:
+
+```elixir
+# At most one action every 100 ms, and the last event always.
+on_mouse_move={%{action: :pointer_moved, throttle: 100}}
+
+# One action, once the events have stopped for 250 ms.
+on_mouse_move={%{action: :pointer_rested, debounce: 250}}
+```
+
+`throttle: ms` dispatches the first event at once and opens an interval of
+`ms`. Events that come during it are held, each replacing the one before, and
+the one held when the interval ends is dispatched then, opening the next
+interval. At most one action is dispatched per interval, and the last event of
+a burst always is, at most `ms` after it came, so the application always
+receives where the pointer, the camera or a dragged marker ended up.
+
+`debounce: ms` dispatches nothing while events keep coming, and the last one
+once none has come for `ms`.
+
+Both work on every event prop, with the same meaning. The payload is the one
+the dispatched event carried when it came. `0` dispatches every event, and a
+handler carries one of the two, not both. A held event is dropped when its
+handler is taken away or replaced, and when the map goes. An event the runtime
+leaves out, such as a camera move it made itself (see below), is neither
+dispatched nor counted.
+
 ## Targets
 
 `target` is a component cid, `"page"`, or `"layout"`. It defaults to `"page"`.

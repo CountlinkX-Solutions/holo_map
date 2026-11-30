@@ -99,6 +99,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   through the control's events. A map with no geolocate control logs a
   console warning, and one with several triggers the first declared, with a
   warning.
+- Every event prop takes a rate limit in its handler map:
+  `%{action: :moved, throttle: 100}` dispatches the first event at once and
+  then at most one every 100 ms, always ending with the last, and
+  `%{action: :rested, debounce: 250}` dispatches the last event once none
+  has come for 250 ms. `0` dispatches every event. A handler with both, or
+  with a value that is not a non-negative integer, raises `ArgumentError`.
+  The Events guide's new section, Throttling and debouncing, has the
+  details.
 
 ### Fixed
 
