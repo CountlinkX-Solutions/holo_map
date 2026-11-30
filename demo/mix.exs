@@ -70,6 +70,14 @@ defmodule Demo.MixProject do
   # The bundles go to Hologram's own build directory,
   # _build/<env>/lib/hologram/priv/static, which Hologram.Router serves them
   # from. A compile with nothing changed leaves them as they are.
+  #
+  # The /assets Plug.Static serves this app's own build priv/, which Mix links
+  # to the project's priv/ only at a compile that finds priv/ already there.
+  # Everything the build writes under priv/ is git-ignored, so
+  # priv/static/.gitkeep is committed to make that true on a fresh checkout.
+  # Without it, this compile runs before assets.copy creates priv/, and a
+  # `mix server` that starts without the code reloader, as in prod, answers 404
+  # for every asset until the next run.
   defp build_bundles(_args) do
     System.put_env("HOLOGRAM_START", "1")
     Mix.Task.rerun("compile")
@@ -176,7 +184,7 @@ defmodule Demo.MixProject do
   defp deps do
     [
       {:holo_map, path: ".."},
-      {:hologram, "~> 0.12.10"},
+      {:hologram, "~> 0.12.11"},
       {:bandit, "~> 1.5"}
     ]
   end

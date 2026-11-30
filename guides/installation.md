@@ -38,21 +38,24 @@ $ sudo apt install inotify-tools     # Debian/Ubuntu
 ```elixir
 def deps do
   [
-    {:hologram, "~> 0.12.10"},
+    {:hologram, "~> 0.12.11"},
     {:holo_map, "~> 0.1"}
   ]
 end
 ```
 
-`HoloMap` supports Hologram 0.12.10 and later 0.12 releases, and is tested on
-0.12.11. Hologram is not yet at 1.0, and a minor release can change behaviour
+`HoloMap` supports Hologram 0.12.11, the version it is tested on, and later 0.12
+releases. Hologram is not yet at 1.0, and a minor release can change behaviour
 the library depends on, as 0.12 did for prop validation and attribute escaping.
 The requirement therefore stops below 0.13.
 
 Follow Hologram's own [installation guide](https://hologram.page/docs/installation)
-for the compiler entry, the router plug, the static path and the formatter, all
-of which belong to the application that owns the Phoenix endpoint, not to
-`HoloMap`.
+for the compiler entry, the router plug and the formatter, all of which belong
+to the application that owns the Phoenix endpoint, not to `HoloMap`. Hologram
+0.12 serves its bundles from its router, so the guide no longer has a static
+path step. An application set up with Hologram 0.11's guide can remove
+`"hologram"` from its endpoint's `Plug.Static` `only:` list, as
+[Serving the bundles](#serving-the-bundles) explains.
 
 ## 2. Install MapLibre
 
@@ -138,6 +141,11 @@ writes next to them, and with `cache-control: public, max-age=31536000,
 immutable`, which is safe because every bundle is named by its content hash. The
 application needs no `Plug.Static` or compression step of its own for them.
 
+Hologram 0.11 wrote the bundles to the application's `priv/static/hologram` and
+its installation guide added `"hologram"` to the endpoint's `Plug.Static`
+`only:` list. Hologram 0.12 removes that directory when it compiles, so an
+application upgrading from 0.11 can remove the entry.
+
 ### Do not serve sourcemaps in production
 
 esbuild writes a sourcemap beside every bundle, and they are about four times
@@ -206,7 +214,8 @@ with no countries in it, step 3 is the one to revisit.
 | Background renders, no tiles ever, clean console | The worker is not being served, see step 3 |
 | Nothing at all, container has zero height | `height` was set to `nil` without CSS taking over |
 | `boolean expected, string found` from MapLibre | A boolean prop this library does not yet coerce. Pass `={true}` explicitly and please report it |
-| `Hologram.PropError` naming a `HoloMap` component | A required prop is missing at that call site, or a prop such as a control's `position` has a value the component does not accept |
+| `Hologram.CompileError` naming a `HoloMap` component, at build time | A template call site misses a required prop, or gives a prop such as a control's `position` a literal value the component does not accept. The Hologram compiler checks this in a production build or with `HOLOGRAM_START=1` |
+| `Hologram.PropError` naming a `HoloMap` component, as a page renders | The same mistake where the compiler cannot see it: a spread, a dynamic tag, a value computed as the template renders, a component rendered programmatically, or a render in development or test without the compiler |
 | `a HoloMap definition component was rendered outside a <HoloMap.Map>` | A source, layer, marker, popup or control is not nested inside a map |
 | `mix holo` exits with `MatchError` on `:ignore` | The filesystem watcher is missing, see Prerequisites |
 | Browser cannot reach `localhost` but `curl` can | The endpoint is listening on IPv4 only while `localhost` resolves to `::1` |

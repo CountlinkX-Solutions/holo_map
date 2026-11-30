@@ -35,7 +35,7 @@ defmodule HoloMap.MixProject do
 
   defp deps do
     [
-      {:hologram, "~> 0.12.10"},
+      {:hologram, "~> 0.12.11"},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false}

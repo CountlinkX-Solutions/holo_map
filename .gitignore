@@ -17,9 +17,6 @@ holo_map-*.tar
 # npm.
 node_modules/
 
-# Hologram generated JavaScript bundles.
-**/priv/static/hologram/
-
 # Assets the demo copies out of node_modules at build time.
 **/priv/static/assets/
 
