@@ -34,6 +34,8 @@ defmodule HoloMap.API do
   | --------- | --- |
   | The camera reflects application state | `HoloMap.Map`'s `center`/`zoom` props |
   | The camera should animate in response to an event | `fly_to/2`, `ease_to/2` |
+  | A step of the camera from a button or a key | `zoom_in/2`, `pan_by/3`, `rotate_to/3`, `reset_north/2` |
+  | A side panel covers part of the map | `set_padding/2`, or `fit_bounds/3` with `:absolute_padding` |
   | A layer's paint reflects state | `HoloMap.Layer.*`'s `paint` prop |
   | A one-off highlight your state does not track | `set_paint_property/4` |
   | A question for the map, such as which features are in a box | `query_rendered_features/2`, `request/4` |
@@ -241,6 +243,334 @@ defmodule HoloMap.API do
   @spec __fit_bounds__(term(), keyword()) :: list()
   def __fit_bounds__(bounds, opts) do
     [Spec.bounds(bounds), move_options(opts, @fit_keys)]
+  end
+
+  # --- camera methods ---------------------------------------------------------
+
+  # The options of MapLibre's EaseToOptions that the methods built on easeTo
+  # take: each method leaves out the option its own argument stands for,
+  # which MapLibre would let override it, and those easeTo does not read.
+  @ease_keys [
+               center: "center",
+               zoom: "zoom",
+               bearing: "bearing",
+               pitch: "pitch",
+               roll: "roll",
+               padding: "padding",
+               around: "around"
+             ] ++ @animation_keys
+
+  @doc """
+  Pans the map by a number of pixels, with an animated move.
+
+  `offset` is an `{x, y}` pixel distance: `{0, -200}` brings into view what
+  lies 200 pixels above the centre.
+
+      HoloMap.API.pan_by("explorer", {0, -200}, duration: 300)
+
+  Takes the options of `ease_to/2` that shape the move, except `:center` and
+  `:offset`, which the pan decides: `:zoom`, `:bearing`, `:pitch`, `:roll`,
+  `:padding`, `:around`, `:duration`, `:easing`, `:animate`, `:essential`
+  and `:freeze_elevation`. Any other option raises `ArgumentError`, as does
+  an `offset` that is not an `{x, y}` pair of numbers.
+  """
+  @spec pan_by(String.t(), {number(), number()} | [number()], keyword()) :: :ok
+  def pan_by(cid, offset, opts \\ []), do: camera_call(cid, :pan_by, [offset, opts])
+
+  @doc """
+  Pans the map to a coordinate, with an animated move.
+
+  `lng_lat` takes any shape `HoloMap.Spec.lng_lat/1` understands.
+
+      HoloMap.API.pan_to("explorer", {-70.66, 19.45})
+
+  Takes the options of `ease_to/2` that shape the move, except `:center`,
+  which `lng_lat` is: `:zoom`, `:bearing`, `:pitch`, `:roll`, `:padding`,
+  `:around`, `:offset`, `:duration`, `:easing`, `:animate`, `:essential` and
+  `:freeze_elevation`. Any other option raises `ArgumentError`.
+  """
+  @spec pan_to(String.t(), Spec.lng_lat(), keyword()) :: :ok
+  def pan_to(cid, lng_lat, opts \\ []), do: camera_call(cid, :pan_to, [lng_lat, opts])
+
+  @doc """
+  Zooms the map to a zoom level, with an animated move.
+
+      HoloMap.API.zoom_to("explorer", 12, around: {-70.66, 19.45})
+
+  `:around` keeps a coordinate where it is on screen while the camera zooms
+  about it. Takes the options of `ease_to/2` that shape the move, except
+  `:zoom`, which `zoom` is. Any other option raises `ArgumentError`, as does
+  a `zoom` that is not a number.
+  """
+  @spec zoom_to(String.t(), number(), keyword()) :: :ok
+  def zoom_to(cid, zoom, opts \\ []), do: camera_call(cid, :zoom_to, [zoom, opts])
+
+  @doc """
+  Zooms in by one level, with an animated move.
+
+  Takes the options of an animation: `:duration`, `:easing`, `:offset`,
+  `:animate`, `:essential` and `:freeze_elevation`, as `fly_to/2` documents
+  them. Any other option raises `ArgumentError`.
+
+      HoloMap.API.zoom_in("explorer", duration: 300)
+  """
+  @spec zoom_in(String.t(), keyword()) :: :ok
+  def zoom_in(cid, opts \\ []), do: camera_call(cid, :zoom_in, [opts])
+
+  @doc """
+  Zooms out by one level, with an animated move. Takes the options
+  `zoom_in/2` takes.
+  """
+  @spec zoom_out(String.t(), keyword()) :: :ok
+  def zoom_out(cid, opts \\ []), do: camera_call(cid, :zoom_out, [opts])
+
+  @doc """
+  Rotates the map to a bearing, with an animated move.
+
+      HoloMap.API.rotate_to("explorer", 90)
+
+  A bearing of 90 puts east up. Takes the options of `ease_to/2` that shape
+  the move, except `:bearing`, which `bearing` is. Any other option raises
+  `ArgumentError`, as does a `bearing` that is not a number.
+  """
+  @spec rotate_to(String.t(), number(), keyword()) :: :ok
+  def rotate_to(cid, bearing, opts \\ []), do: camera_call(cid, :rotate_to, [bearing, opts])
+
+  @doc """
+  Rotates the map back to north up, over a second unless `:duration` says
+  otherwise. Takes the options `zoom_in/2` takes.
+  """
+  @spec reset_north(String.t(), keyword()) :: :ok
+  def reset_north(cid, opts \\ []), do: camera_call(cid, :reset_north, [opts])
+
+  @doc """
+  Rotates the map back to north up and levels it: bearing, pitch and roll
+  back to 0, over a second unless `:duration` says otherwise. Takes the
+  options `zoom_in/2` takes.
+  """
+  @spec reset_north_pitch(String.t(), keyword()) :: :ok
+  def reset_north_pitch(cid, opts \\ []), do: camera_call(cid, :reset_north_pitch, [opts])
+
+  @doc """
+  Rotates the map back to north up when its bearing is already close to it,
+  within `HoloMap.Map`'s `bearing_snap`, 7 degrees unless set, and leaves it
+  as it is otherwise. Takes the options `zoom_in/2` takes.
+  """
+  @spec snap_to_north(String.t(), keyword()) :: :ok
+  def snap_to_north(cid, opts \\ []), do: camera_call(cid, :snap_to_north, [opts])
+
+  @doc """
+  Stops the camera move in progress where it is.
+
+  The move ends as any move does, and reports its end events, `on_move_end`
+  among them. A map that is not moving stays as it is.
+
+      HoloMap.API.stop("explorer")
+  """
+  @spec stop(String.t()) :: :ok
+  def stop(cid), do: camera_call(cid, :stop, [])
+
+  @doc """
+  Fits the camera to a box drawn on the screen, turned to `bearing`.
+
+  `first` and `second` are `{x, y}` pixel positions relative to the map's
+  container, opposite corners of the box, as an event's `point` is. The
+  camera moves so that the ground the box covers fills the viewport, turned
+  to `bearing`, as `fit_bounds/3` fits a box of coordinates.
+
+      HoloMap.API.fit_screen_coordinates("explorer", {40, 60}, {400, 300}, 0, padding: 20)
+
+  Takes the options of `fit_bounds/3`, except `:bearing`, which `bearing` is.
+  Any other option raises `ArgumentError`, as do corners that are not pixel
+  positions and a `bearing` that is not a number.
+  """
+  @spec fit_screen_coordinates(
+          String.t(),
+          {number(), number()} | [number()],
+          {number(), number()} | [number()],
+          number(),
+          keyword()
+        ) :: :ok
+  def fit_screen_coordinates(cid, first, second, bearing, opts \\ []) do
+    camera_call(cid, :fit_screen_coordinates, [first, second, bearing, opts])
+  end
+
+  @doc """
+  Sets the padding around the viewport, in pixels, with no animation.
+
+  `padding` is a map, or a keyword list, of any of `:top`, `:bottom`,
+  `:left` and `:right`. A side left out keeps the padding it has. The
+  padding moves the point the camera centres on, and the vanishing point, to
+  the middle of what it leaves, so a side panel over the map does not hide
+  the centre:
+
+      HoloMap.API.set_padding("explorer", %{left: 320})
+
+  The camera moves at once, and the move is reported to the map's move
+  events, as a user's is. A padding that is not a map of those sides to
+  numbers raises `ArgumentError`.
+  """
+  @spec set_padding(String.t(), map() | keyword()) :: :ok
+  def set_padding(cid, padding), do: camera_call(cid, :set_padding, [padding])
+
+  @doc """
+  Sets the camera's vertical field of view, in degrees, with no animation.
+
+  MapLibre's default is about 36.87 degrees. A wider one shows more of the
+  ground ahead on a pitched map, and draws it more distorted. MapLibre keeps
+  it between 0.1 and 150 degrees, and a value outside is set to the nearer
+  end. The change is reported to the map's move events, unless the field of
+  view was the one given already. A number is all it takes: anything else
+  raises `ArgumentError`.
+
+      HoloMap.API.set_vertical_field_of_view("explorer", 30)
+  """
+  @spec set_vertical_field_of_view(String.t(), number()) :: :ok
+  def set_vertical_field_of_view(cid, fov),
+    do: camera_call(cid, :set_vertical_field_of_view, [fov])
+
+  @doc """
+  Sets the camera's roll, in degrees, with no animation: its turn about the
+  line it looks along. `jump_to/2` with `:roll` does the same, and `fly_to/2`
+  and `ease_to/2` animate it.
+
+      HoloMap.API.set_roll("explorer", 15)
+  """
+  @spec set_roll(String.t(), number()) :: :ok
+  def set_roll(cid, roll), do: camera_call(cid, :set_roll, [roll])
+
+  @doc """
+  Sets the elevation of the map's centre, in metres above sea level, with no
+  animation, as `jump_to/2` with `:elevation` does.
+
+  Over terrain, MapLibre puts the centre back on the ground on the next move
+  while `set_center_clamped_to_ground/2` leaves it clamped, as a map is
+  unless told otherwise.
+
+      HoloMap.API.set_center_elevation("alps", 4_478)
+  """
+  @spec set_center_elevation(String.t(), number()) :: :ok
+  def set_center_elevation(cid, elevation),
+    do: camera_call(cid, :set_center_elevation, [elevation])
+
+  @doc """
+  Says whether MapLibre keeps the map's centre on the ground.
+
+  `true`, MapLibre's default, sets the centre's elevation to the terrain's
+  under it, or to 0 without terrain, as the camera moves. `false` leaves it
+  at sea level, or where `set_center_elevation/2` put it, which keeps the
+  camera above the ground when the pitch passes 90 degrees. Nothing moves
+  until the camera does.
+
+      HoloMap.API.set_center_clamped_to_ground("alps", false)
+  """
+  @spec set_center_clamped_to_ground(String.t(), boolean()) :: :ok
+  def set_center_clamped_to_ground(cid, clamped),
+    do: camera_call(cid, :set_center_clamped_to_ground, [clamped])
+
+  # MapLibre's method for each camera method and the arguments it is called
+  # with, checked as the method's documentation says.
+  @doc false
+  @spec __camera__(atom(), list()) :: {String.t(), list()}
+  def __camera__(:pan_by, [offset, opts]) do
+    {"panBy",
+     [
+       screen_point(offset, "the offset"),
+       move_options(opts, without(@ease_keys, [:center, :offset]))
+     ]}
+  end
+
+  def __camera__(:pan_to, [lng_lat, opts]) do
+    options = move_options(opts, without(@ease_keys, [:center]))
+    {"panTo", [coordinate(lng_lat), options]}
+  end
+
+  def __camera__(:zoom_to, [zoom, opts]) do
+    options = move_options(opts, without(@ease_keys, [:zoom]))
+    {"zoomTo", [number(zoom, "the zoom"), options]}
+  end
+
+  def __camera__(:rotate_to, [bearing, opts]) do
+    options = move_options(opts, without(@ease_keys, [:bearing]))
+    {"rotateTo", [number(bearing, "the bearing"), options]}
+  end
+
+  def __camera__(:fit_screen_coordinates, [first, second, bearing, opts]) do
+    {"fitScreenCoordinates",
+     [
+       screen_point(first, "the first corner"),
+       screen_point(second, "the second corner"),
+       number(bearing, "the bearing"),
+       move_options(opts, without(@fit_keys, [:bearing]))
+     ]}
+  end
+
+  def __camera__(:stop, []), do: {"stop", []}
+  def __camera__(:set_padding, [padding]), do: {"setPadding", [padding(padding)]}
+  def __camera__(:set_roll, [roll]), do: {"setRoll", [number(roll, "the roll")]}
+
+  def __camera__(:set_center_elevation, [elevation]),
+    do: {"setCenterElevation", [number(elevation, "the elevation")]}
+
+  def __camera__(:set_vertical_field_of_view, [fov]),
+    do: {"setVerticalFieldOfView", [number(fov, "the field of view")]}
+
+  def __camera__(:set_center_clamped_to_ground, [clamped]),
+    do: {"setCenterClampedToGround", [true_or_false(clamped)]}
+
+  # The methods that take MapLibre's AnimationOptions alone.
+  def __camera__(function, [opts])
+      when function in [:zoom_in, :zoom_out, :reset_north, :reset_north_pitch, :snap_to_north] do
+    {camel_case(function), [move_options(opts, @animation_keys)]}
+  end
+
+  defp camera_call(cid, function, args) do
+    {method, args} = __camera__(function, args)
+    Runtime.call(cid, method, args)
+  end
+
+  defp without(table, keys), do: Keyword.drop(table, keys)
+
+  defp camel_case(function) do
+    [first | rest] = function |> Atom.to_string() |> String.split("_")
+    Enum.join([first | Enum.map(rest, &String.capitalize/1)])
+  end
+
+  defp number(value, _name) when is_number(value), do: value
+
+  defp number(value, name) do
+    raise ArgumentError, "expected #{name} to be a number, got: #{inspect(value)}"
+  end
+
+  defp true_or_false(value) when is_boolean(value), do: value
+
+  defp true_or_false(value) do
+    raise ArgumentError, "expected true or false, got: #{inspect(value)}"
+  end
+
+  @padding_sides [top: "top", bottom: "bottom", left: "left", right: "right"]
+
+  # MapLibre's PaddingOptions. setPadding takes no number: it keeps the
+  # current inset of each side the object leaves out.
+  defp padding(padding) when is_map(padding) or is_list(padding) do
+    sides = Map.new(padding)
+
+    case Map.keys(sides) -- Keyword.keys(@padding_sides) do
+      [] ->
+        Enum.each(sides, fn {side, inset} -> number(inset, "the padding's #{inspect(side)}") end)
+        Spec.take(sides, @padding_sides)
+
+      unknown ->
+        raise ArgumentError,
+              "expected the padding's sides to be :top, :bottom, :left and :right, " <>
+                "got: #{inspect(unknown)}"
+    end
+  end
+
+  defp padding(padding) do
+    raise ArgumentError,
+          "expected the padding to be a map of :top, :bottom, :left and :right to pixels, " <>
+            "got: #{inspect(padding)}"
   end
 
   @doc """
@@ -500,6 +830,9 @@ defmodule HoloMap.API do
   | `"areTilesLoaded"` | a boolean |
   | `"getGlobalState"` | a map |
   | `"calculateAnchoredCameraOptions"` | `%{center: [lng, lat], zoom: zoom}` |
+  | `"getRoll"` / `"getCenterElevation"` / `"getVerticalFieldOfView"` | a number: degrees, metres above sea level, degrees |
+  | `"getPadding"` | `%{top: t, bottom: b, left: l, right: r}`, in pixels |
+  | `"getCenterClampedToGround"` | a boolean |
 
   To tell apart the answers to several requests that reply to one action,
   give each its own params:

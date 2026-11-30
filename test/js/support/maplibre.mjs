@@ -295,6 +295,14 @@ const PROJECTIONS = ["mercator", "globe", "vertical-perspective"];
 const DEFAULT_LIMITS = { minZoom: -2, maxZoom: 22, minPitch: 0, maxPitch: 60 };
 const MAX_PITCH_THRESHOLD = 180;
 
+// A camera's padding before anything sets it, and its vertical field of
+// view, in degrees, which setVerticalFieldOfView keeps between 0.1 and 150
+// (createCameraViewState in src/camera/camera_view_state.ts, setFov in
+// src/camera/camera_updates.ts).
+const NO_PADDING = { top: 0, bottom: 0, left: 0, right: 0 };
+const DEFAULT_FOV = (0.6435011087932844 * 180) / Math.PI;
+const FOV_RANGE = [0.1, 150];
+
 // The interaction handlers a map exposes as properties of the same names that
 // its `interactive` option covers, and the defaults their options and
 // `interactive` take (createMapHandlers in src/ui/handler/create_map_handlers.ts,
@@ -424,7 +432,15 @@ class FakeMap extends Evented {
       zoom: options.zoom ?? 0,
       bearing: options.bearing ?? 0,
       pitch: options.pitch ?? 0,
+      roll: options.roll ?? 0,
+      elevation: options.elevation ?? 0,
+      padding: { ...NO_PADDING },
+      fov: DEFAULT_FOV,
     });
+    // Whether the camera keeps its centre on the ground, and how close to
+    // north a bearing snaps back to it (defaultOptions in src/ui/map.ts).
+    this.centerClampedToGround = options.centerClampedToGround ?? true;
+    this.bearingSnap = options.bearingSnap ?? 7;
 
     // Features a test places under the pointer, by layer id, for the layer
     // events a click delegates.
@@ -2178,8 +2194,12 @@ class FakeMap extends Evented {
 
   // MapLibre fires the events of a jump synchronously, each carrying the
   // event data it was given: a move, and the start, during and end events of
-  // each of zoom, bearing and pitch that changed (jumpTo in src/ui/camera.ts,
-  // delivered by fireAfterQueued in src/ui/camera_movement_scheduler.ts).
+  // each of zoom, bearing, pitch and roll that changed (jumpTo in
+  // src/ui/camera.ts, delivered by fireAfterQueued in
+  // src/ui/camera_movement_scheduler.ts). The centre's elevation and the
+  // padding have no events of their own. A padding sets the sides it holds
+  // and keeps the others (interpolatePadding in
+  // src/camera/camera_view_state.ts).
   jumpTo(camera, eventData = {}) {
     this.record("jumpTo", camera, eventData);
     const before = this.camera;
@@ -2189,11 +2209,21 @@ class FakeMap extends Evented {
       next.center = lngLatOf(camera.center);
     }
 
-    ["zoom", "bearing", "pitch"].forEach((name) => {
+    ["zoom", "bearing", "pitch", "roll", "elevation"].forEach((name) => {
       if (camera[name] !== undefined) {
         next[name] = +camera[name];
       }
     });
+
+    if (camera.padding != null) {
+      next.padding = { ...before.padding };
+
+      Object.keys(NO_PADDING)
+        .filter((side) => camera.padding[side] != null)
+        .forEach((side) => {
+          next.padding[side] = camera.padding[side];
+        });
+    }
 
     this.camera = this.constrain(next);
 
@@ -2201,6 +2231,7 @@ class FakeMap extends Evented {
       ["zoom", "zoom"],
       ["bearing", "rotate"],
       ["pitch", "pitch"],
+      ["roll", "roll"],
     ].filter(([name]) => this.camera[name] !== before[name]);
 
     this.fireAll(
@@ -2223,6 +2254,111 @@ class FakeMap extends Evented {
 
   flyTo(options, eventData = {}) {
     this.record("flyTo", options, eventData);
+  }
+
+  // The animated moves MapLibre builds on easeTo and flyTo, each with its
+  // arguments as MapLibre's Map takes them (src/ui/map.ts, delegating to
+  // src/ui/camera.ts): panBy(offset, options), panTo(lngLat, options),
+  // zoomTo(zoom, options), rotateTo(bearing, options), zoomIn(options),
+  // zoomOut(options), resetNorth(options), resetNorthPitch(options),
+  // snapToNorth(options) and fitScreenCoordinates(p0, p1, bearing, options).
+  // As for easeTo, each call is recorded with its arguments, an `easing`
+  // among the options, and the camera stays where it is.
+  panBy(offset, options, eventData = {}) {
+    this.record("panBy", offset, options, eventData);
+    return this;
+  }
+
+  panTo(lngLat, options, eventData = {}) {
+    this.record("panTo", lngLat, options, eventData);
+    return this;
+  }
+
+  zoomTo(zoom, options, eventData = {}) {
+    this.record("zoomTo", zoom, options, eventData);
+    return this;
+  }
+
+  rotateTo(bearing, options, eventData = {}) {
+    this.record("rotateTo", bearing, options, eventData);
+    return this;
+  }
+
+  zoomIn(options, eventData = {}) {
+    this.record("zoomIn", options, eventData);
+    return this;
+  }
+
+  zoomOut(options, eventData = {}) {
+    this.record("zoomOut", options, eventData);
+    return this;
+  }
+
+  resetNorth(options, eventData = {}) {
+    this.record("resetNorth", options, eventData);
+    return this;
+  }
+
+  resetNorthPitch(options, eventData = {}) {
+    this.record("resetNorthPitch", options, eventData);
+    return this;
+  }
+
+  snapToNorth(options, eventData = {}) {
+    this.record("snapToNorth", options, eventData);
+    return this;
+  }
+
+  fitScreenCoordinates(p0, p1, bearing, options, eventData = {}) {
+    this.record("fitScreenCoordinates", p0, p1, bearing, options, eventData);
+    return this;
+  }
+
+  // Ends the animation in progress, of which there is none here (stop in
+  // src/ui/camera.ts).
+  stop() {
+    this.record("stop");
+    return this;
+  }
+
+  // Each is `jumpTo` with the one value (setPadding, setRoll and
+  // setCenterElevation in src/ui/camera.ts).
+  setPadding(padding, eventData = {}) {
+    this.record("setPadding", padding, eventData);
+    return this.jumpTo({ padding }, eventData);
+  }
+
+  setRoll(roll, eventData = {}) {
+    this.record("setRoll", roll, eventData);
+    return this.jumpTo({ roll }, eventData);
+  }
+
+  setCenterElevation(elevation, eventData = {}) {
+    this.record("setCenterElevation", elevation, eventData);
+    this.jumpTo({ elevation }, eventData);
+    return this;
+  }
+
+  // The field of view, kept within its range, and a move's start, move and
+  // end events, only when it changed (setVerticalFieldOfView in
+  // src/ui/camera.ts, setFov in src/camera/camera_updates.ts).
+  setVerticalFieldOfView(fov, eventData = {}) {
+    this.record("setVerticalFieldOfView", fov, eventData);
+    const [low, high] = FOV_RANGE;
+    const clamped = Math.min(Math.max(fov, low), high);
+
+    if (fov != this.camera.fov) {
+      this.camera = { ...this.camera, fov: clamped };
+      this.fireAll(["movestart", "move", "moveend"], eventData);
+    }
+
+    return this;
+  }
+
+  // A setting the camera reads on its next move; nothing moves now.
+  setCenterClampedToGround(centerClampedToGround) {
+    this.record("setCenterClampedToGround", centerClampedToGround);
+    this.centerClampedToGround = centerClampedToGround;
   }
 
   // Since 6.18.0, new max bounds that move the camera fire its zoom events, if
@@ -2375,6 +2511,27 @@ class FakeMap extends Evented {
     return this.camera.pitch;
   }
 
+  getRoll() {
+    return this.camera.roll;
+  }
+
+  getCenterElevation() {
+    return this.camera.elevation;
+  }
+
+  // A copy, as Camera#getPadding makes.
+  getPadding() {
+    return { ...this.camera.padding };
+  }
+
+  getVerticalFieldOfView() {
+    return this.camera.fov;
+  }
+
+  getCenterClampedToGround() {
+    return this.centerClampedToGround;
+  }
+
   getBounds() {
     const { lng, lat } = this.camera.center;
     const [halfWidth, halfHeight] = viewportHalf(this.camera.zoom);
@@ -2469,10 +2626,13 @@ class FakeMap extends Evented {
     return this.terrain ? this.elevation : null;
   }
 
-  // The camera that fits `bounds` in the viewport less the padding: its
-  // centre, the highest zoom at which the box fits, up to `maxZoom`, and the
-  // bearing asked for, which here does not turn the box. Padding wider or
-  // taller than the viewport fits nothing, and MapLibre returns undefined.
+  // The camera that fits `bounds` in the viewport less the padding given and
+  // the map's own: its centre, the highest zoom at which the box fits, up to
+  // `maxZoom`, and the bearing asked for, which here does not turn the box.
+  // With absolutePadding the padding given replaces the map's, and the
+  // camera carries it, every side of it (_cameraForBoxAndBearing in
+  // src/ui/camera.ts). Padding wider or taller than the viewport fits
+  // nothing, and MapLibre returns undefined.
   cameraForBounds(bounds, options = {}) {
     this.record("cameraForBounds", bounds, options);
     const [[west, south], [east, north]] = boundsOf(bounds);
@@ -2483,8 +2643,10 @@ class FakeMap extends Evented {
       Object.assign(padding, options.padding);
     }
 
-    const width = VIEWPORT.width - padding.left - padding.right;
-    const height = VIEWPORT.height - padding.top - padding.bottom;
+    const mapPadding = options.absolutePadding ? NO_PADDING : this.camera.padding;
+    const inset = (side) => padding[side] + mapPadding[side];
+    const width = VIEWPORT.width - inset("left") - inset("right");
+    const height = VIEWPORT.height - inset("top") - inset("bottom");
 
     if (width < 0 || height < 0) {
       return undefined;
@@ -2496,11 +2658,13 @@ class FakeMap extends Evented {
       ((height / VIEWPORT.height) * fullHeight) / (north - south),
     );
 
-    return {
+    const camera = {
       center: new LngLat((west + east) / 2, (south + north) / 2),
       zoom: Math.min(Math.log2(scale), options.maxZoom ?? this.limits.maxZoom),
       bearing: options.bearing || 0,
     };
+
+    return options.absolutePadding ? { ...camera, padding } : camera;
   }
 
   // MapLibre keeps feature state by the id's string, and merges a new state

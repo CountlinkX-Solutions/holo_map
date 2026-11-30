@@ -12,6 +12,7 @@ whole point. That is the category `HoloMap.API` exists for.
 | --------- | --- |
 | The camera reflects application state | `HoloMap.Map`'s `center` / `zoom` props |
 | The camera should animate in response to an event | `fly_to/2`, `ease_to/2` |
+| A step of the camera from a button or a key | `zoom_in/2`, `pan_by/3`, `rotate_to/3`, `reset_north/2` |
 | A layer's paint reflects state | `HoloMap.Layer.*`'s `paint` prop |
 | A one-off highlight your state does not track | `set_paint_property/4` |
 | Hover and selection styling | `set_feature_state/3` |
@@ -117,6 +118,42 @@ HoloMap.API.fit_bounds("explorer", [-71.0, 19.0, -70.0, 20.0],
   absolute_padding: true
 )
 ```
+
+MapLibre's other camera methods each have a wrapper, which takes coordinates
+and pixel positions as tuples and its options as a keyword list, checked as
+the moves' are:
+
+| Function | What it does |
+| -------- | ------------ |
+| `pan_by/3` | Pans by an `{x, y}` number of pixels |
+| `pan_to/3` | Pans to a coordinate |
+| `zoom_to/3` | Zooms to a level, about the centre or a coordinate given as `:around` |
+| `zoom_in/2`, `zoom_out/2` | Zooms in or out by one level |
+| `rotate_to/3` | Turns the map to a bearing |
+| `reset_north/2`, `reset_north_pitch/2` | Turns the map north up, and levels it too |
+| `snap_to_north/2` | Turns the map north up if it is within `bearing_snap` of it |
+| `stop/1` | Stops the move in progress where it is |
+| `fit_screen_coordinates/5` | Fits the camera to a box drawn on the screen, at a bearing |
+| `set_padding/2` | Sets the padding around the viewport, side by side |
+| `set_roll/2`, `set_center_elevation/2`, `set_vertical_field_of_view/2` | Sets the roll, the centre's elevation or the field of view |
+| `set_center_clamped_to_ground/2` | Says whether the centre follows the ground |
+
+```elixir
+HoloMap.API.pan_by("explorer", {0, -200}, duration: 300)
+HoloMap.API.zoom_to("explorer", 12, around: {-70.66, 19.45})
+HoloMap.API.rotate_to("explorer", 90, easing: :ease_out)
+HoloMap.API.reset_north("explorer")
+HoloMap.API.set_padding("explorer", %{left: 320})
+HoloMap.API.stop("explorer")
+```
+
+The animated ones take the options of `ease_to/2` that shape the move, less
+the one their own argument stands for: `zoom_to/3` takes no `:zoom`. `zoom_in/2`,
+`zoom_out/2` and the north resets take the options of an animation alone. A
+move any of them makes is reported to the map's move events, as one `fly_to/2`
+makes is. What the camera holds comes back through `request/4`, below:
+`"getRoll"`, `"getPadding"`, `"getCenterElevation"`, `"getVerticalFieldOfView"`
+and `"getCenterClampedToGround"` answer with plain values.
 
 `resize/1` is almost never needed. MapLibre observes its own container, so a map
 whose container changes size follows along by itself and this call does nothing.
@@ -270,7 +307,7 @@ The answer's params hold one of two keys:
 | Where a coordinate is on screen | `project/3` | `[x, y]` |
 | The coordinate at a pixel position | `unproject/3` | `[lng, lat]` |
 | The terrain's elevation at a coordinate | `query_terrain_elevation/3` | metres, or `nil` without terrain |
-| The camera that fits a box | `camera_for_bounds/3` | `%{center: [lng, lat], zoom: z, bearing: b}`, or `nil` |
+| The camera that fits a box | `camera_for_bounds/3` | `%{center: [lng, lat], zoom: z, bearing: b}`, with `padding: %{...}` for `absolute_padding: true`, or `nil` |
 | A feature's state | `get_feature_state/3` | a map |
 | The points in a cluster, a page at a time | `get_cluster_leaves/4` | features |
 | What a cluster breaks into at the next zoom | `get_cluster_children/4` | features |

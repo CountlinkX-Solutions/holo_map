@@ -103,6 +103,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `:around`.
 - `HoloMap.API.camera_for_bounds/3` takes `:absolute_padding`, and its
   answer then carries the padding it fitted the box with.
+- `HoloMap.API` wraps the rest of MapLibre's camera methods: `pan_by/3`,
+  `pan_to/3`, `zoom_to/3`, `zoom_in/2`, `zoom_out/2`, `rotate_to/3`,
+  `reset_north/2`, `reset_north_pitch/2`, `snap_to_north/2`, `stop/1`,
+  `fit_screen_coordinates/5`, `set_padding/2`, `set_vertical_field_of_view/2`,
+  `set_roll/2`, `set_center_elevation/2` and
+  `set_center_clamped_to_ground/2`. Each takes coordinates and pixel
+  positions as tuples, and raises `ArgumentError` for an argument MapLibre
+  does not take and for an option the method does not read, the one its own
+  argument stands for among them. `request/4` documents the answers of
+  `getRoll`, `getPadding`, `getCenterElevation`, `getVerticalFieldOfView`
+  and `getCenterClampedToGround`.
 
 ### Changed
 
