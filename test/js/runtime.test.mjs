@@ -252,10 +252,13 @@ describe("add", () => {
     assert.deepEqual(marker.getLngLat(), { lng: -69.9, lat: 18.5 });
     assert.deepEqual(marker.options, { color: "#e11d48" });
 
-    assert.equal(map.controls.length, 1);
-    assert.ok(map.controls[0].control instanceof maplibre.NavigationControl);
-    assert.equal(map.controls[0].position, "top-left");
-    assert.deepEqual(map.controls[0].control.options, { showCompass: false });
+    // Next to the attribution control every MapLibre map starts with.
+    const [attribution, nav] = map.controls;
+    assert.equal(map.controls.length, 2);
+    assert.ok(attribution.control instanceof maplibre.AttributionControl);
+    assert.ok(nav.control instanceof maplibre.NavigationControl);
+    assert.equal(nav.position, "top-left");
+    assert.deepEqual(nav.control.options, { showCompass: false });
   });
 
   test("gives a marker a copy of its slot markup, or the default pin for a blank slot", () => {
@@ -827,7 +830,10 @@ describe("remove", () => {
         { kind: "control", key: "scale", spec: { control: "scale" } },
       ],
     });
-    const control = handle.map.controls[0].control;
+    const controlNames = () => handle.map.controls.map(({ control }) => control.constructor.name);
+    const { control } = handle.map.controls.find(
+      (each) => each.control instanceof maplibre.ScaleControl,
+    );
 
     handle.remove("pin");
     handle.remove("info");
@@ -837,7 +843,8 @@ describe("remove", () => {
     assert.equal(handle.map.markers.size, 0);
     assert.equal(handle.map.popups.size, 0);
     assert.deepEqual(handle.map.callsTo("removeControl"), [[control]]);
-    assert.deepEqual(handle.map.controls, []);
+    // MapLibre's own attribution control is not the runtime's to remove.
+    assert.deepEqual(controlNames(), ["AttributionControl"]);
   });
 });
 
@@ -1740,6 +1747,7 @@ describe("events", () => {
 
     handle.map.fire("moveend", {});
 
+    // The camera MapLibre built from the options.
     assert.deepEqual(dispatched, [
       [
         "moved",
@@ -1747,12 +1755,12 @@ describe("events", () => {
         {
           from: "map",
           center: [0, 0],
-          zoom: 0,
+          zoom: 3,
           bearing: 0,
           pitch: 0,
           bounds: [
-            [-10, -5],
-            [10, 5],
+            [-1.25, -0.625],
+            [1.25, 0.625],
           ],
         },
       ],
