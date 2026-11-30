@@ -63,6 +63,10 @@ path step. An application set up with Hologram 0.11's guide can remove
 $ npm install --prefix assets maplibre-gl@^6.19.0
 ```
 
+`HoloMap` is written against MapLibre GL JS 6.19.0, the lowest release this
+requirement accepts, and its browser suites run on 6.19.0 and 6.20.0. A later
+6.x release also satisfies the requirement.
+
 Add it to a `setup` alias so a fresh checkout does not silently skip it:
 
 ```elixir

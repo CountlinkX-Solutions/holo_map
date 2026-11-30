@@ -59,6 +59,8 @@ defmodule HoloMap do
   Consumers install their own copy of `maplibre-gl` (see the
   [Installation guide](installation.html)), so this is the version whose
   behaviour the components assume, not a version that is enforced at runtime.
+  It is the lowest release the Installation guide's requirement accepts, not
+  the list of releases the browser suites run on, which the guide gives.
   """
   @spec maplibre_version() :: String.t()
   def maplibre_version, do: @maplibre_version

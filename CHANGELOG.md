@@ -11,10 +11,12 @@ can break an application that upgrades are marked **Breaking** below.
 
 ### Changed
 
-- **Breaking:** `HoloMap` is now written against MapLibre GL JS 6.19.0 and
-  tested on it, and the Installation guide installs `maplibre-gl@^6.19.0`.
-  `HoloMap.maplibre_version/0` returns `"6.19.0"`. An application that locks
-  an earlier 6.x release should move to 6.19.0 or later with
+- **Breaking:** `HoloMap` is now written against MapLibre GL JS 6.19.0, and
+  the Installation guide installs `maplibre-gl@^6.19.0`. The browser suites
+  run on 6.19.0 and 6.20.0, and the demo locks 6.20.0, the release that
+  requirement resolves to today. `HoloMap.maplibre_version/0` returns
+  `"6.19.0"`, the lowest release the requirement accepts. An application that
+  locks an earlier 6.x release should move to 6.19.0 or later with
   `npm install --prefix assets maplibre-gl@^6.19.0`.
 - **Breaking:** MapLibre GL JS 6.19.0 ships no `maplibre-gl-shared.mjs.map`, so
   a copy step that lists it, as the demo's did, fails. The Installation guide

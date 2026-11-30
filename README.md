@@ -54,7 +54,8 @@ flickers, and there is no JavaScript in your application.
 
 - Elixir 1.19+, OTP 28.1+ (Hologram's own floor)
 - Hologram `~> 0.12.11`: 0.12.11, the version it is tested on, or a later 0.12 release
-- MapLibre GL JS 6.x, installed in the host application
+- MapLibre GL JS `^6.19.0`, installed in the host application: written against 6.19.0, browser
+  suites run on 6.19.0 and 6.20.0
 
 ## Installation
 
