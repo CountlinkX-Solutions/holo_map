@@ -6,11 +6,11 @@
 //
 // Every class records the calls the runtime makes and keeps just the state
 // those calls imply (the sources, the layer stack, images, the style's global
-// state and projection, controls in their corners, the camera and its
-// limits, markers and popups on the map, a marker's popup and alignment, a
-// popup's options and classes), so a test can assert both on what was asked
-// and on what a real map would now hold. Nothing here renders, fetches or
-// parses.
+// state, projection, sprite, glyphs and font faces, controls in their
+// corners, the camera and its limits, markers and popups on the map, a
+// marker's popup and alignment, a popup's options and classes), so a test can
+// assert both on what was asked and on what a real map would now hold.
+// Nothing here renders, fetches or parses.
 //
 // MapLibre's events are driven by hand: `map.loadStyle()` plays a style
 // arriving, which either diffs it into the current style or loads it as a new
@@ -655,9 +655,10 @@ class FakeMap extends Evented {
   }
 
   // _lazyInitEmptyStyle in src/ui/map.ts: addSource, addLayer, addImage,
-  // setSky and setProjection on a map with no style object build one from an
-  // empty style, which loads at once (loadEmpty in src/style/style.ts) before
-  // the call goes on, firing what any style that loads fires.
+  // setSky, setProjection, addSprite, removeSprite, setGlyphs and
+  // setFontFaces on a map with no style object build one from an empty
+  // style, which loads at once (loadEmpty in src/style/style.ts) before the
+  // call goes on, firing what any style that loads fires.
   lazyInitEmptyStyle() {
     if (this.hasStyle) {
       return;
@@ -961,13 +962,14 @@ class FakeMap extends Evented {
   }
 
   // The checks of MapLibre's style validation that matter here
-  // (validateStyleAndEmit in src/style/validate_style.ts): every layer's
-  // source is in the style, and a layer on a vector source names its
-  // `source-layer`. Each failure is reported as an error, and the result says
-  // whether there was one.
+  // (validateStyleAndEmit in src/style/validate_style.ts): the sprite repeats
+  // no id and no URL, every layer's source is in the style, and a layer on a
+  // vector source names its `source-layer`. Each failure is reported as an
+  // error, and the result says whether there was one.
   reportStyleErrors(style) {
     const sources = style.sources || {};
-    const errors = (style.layers || [])
+    const spriteFailures = Array.isArray(style.sprite) ? spriteErrors(style.sprite) : [];
+    const layerFailures = (style.layers || [])
       .map((layer) => {
         if (layer.type === "background" || typeof layer.source !== "string") {
           return null;
@@ -984,6 +986,7 @@ class FakeMap extends Evented {
         return null;
       })
       .filter(Boolean);
+    const errors = [...spriteFailures, ...layerFailures];
 
     errors.forEach((message) => this.reportError(new Error(message)));
     return errors.length > 0;
@@ -1396,6 +1399,107 @@ class FakeMap extends Evented {
   getSky() {
     this.checkStyle();
     return this.stylesheet ? this.stylesheet.sky : undefined;
+  }
+
+  // --- sprites, glyphs and font faces --------------------------------------
+
+  // addSprite and removeSprite in src/style/style.ts: the stylesheet's sprite
+  // becomes a list, the style's own first, and a sprite given as one URL is
+  // the one called "default" (coerceSpriteToArray in src/util/style.ts). A
+  // list that repeats an id or a URL is reported and changes nothing.
+  // MapLibre then loads only the sprite added, and fires `styledata` once it
+  // has, which nothing here models. Its icons are named "<id>:<icon>".
+  addSprite(id, url) {
+    this.record("addSprite", id, url);
+    this.lazyInitEmptyStyle();
+    this.checkLoaded();
+
+    const sprite = [...spriteList(this.stylesheet.sprite), { id, url }];
+    const errors = spriteErrors(sprite);
+
+    if (errors.length > 0) {
+      errors.forEach((message) => this.reportError(new Error(message)));
+      return;
+    }
+
+    this.stylesheet = { ...this.stylesheet, sprite };
+    this.requests.push(["sprite", [{ id, url }]]);
+  }
+
+  // A sprite the style does not hold is reported. Taking the last one off
+  // leaves the stylesheet without a sprite.
+  removeSprite(id) {
+    this.record("removeSprite", id);
+    this.lazyInitEmptyStyle();
+    this.checkLoaded();
+
+    const sprite = spriteList(this.stylesheet.sprite);
+
+    if (!sprite.some((entry) => entry.id === id)) {
+      this.reportError(new Error(`Sprite "${id}" doesn't exists on this map.`));
+      return;
+    }
+
+    const rest = sprite.filter((entry) => entry.id !== id);
+    this.stylesheet = { ...this.stylesheet, sprite: rest.length > 0 ? rest : undefined };
+  }
+
+  // A style object that has not loaded has no stylesheet to read, and the
+  // getters throw reaching into it.
+  getSprite() {
+    return spriteList(this.loadedStylesheet().sprite);
+  }
+
+  // setGlyphs in src/style/style.ts: a URL without its {fontstack} and
+  // {range} tokens is reported and changes nothing; null unsets the glyphs,
+  // and the style then draws text with local fonts.
+  setGlyphs(url) {
+    this.record("setGlyphs", url);
+    this.lazyInitEmptyStyle();
+    this.checkLoaded();
+
+    if (url) {
+      const errors = ["{fontstack}", "{range}"]
+        .filter((token) => !url.includes(token))
+        .map((token) => `glyphs: "glyphs" url must include a "${token}" token`);
+
+      if (errors.length > 0) {
+        errors.forEach((message) => this.reportError(new Error(message)));
+        return;
+      }
+    }
+
+    this.stylesheet = { ...this.stylesheet, glyphs: url };
+    this.requestResources(null, url);
+  }
+
+  getGlyphs() {
+    return this.loadedStylesheet().glyphs || null;
+  }
+
+  // setFontFaces in src/style/style.ts takes the font faces as they are,
+  // validating nothing.
+  setFontFaces(fontFaces) {
+    this.record("setFontFaces", fontFaces);
+    this.lazyInitEmptyStyle();
+    this.checkLoaded();
+    this.stylesheet = { ...this.stylesheet, "font-faces": fontFaces };
+  }
+
+  getFontFaces() {
+    return this.loadedStylesheet()["font-faces"] || null;
+  }
+
+  // The stylesheet a getter reads, which a map with no style object, or a
+  // style object still loading, does not have.
+  loadedStylesheet() {
+    this.checkStyle();
+
+    if (!this.styleLoaded || !this.stylesheet) {
+      throw new TypeError("Cannot read properties of null (reading the stylesheet)");
+    }
+
+    return this.stylesheet;
   }
 
   // --- global state --------------------------------------------------------
@@ -2157,6 +2261,40 @@ function sameLayer(a, b) {
   const { metadata: _a, ...left } = serializeLayer(a);
   const { metadata: _b, ...right } = serializeLayer(b);
   return deepEqual(left, right);
+}
+
+// A style's sprite as a list of {id, url} (coerceSpriteToArray in
+// src/util/style.ts): one URL is the sprite called "default", and none is an
+// empty list.
+function spriteList(sprite) {
+  if (typeof sprite === "string") {
+    return [{ id: "default", url: sprite }];
+  }
+
+  return (sprite || []).map(({ id, url }) => ({ id, url }));
+}
+
+// What the style spec's validateSprite (src/validate/validate_sprite.ts) says
+// of a sprite list that repeats an id or a URL.
+function spriteErrors(sprite) {
+  const errors = [];
+  const ids = [];
+  const urls = [];
+
+  sprite.forEach(({ id, url }) => {
+    if (ids.includes(id)) {
+      errors.push(`sprite: all the sprites' ids must be unique, but ${id} is duplicated`);
+    }
+
+    if (urls.includes(url)) {
+      errors.push(`sprite: all the sprites' URLs must be unique, but ${url} is duplicated`);
+    }
+
+    ids.push(id);
+    urls.push(url);
+  });
+
+  return errors;
 }
 
 // Whether a GeoJSON source changed in its `data` alone, which the diff applies
