@@ -101,6 +101,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `window.HoloMap?.map?.(cid)` rather than
   `window.HoloMap && window.HoloMap.map(cid)`.
 
+### Fixed
+
+- A style that failed to load held the map's work for good. A `style`
+  change, or `HoloMap.API.set_style/3`, whose URL answered 404, could not be
+  reached or was not JSON left the definitions rendered meanwhile,
+  `HoloMap.API` calls and requests waiting until another style loaded, on a
+  map that went on drawing the style it had. MapLibre's error now ends the
+  change: the work runs on the style the map kept. A style built from
+  scratch, or the map's first, leaves the map with no style, so the requests
+  that waited, and every request made until the map is asked for another
+  style, are answered with an `:error` naming MapLibre's; the definitions and
+  the other calls wait for that style, and a `set_style/3` call asks for it
+  at once. The failure reaches `on_error`, or the browser console. The
+  browser runtime listens for MapLibre's `error` event only while a style
+  loads, and logs what nothing else hears, as MapLibre does. The `style`
+  prop keeps the value the page rendered; "Changing the style" in
+  `HoloMap.Map` says how to ask for a failed style again.
+
 ## [0.3.0] - 2026-11-30
 
 This release lets the map answer questions and report more of what happens on
