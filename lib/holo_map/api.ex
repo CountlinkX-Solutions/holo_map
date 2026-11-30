@@ -17,6 +17,12 @@ defmodule HoloMap.API do
   The first argument is always the map's `cid`, the same string given to
   `HoloMap.Map`.
 
+  Most of these return `:ok` and send nothing back. The ones that ask the map
+  something, such as `query_rendered_features/2` and `request/4`, take a
+  `:reply` naming the action that receives the answer. The
+  [Imperative API guide](imperative-api.html#asking-the-map) explains the
+  pattern.
+
   > #### Actions only {: .warning}
   >
   > These calls compile to no-ops on the server. They work in `action/3` and in
@@ -30,6 +36,7 @@ defmodule HoloMap.API do
   | The camera should animate in response to an event | `fly_to/2`, `ease_to/2` |
   | A layer's paint reflects state | `HoloMap.Layer.*`'s `paint` prop |
   | A one-off highlight your state does not track | `set_paint_property/4` |
+  | A question for the map, such as which features are in a box | `query_rendered_features/2`, `request/4` |
 
   An imperative change lasts until the reconciler sets the same thing from the
   props: a paint or layout property when that property's declared value
@@ -43,6 +50,7 @@ defmodule HoloMap.API do
   source of truth.
   """
 
+  alias HoloMap.Event
   alias HoloMap.Runtime
   alias HoloMap.Spec
 
@@ -269,6 +277,497 @@ defmodule HoloMap.API do
 
     Runtime.call(cid, "removeFeatureState", args)
   end
+
+  # --- requests ---------------------------------------------------------------
+
+  @default_feature_limit 100
+
+  # The request options a typed request takes: the reply, and for a query
+  # that finds features, the bound on them.
+  @reply_options [:reply]
+  @feature_options [:reply, limit: @default_feature_limit, geometry: true]
+
+  @camera_for_bounds_keys [
+    padding: "padding",
+    offset: "offset",
+    max_zoom: "maxZoom",
+    bearing: "bearing"
+  ]
+
+  @doc """
+  Asks the map for something, and dispatches the answer to an action.
+
+  `method` names a method of MapLibre's `maplibregl.Map`, or with `:source`
+  of one of its sources, and `args` its arguments, as `HoloMap.Runtime.call/3`
+  takes them. The answer comes back to the `:reply` action, whose `params`
+  hold it:
+
+      HoloMap.API.request("explorer", "getZoom", [], reply: :zoom_read)
+
+      def action(:zoom_read, %{result: zoom}, component) do
+        put_state(component, :zoom, zoom)
+      end
+
+  The typed wrappers below cover the queries and the camera math, check
+  their arguments and describe their answers. This reaches everything else,
+  such as the getters in the table under "Answers".
+
+  ## Options
+
+    * `:reply` - required. The action that receives the answer, in any shape
+      an event prop takes (see `HoloMap.Event`): an action name, which goes to
+      the page, or `%{action: ..., target: ..., params: ...}`. The params are
+      merged under the answer, as an event's are.
+    * `:source` - a source id. The method is called on that source, as
+      `map.getSource(source)` returns it, rather than on the map.
+    * `:limit` - for a method that finds features, the most features the
+      answer carries. A positive integer; defaults to #{@default_feature_limit}.
+    * `:geometry` - for a method that finds features, `false` leaves each
+      feature's geometry out, which keeps the answer small. Defaults to `true`.
+
+  Any other option raises `ArgumentError`, and so do a missing `:reply`, a
+  `:limit` that is not a positive integer and a `:geometry` that is not a
+  boolean.
+
+  The request crosses into the browser as JSON, so `args` may hold lists,
+  maps, strings, numbers, booleans and `nil`, and atoms, which arrive as
+  strings. A tuple raises `ArgumentError`: give coordinates as lists here, or
+  use a typed wrapper, which takes tuples.
+
+  ## Answers
+
+  The reply's params hold one of two keys, never both:
+
+    * `:result` - the answer, as plain data. MapLibre's `LngLat` becomes
+      `[lng, lat]`, its `Point` `[x, y]` and its `LngLatBounds`
+      `[[west, south], [east, north]]`, as in event payloads. A missing answer
+      is `nil`, as is a number that is not finite. Object keys arrive as atoms,
+      as Hologram gives every action's params.
+    * `:error` - `%{message: message}` when the call throws, when MapLibre
+      reports an error while it answers (such as a query for a layer the
+      style lacks, which the map's `on_error` hears as well), when a promise
+      the method returns rejects, when the answer holds something that is
+      not plain data (such as a DOM element), or when the map is not there to
+      answer: it did not boot within five seconds, MapLibre could not build
+      it, or `HoloMap.Runtime.destroy/1` tore it down.
+
+  A method that finds features, `queryRenderedFeatures` or
+  `querySourceFeatures`, answers with a list of features as layer events
+  carry them (`id`, `source`, `source_layer`, `properties`, `geometry`), at
+  most `:limit` of them, and with `truncated: true` when it left any out.
+  A method that returns a promise is answered when the promise settles.
+
+  | Method | `:result` |
+  | ------ | --------- |
+  | `"getCenter"` | `[lng, lat]` |
+  | `"getZoom"` | a number |
+  | `"getBounds"` | `[[west, south], [east, north]]` |
+  | `"getStyle"` | the style, as MapLibre serialises it, including inline GeoJSON data |
+  | `"getStyleUrl"` | the URL of the style, or `nil` for a style given as a map |
+  | `"getLayersOrder"` | layer ids, bottom to top |
+  | `"listImages"` | image ids |
+  | `"areTilesLoaded"` | a boolean |
+  | `"getGlobalState"` | a map |
+  | `"calculateAnchoredCameraOptions"` | `%{center: [lng, lat], zoom: zoom}` |
+
+  To tell apart the answers to several requests that reply to one action,
+  give each its own params:
+
+      HoloMap.API.request("explorer", "getZoom", [],
+        reply: %{action: :read, params: %{ref: "zoom"}}
+      )
+
+  The params travel as JSON, as an event prop's do, so an atom among their
+  values comes back as a string. `:result`, `:error` and `:truncated` win
+  over params of the same name.
+
+  ## When it is answered
+
+  A request waits, as a call does, for a map that has not booted yet and for
+  a style that is loading, and is answered after the calls made before it.
+  The answer reaches the page only while the map's container is on it: once
+  a navigation has taken the page away, nobody is waiting for it, and it is
+  dropped.
+
+  `setStyle` is refused with an `:error`; use `set_style/3`. A method that
+  changes the map rather than answering belongs in `HoloMap.Runtime.call/3`.
+  """
+  @spec request(String.t(), String.t(), list(), keyword()) :: :ok
+  def request(cid, method, args, opts) do
+    Runtime.request(cid, __request__(method, args, opts))
+  end
+
+  @doc false
+  @spec __request__(String.t(), list(), keyword()) :: map()
+  def __request__(method, args, opts) do
+    opts =
+      Keyword.validate!(opts, [:reply, :source, limit: @default_feature_limit, geometry: true])
+
+    request_spec(method, args, opts)
+  end
+
+  @doc """
+  Finds the features MapLibre has rendered, and dispatches them to an action.
+
+  Without `:point` or `:box`, it looks at the whole viewport. Pixel positions
+  are relative to the map's container, as an event's `point` is.
+
+      HoloMap.API.query_rendered_features("explorer",
+        box: {{0, 0}, {320, 240}},
+        layers: ["parcels-fill"],
+        reply: :parcels_found
+      )
+
+      def action(:parcels_found, %{result: features, truncated: truncated}, component) do
+        component
+        |> put_state(:selection, features)
+        |> put_state(:more, truncated)
+      end
+
+  ## Options
+
+    * `:reply` - required. The action that receives the features; see
+      `request/4`.
+    * `:point` - an `{x, y}` pixel position, to find the features under it.
+    * `:box` - two `{x, y}` pixel positions, opposite corners of a box, to
+      find the features in it.
+    * `:layers` - layer ids, to find only the features drawn in them.
+    * `:filter` - a filter expression the features must match.
+    * `:limit` - the most features the answer carries; defaults to
+      #{@default_feature_limit}.
+    * `:geometry` - `false` leaves each feature's geometry out.
+
+  The answer's `:result` is a list of features as layer events carry them,
+  `:truncated` says whether any were left out, and an `:error` arrives
+  instead for a layer the style does not hold. Features are what MapLibre
+  rendered: a feature drawn across tiles can come more than once.
+
+  `:point` and `:box` together raise `ArgumentError`, as does any other
+  option.
+  """
+  @spec query_rendered_features(String.t(), keyword()) :: :ok
+  def query_rendered_features(cid, opts) do
+    Runtime.request(cid, __query_rendered_features__(opts))
+  end
+
+  @doc false
+  @spec __query_rendered_features__(keyword()) :: map()
+  def __query_rendered_features__(opts) do
+    opts = Keyword.validate!(opts, [:point, :box, :layers, :filter | @feature_options])
+
+    options =
+      Spec.take(%{layers: layer_ids(opts[:layers]), filter: opts[:filter]},
+        layers: "layers",
+        filter: "filter"
+      )
+
+    args =
+      case query_geometry(opts[:point], opts[:box]) do
+        nil -> [options]
+        geometry -> [geometry, options]
+      end
+
+    request_spec("queryRenderedFeatures", args, opts)
+  end
+
+  @doc """
+  Finds the features a source holds, whether or not they are rendered, and
+  dispatches them to an action.
+
+  MapLibre looks in the tiles it has loaded, which cover the viewport, so a
+  feature that crosses tiles can come more than once. A vector source needs
+  `:source_layer`.
+
+      HoloMap.API.query_source_features("explorer", "parcels",
+        filter: ["==", ["get", "zone"], "R1"],
+        reply: :zone_listed
+      )
+
+  ## Options
+
+    * `:reply` - required. The action that receives the features; see
+      `request/4`.
+    * `:source_layer` - the layer of a vector source to look in.
+    * `:filter` - a filter expression the features must match.
+    * `:limit` - the most features the answer carries; defaults to
+      #{@default_feature_limit}.
+    * `:geometry` - `false` leaves each feature's geometry out.
+
+  The answer is as for `query_rendered_features/2`. Each feature carries
+  `source_id` as its `source`, and `:source_layer` as its `source_layer`,
+  which MapLibre leaves off the features this query finds. A source the map
+  lacks finds nothing.
+  """
+  @spec query_source_features(String.t(), String.t(), keyword()) :: :ok
+  def query_source_features(cid, source_id, opts) do
+    Runtime.request(cid, __query_source_features__(source_id, opts))
+  end
+
+  @doc false
+  @spec __query_source_features__(String.t(), keyword()) :: map()
+  def __query_source_features__(source_id, opts) when is_binary(source_id) do
+    opts = Keyword.validate!(opts, [:source_layer, :filter | @feature_options])
+
+    parameters =
+      Spec.take(%{source_layer: opts[:source_layer], filter: opts[:filter]},
+        source_layer: "sourceLayer",
+        filter: "filter"
+      )
+
+    request_spec("querySourceFeatures", [source_id, parameters], opts)
+  end
+
+  def __query_source_features__(source_id, _opts) do
+    raise ArgumentError, "expected the source id to be a string, got: #{inspect(source_id)}"
+  end
+
+  @doc """
+  Finds where a coordinate is on screen, and dispatches it to an action.
+
+  `lng_lat` takes any shape `HoloMap.Spec.lng_lat/1` understands. The
+  answer's `:result` is the `[x, y]` pixel position relative to the map's
+  container. Takes only `:reply`.
+
+      HoloMap.API.project("explorer", {-70.69, 19.45}, reply: :placed)
+  """
+  @spec project(String.t(), Spec.lng_lat(), keyword()) :: :ok
+  def project(cid, lng_lat, opts) do
+    Runtime.request(cid, __project__(lng_lat, opts))
+  end
+
+  @doc false
+  @spec __project__(Spec.lng_lat(), keyword()) :: map()
+  def __project__(lng_lat, opts) do
+    opts = Keyword.validate!(opts, @reply_options)
+    request_spec("project", [coordinate(lng_lat)], opts)
+  end
+
+  @doc """
+  Finds the coordinate at a pixel position, and dispatches it to an action.
+
+  `point` is an `{x, y}` pixel position relative to the map's container, as
+  an event's `point` is. The answer's `:result` is `[lng, lat]`. Takes only
+  `:reply`.
+
+      HoloMap.API.unproject("explorer", {400, 300}, reply: :point_resolved)
+  """
+  @spec unproject(String.t(), {number(), number()} | [number()], keyword()) :: :ok
+  def unproject(cid, point, opts) do
+    Runtime.request(cid, __unproject__(point, opts))
+  end
+
+  @doc false
+  @spec __unproject__({number(), number()} | [number()], keyword()) :: map()
+  def __unproject__(point, opts) do
+    opts = Keyword.validate!(opts, @reply_options)
+    request_spec("unproject", [screen_point(point, "the position")], opts)
+  end
+
+  @doc """
+  Finds the terrain's elevation at a coordinate, and dispatches it to an
+  action.
+
+  The answer's `:result` is the elevation in metres, multiplied by the
+  terrain's `exaggeration`, or `nil` when the map has no terrain. MapLibre
+  reads it from the terrain tiles it has loaded, so a coordinate off screen
+  can answer `nil` or a coarse value. Takes only `:reply`.
+
+      HoloMap.API.query_terrain_elevation("alps", {7.66, 45.98}, reply: :elevation_read)
+  """
+  @spec query_terrain_elevation(String.t(), Spec.lng_lat(), keyword()) :: :ok
+  def query_terrain_elevation(cid, lng_lat, opts) do
+    Runtime.request(cid, __query_terrain_elevation__(lng_lat, opts))
+  end
+
+  @doc false
+  @spec __query_terrain_elevation__(Spec.lng_lat(), keyword()) :: map()
+  def __query_terrain_elevation__(lng_lat, opts) do
+    opts = Keyword.validate!(opts, @reply_options)
+    request_spec("queryTerrainElevation", [coordinate(lng_lat)], opts)
+  end
+
+  @doc """
+  Finds the camera that fits a bounding box, without moving to it, and
+  dispatches it to an action.
+
+  `bounds` takes any shape `HoloMap.Spec.bounds/1` understands. The answer's
+  `:result` is `%{center: [lng, lat], zoom: zoom, bearing: bearing}`, which
+  `jump_to/2` or `fly_to/2` can move to, or `nil` when the padding leaves no
+  room for the box.
+
+      HoloMap.API.camera_for_bounds("explorer", [-71.0, 19.0, -70.0, 20.0],
+        padding: 40,
+        reply: :camera_found
+      )
+
+  ## Options
+
+    * `:reply` - required; see `request/4`.
+    * `:padding` - pixels to keep clear around the box: a number, or a map
+      with `:top`, `:bottom`, `:left` and `:right`.
+    * `:offset` - an `{x, y}` pixel offset of the box's centre from the
+      map's.
+    * `:max_zoom` - the highest zoom the camera may have.
+    * `:bearing` - the bearing to fit the box at.
+
+  Any other option raises `ArgumentError`.
+  """
+  @spec camera_for_bounds(String.t(), term(), keyword()) :: :ok
+  def camera_for_bounds(cid, bounds, opts) do
+    Runtime.request(cid, __camera_for_bounds__(bounds, opts))
+  end
+
+  @doc false
+  @spec __camera_for_bounds__(term(), keyword()) :: map()
+  def __camera_for_bounds__(bounds, opts) do
+    opts = Keyword.validate!(opts, [:padding, :offset, :max_zoom, :bearing | @reply_options])
+
+    offset =
+      case opts[:offset] do
+        nil -> nil
+        offset -> screen_point(offset, ":offset")
+      end
+
+    options =
+      opts
+      |> Enum.into(%{})
+      |> Map.put(:offset, offset)
+      |> Spec.take(@camera_for_bounds_keys)
+
+    request_spec("cameraForBounds", [box_bounds(bounds), options], opts)
+  end
+
+  @doc """
+  Reads a feature's state, and dispatches it to an action.
+
+  `feature` identifies the feature as for `set_feature_state/3`. The
+  answer's `:result` is the state as a map, empty for a feature with none,
+  and an `:error` arrives instead for a source the map lacks. Takes only
+  `:reply`.
+
+      HoloMap.API.get_feature_state("explorer", %{source: "parcels", id: 12}, reply: :state_read)
+  """
+  @spec get_feature_state(String.t(), map() | keyword(), keyword()) :: :ok
+  def get_feature_state(cid, feature, opts) do
+    Runtime.request(cid, __get_feature_state__(feature, opts))
+  end
+
+  @doc false
+  @spec __get_feature_state__(map() | keyword(), keyword()) :: map()
+  def __get_feature_state__(feature, opts) do
+    opts = Keyword.validate!(opts, @reply_options)
+    request_spec("getFeatureState", [feature_ref(feature)], opts)
+  end
+
+  # The request HoloMap.Runtime.request/2 sends, from options already
+  # validated against the ones the caller takes.
+  defp request_spec(method, _args, _opts) when not is_binary(method) do
+    raise ArgumentError,
+          "expected the method to be a string naming a MapLibre method, got: #{inspect(method)}"
+  end
+
+  defp request_spec(_method, args, _opts) when not is_list(args) do
+    raise ArgumentError, "expected the arguments to be a list, got: #{inspect(args)}"
+  end
+
+  defp request_spec(method, args, opts) do
+    spec = %{
+      "method" => method,
+      "args" => args,
+      "reply" => reply_handler(opts[:reply]),
+      "limit" => feature_limit(Keyword.get(opts, :limit, @default_feature_limit)),
+      "geometry" => geometry_flag(Keyword.get(opts, :geometry, true))
+    }
+
+    case opts[:source] do
+      nil ->
+        spec
+
+      source when is_binary(source) ->
+        Map.put(spec, "source", source)
+
+      source ->
+        raise ArgumentError,
+              "expected :source to be a source id string, got: #{inspect(source)}"
+    end
+  end
+
+  defp reply_handler(nil) do
+    raise ArgumentError,
+          "expected a :reply naming the action that receives the answer, such as reply: :found"
+  end
+
+  defp reply_handler(reply), do: Event.normalize(reply)
+
+  defp feature_limit(limit) when is_integer(limit) and limit > 0, do: limit
+
+  defp feature_limit(limit) do
+    raise ArgumentError, "expected :limit to be a positive integer, got: #{inspect(limit)}"
+  end
+
+  defp geometry_flag(geometry) when is_boolean(geometry), do: geometry
+
+  defp geometry_flag(geometry) do
+    raise ArgumentError, "expected :geometry to be true or false, got: #{inspect(geometry)}"
+  end
+
+  defp query_geometry(nil, nil), do: nil
+  defp query_geometry(point, nil), do: screen_point(point, ":point")
+  defp query_geometry(nil, box), do: screen_box(box)
+
+  defp query_geometry(_point, _box) do
+    raise ArgumentError, "expected :point or :box, not both"
+  end
+
+  defp screen_box({first, second}), do: screen_box([first, second])
+
+  defp screen_box([{x1, y1}, {x2, y2}])
+       when is_number(x1) and is_number(y1) and is_number(x2) and is_number(y2),
+       do: [[x1, y1], [x2, y2]]
+
+  defp screen_box([[x1, y1], [x2, y2]])
+       when is_number(x1) and is_number(y1) and is_number(x2) and is_number(y2),
+       do: [[x1, y1], [x2, y2]]
+
+  defp screen_box(box) do
+    raise ArgumentError,
+          "expected :box to be a pair of {x, y} pixel positions, got: #{inspect(box)}"
+  end
+
+  defp screen_point({x, y}, _name) when is_number(x) and is_number(y), do: [x, y]
+  defp screen_point([x, y], _name) when is_number(x) and is_number(y), do: [x, y]
+
+  defp screen_point(point, name) do
+    raise ArgumentError,
+          "expected #{name} to be an {x, y} pixel position, got: #{inspect(point)}"
+  end
+
+  defp layer_ids(nil), do: nil
+
+  defp layer_ids(layers) do
+    if is_list(layers) and Enum.all?(layers, &is_binary/1) do
+      layers
+    else
+      raise ArgumentError,
+            "expected :layers to be a list of layer ids, got: #{inspect(layers)}"
+    end
+  end
+
+  # Spec.lng_lat/1 and Spec.bounds/1 pass nil through, as an unset prop; here
+  # it is a missing argument.
+  defp coordinate(nil) do
+    raise ArgumentError,
+          "expected a {lng, lat} tuple, a [lng, lat] list or a %{lng: _, lat: _} map, got: nil"
+  end
+
+  defp coordinate(lng_lat), do: Spec.lng_lat(lng_lat)
+
+  defp box_bounds(nil) do
+    raise ArgumentError,
+          "expected a {south_west, north_east} pair or a [west, south, east, north] list, got: nil"
+  end
+
+  defp box_bounds(bounds), do: Spec.bounds(bounds)
 
   @doc false
   @spec __camera_options__(keyword()) :: Spec.t()
