@@ -23,7 +23,11 @@ defmodule Demo.GeoJSONPage do
       region: "all",
       colour: "#2563eb",
       selected: nil,
-      hovered: nil
+      hovered: nil,
+      listed: nil,
+      more: false,
+      centre: nil,
+      answer_error: nil
     )
   end
 
@@ -100,6 +104,36 @@ defmodule Demo.GeoJSONPage do
     {%else}
       <p>Click a circle. The handler below is an ordinary Hologram action.</p>
     {/if}
+
+    <h2>Asking the map</h2>
+    <p>
+      <code>HoloMap.API.query_rendered_features/2</code> asks MapLibre which cities it
+      drew, and the answer arrives in an ordinary action, five at most here.
+      <code>HoloMap.API.request/4</code> asks any other method by name, here
+      <code>getCenter</code>.
+    </p>
+
+    <div class="controls">
+      <button $click={:list_cities}>List the cities in view</button>
+      <button $click={:read_centre}>Read the centre</button>
+    </div>
+
+    {%if @answer_error}
+      <p role="alert">{@answer_error}</p>
+    {/if}
+    {%if @listed}
+      <ul id="cities-in-view">
+        {%for name <- @listed}
+          <li>{name}</li>
+        {/for}
+      </ul>
+      {%if @more}
+        <p id="cities-truncated">MapLibre drew more than five, so the answer stops at five.</p>
+      {/if}
+    {/if}
+    {%if @centre}
+      <p id="cities-centre">Centre: {@centre}</p>
+    {/if}
     """
   end
 
@@ -140,6 +174,45 @@ defmodule Demo.GeoJSONPage do
     clear_hover(component.state.hovered)
     put_state(component, :hovered, nil)
   end
+
+  # A question for the map names the action its answer goes to. The answer
+  # carries the features as layer events do, at most `limit` of them, and
+  # says whether MapLibre found more.
+  def action(:list_cities, _params, component) do
+    HoloMap.API.query_rendered_features("cities",
+      layers: ["cities-circles"],
+      limit: 5,
+      geometry: false,
+      reply: :cities_listed
+    )
+
+    component
+  end
+
+  def action(:cities_listed, %{error: error}, component) do
+    put_state(component, :answer_error, error.message)
+  end
+
+  def action(:cities_listed, %{result: features, truncated: more}, component) do
+    names = Enum.map(features, fn feature -> feature.properties.name end)
+    put_state(component, listed: names, more: more, answer_error: nil)
+  end
+
+  def action(:read_centre, _params, component) do
+    HoloMap.API.request("cities", "getCenter", [], reply: :centre_read)
+    component
+  end
+
+  def action(:centre_read, %{error: error}, component) do
+    put_state(component, :answer_error, error.message)
+  end
+
+  def action(:centre_read, %{result: [lng, lat]}, component) do
+    put_state(component, centre: "#{degrees(lng)}, #{degrees(lat)}", answer_error: nil)
+  end
+
+  # A whole number of degrees arrives as an integer.
+  defp degrees(value), do: :erlang.float_to_binary(value * 1.0, decimals: 2)
 
   defp clear_hover(nil), do: :ok
 
