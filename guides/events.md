@@ -53,7 +53,7 @@ arrive in your handler as atoms, as they do for any Hologram action.
 
 `on_load`, `on_click`, `on_dbl_click`, `on_context_menu`, `on_mouse_move`,
 `on_move_start`, `on_move_end`, `on_zoom_end`, `on_rotate_end`, `on_pitch_end`,
-`on_idle`, `on_error`.
+`on_idle`, `on_error`, `on_projection_transition`.
 
 | Key | Type | Notes |
 | --- | ---- | ----- |
@@ -65,6 +65,7 @@ arrive in your handler as atoms, as they do for any Hologram action.
 | `lng_lat` | `[lng, lat]` | Pointer events only |
 | `point` | `[x, y]` | Pointer events only, in pixels |
 | `error` | map | `on_error` only. What failed, see below |
+| `projection` | string or list | `on_projection_transition` only. The projection now in place, as the `projection` prop takes it |
 
 ```elixir
 def action(:map_moved, params, component) do
@@ -83,6 +84,20 @@ end
 
 def action(:map_failed, params, component) do
   put_state(component, :notice, params.error.message)
+end
+```
+
+`on_projection_transition` fires for each projection MapLibre puts in place:
+the first one, once the first style has loaded, a change to the map's
+`projection` prop, a click on `HoloMap.Control.Globe`, and a style change that
+puts one in place. Its `projection` is a name such as `"globe"`, or the
+expression the projection came from, so writing it back into the state the
+prop reads keeps that state in step with the control and changes nothing on
+the map:
+
+```elixir
+def action(:projection_changed, params, component) do
+  put_state(component, :projection, params.projection)
 end
 ```
 
@@ -244,6 +259,10 @@ Without that, writing the camera from state would echo straight back into an
 action: a feedback loop at best, and at worst an action arriving on a page that
 has already changed. If you need to know when your own camera assignment
 settled, you already do: it is the state change that caused it.
+
+A change to the `projection` prop is the exception: `on_projection_transition`
+reports it. Its payload carries the projection the prop asked for, so writing
+it back into state is no change, and nothing echoes.
 
 ## Ordering and timing
 

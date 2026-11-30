@@ -296,6 +296,114 @@ describe("the fake's global state", () => {
   });
 });
 
+// The runtime's projection prop and on_projection_transition rest on when
+// MapLibre puts a projection in place and says so (setProjection, _load,
+// setState and _applyProjection in src/style/style.ts, migrateProjection in
+// src/ui/map.ts, createProjectionFromName in
+// src/geo/projection/projection_factory.ts).
+describe("the fake's projection", () => {
+  const GLOBE = { type: "globe" };
+  const STEP = { type: ["step", ["zoom"], "vertical-perspective", 11, "mercator"] };
+
+  // A map with `style`, and the `newProjection` of every projectiontransition
+  // it fires, with `style.load` among them.
+  function projectionMap(style = FIRST) {
+    const map = new maplibre.Map({ container: document.createElement("div"), style });
+    const events = [];
+    map.on("projectiontransition", (event) => events.push(event.newProjection));
+    map.on("style.load", () => events.push("style.load"));
+    return { map, events };
+  }
+
+  test("puts a loading style's projection in place before style.load, else mercator", () => {
+    const { map, events } = projectionMap();
+
+    map.loadStyle();
+
+    assert.deepEqual(events, ["mercator", "style.load"]);
+    assert.equal(map.getProjection(), undefined);
+
+    const globe = projectionMap({ ...FIRST, projection: GLOBE });
+    globe.map.loadStyle();
+
+    assert.deepEqual(globe.events, ["globe", "style.load"]);
+    assert.deepEqual(globe.map.getProjection(), GLOBE);
+  });
+
+  test("throws for a projection set before the style has loaded", () => {
+    const { map } = projectionMap();
+
+    assert.throws(() => map.setProjection(GLOBE), /Style is not done loading/);
+  });
+
+  test("sets a projection and says so, and says nothing for the one in place", () => {
+    const { map, events } = projectionMap();
+    map.loadStyle();
+    events.length = 0;
+
+    map.setProjection(GLOBE);
+    map.setProjection({ type: "globe" });
+    map.setProjection({ type: "vertical-perspective" });
+
+    assert.deepEqual(events, ["globe", "vertical-perspective"]);
+    assert.deepEqual(map.getProjection(), { type: "vertical-perspective" });
+    assert.deepEqual(map.callsTo("setProjection"), [
+      [GLOBE],
+      [{ type: "globe" }],
+      [{ type: "vertical-perspective" }],
+    ]);
+
+    // Undefined is mercator, and leaves the style without a projection.
+    map.setProjection(undefined);
+
+    assert.deepEqual(events, ["globe", "vertical-perspective", "mercator"]);
+    assert.equal(map.getProjection(), undefined);
+  });
+
+  // An expression makes a globe projection, which MapLibre names "globe" and
+  // builds again for every expression. Asked for "globe" while one is in
+  // place, it keeps it, though the style now says "globe".
+  test("names an expression's projection globe, and keeps it when asked for globe", () => {
+    const { map, events } = projectionMap();
+    map.loadStyle();
+    events.length = 0;
+
+    map.setProjection(STEP);
+    map.setProjection(STEP);
+    map.setProjection(GLOBE);
+
+    assert.deepEqual(events, ["globe", "globe"]);
+    assert.deepEqual(map.getProjection(), GLOBE);
+    assert.deepEqual(map.projection, STEP.type);
+  });
+
+  test("puts a diffed style's projection in place only when it changed", () => {
+    const { map, events } = projectionMap();
+    map.loadStyle();
+    events.length = 0;
+
+    map.setStyle({ ...SECOND, projection: GLOBE });
+    map.setStyle({ ...FIRST, projection: GLOBE });
+
+    assert.deepEqual(events, ["globe", "style.load", "style.load"]);
+
+    map.setStyle(FIRST);
+
+    assert.deepEqual(events, ["globe", "style.load", "style.load", "mercator", "style.load"]);
+  });
+
+  test("puts the projection of a style built from scratch in place, whatever it was", () => {
+    const { map, events } = projectionMap({ ...FIRST, projection: GLOBE });
+    map.loadStyle();
+    events.length = 0;
+
+    map.setStyle({ ...SECOND, projection: GLOBE }, { diff: false });
+    map.loadStyle();
+
+    assert.deepEqual(events, ["globe", "style.load"]);
+  });
+});
+
 // The runtime orders the two ends of a zoom or pitch range by what the map
 // holds, so the fake refuses the same limits MapLibre does and reports the
 // limits in force as MapLibre does (setMinZoom, setMaxZoom, setMinPitch,

@@ -75,7 +75,13 @@ population threshold must each reach MapLibre as one `setGlobalStateProperty`
 call with no paint, layout or filter sent, the circles a queried feature
 reports must take the new colour and the filter let through the expected
 cities, a name taken out must fall back to the basemap's default, and the
-values must hold through a style change MapLibre diffs;
+values must hold through a style change MapLibre diffs; the `projection` prop
+drawing a globe once the first style has loaded and switching to mercator,
+to an expression and back to a real globe with no style reload, a click on
+`HoloMap.Control.Globe`, a diffed style declaring its own projection that the
+prop wins over, the style's own projection once the prop is taken away, and
+two styles built from scratch, with `on_projection_transition` reporting
+each projection the map ends up with exactly once;
 `HoloMap.API.fly_to/2`; teardown releasing the WebGL context; and, in a
 Chromium started without WebGL, a map MapLibre cannot build reporting it
 through `on_error`, each of two maps on a page reporting its own failure, and
@@ -93,7 +99,7 @@ calculation: Tailwind v4 emits `oklch()`, which a hand-written luminance
 formula parses into nonsense. Two hand-rolled attempts here produced
 contradictory numbers before axe-core gave the real answer.
 
-`navigation.mjs` runs fourteen page transitions in a row, asserting zero
+`navigation.mjs` runs fifteen page transitions in a row, asserting zero
 uncaught errors and exactly one live map and one canvas at the end.
 
 That second file exists because of two bugs that only appear when navigating.

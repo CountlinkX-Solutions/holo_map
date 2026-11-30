@@ -15,7 +15,7 @@ await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
 
 // Click through the nav the way a person does, several times, pausing long
 // enough for tiles to start and for a camera event to be in flight.
-const links = ["Basic", "GeoJSON", "Global state", "Markers", "Clustering", "Camera", "Basic", "GeoJSON", "Index", "Basic", "Camera", "GeoJSON"];
+const links = ["Basic", "GeoJSON", "Global state", "Projection", "Markers", "Clustering", "Camera", "Basic", "GeoJSON", "Index", "Basic", "Camera", "GeoJSON"];
 
 for (const name of links) {
   await page.getByRole("link", { name, exact: true }).click();
@@ -33,7 +33,7 @@ await page.waitForTimeout(2500);
 const live = await page.evaluate(() => window.HoloMap.cids());
 const canvases = await page.evaluate(() => document.querySelectorAll("canvas.maplibregl-canvas").length);
 
-console.log("live maps after 14 navigations: " + JSON.stringify(live));
+console.log("live maps after 15 navigations: " + JSON.stringify(live));
 console.log("canvases in the document: " + canvases);
 console.log("errors: " + errors.length);
 errors.slice(0, 6).forEach((e) => console.log("  " + e.slice(0, 220)));

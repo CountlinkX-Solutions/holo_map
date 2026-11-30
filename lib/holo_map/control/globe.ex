@@ -18,6 +18,28 @@ defmodule HoloMap.Control.Globe do
   The control takes no options of its own, because MapLibre's `GlobeControl`
   constructor accepts none.
 
+  ## With the projection prop
+
+  `HoloMap.Map`'s `projection` prop sets the projection from state, and the
+  control switches it as the user clicks. A click holds until the prop's value
+  changes or the style does, which put the prop's projection back. The map's
+  `on_projection_transition` reports each click, with the new projection, so
+  an action can write it back into the state the prop reads:
+
+      <HoloMap.Map cid="world" style={@style} projection={@projection}
+                   on_projection_transition={:projection_changed}>
+        <HoloMap.Control.Globe />
+      </HoloMap.Map>
+
+      def action(:projection_changed, params, component) do
+        put_state(component, :projection, params.projection)
+      end
+
+  The control shows as on only while the projection is `"globe"`. A click
+  switches to `"globe"` from mercator, or from a style that declares no
+  projection, and to `"mercator"` from anything else, an expression or
+  `"vertical-perspective"` among them.
+
   ## When a globe helps
 
   At low zoom the mercator projection inflates everything far from the equator,

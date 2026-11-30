@@ -210,6 +210,40 @@ defmodule HoloMap.MapTest do
     end
   end
 
+  describe "projection" do
+    test "sends projection as the type of MapLibre's projection, a name or an expression" do
+      spec = spec_for(render(HoloMap.Map, cid: "m", style: "s.json", projection: "globe"), "map")
+
+      assert spec["projection"] == "globe"
+
+      step = ["step", ["zoom"], "vertical-perspective", 11, "mercator"]
+      spec = spec_for(render(HoloMap.Map, cid: "m", style: "s.json", projection: step), "map")
+
+      assert spec["projection"] == step
+    end
+
+    test "raises for a projection that is neither a name nor an expression" do
+      for projection <- [:globe, %{type: "globe"}, 3] do
+        assert_raise ArgumentError, ~r/projection/, fn ->
+          render(HoloMap.Map, cid: "m", style: "s.json", projection: projection)
+        end
+      end
+    end
+
+    test "sends on_projection_transition as MapLibre's projectiontransition" do
+      html =
+        render(HoloMap.Map, cid: "m", style: "s.json", on_projection_transition: :projected)
+
+      assert events_for(html, "map") == %{
+               "projectiontransition" => %{
+                 "action" => "projected",
+                 "target" => "page",
+                 "params" => %{}
+               }
+             }
+    end
+  end
+
   describe "events" do
     test "encodes only the handlers that are set" do
       html =
