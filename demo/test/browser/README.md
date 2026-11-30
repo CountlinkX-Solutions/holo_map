@@ -36,7 +36,11 @@ raster source over OpenStreetMap tiles, an image source stepping through radar
 frames, a heatmap over six thousand earthquakes, a raster-DEM source driving
 terrain and hillshade, a sky, fill-extrusion over both a basemap's own source
 and application-owned GeoJSON, `antialias` reaching the WebGL context, two maps on one page, an image registered with `HoloMap.Image` and resolved by
-a symbol layer's `icon_image`, every control including
+a symbol layer's `icon_image`, a sprite the demo serves added with `HoloMap.Sprite`,
+whose `"demo:pin"` icon must draw its red at its landmark, read back from the
+canvas, and leave with the component, the `glyphs` and `font_faces` props
+reaching `setGlyphs` and `setFontFaces` and, set back to `nil`, the style's
+none, every control including
 MapLibre 6's globe and terrain buttons, and each of the eleven `HoloMap.API`
 functions, with an `:easing` preset whose curve the move is sampled against.
 

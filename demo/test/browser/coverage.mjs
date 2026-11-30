@@ -410,6 +410,91 @@ const resized = await staleSizes();
 record("camera: HoloMap.API.resize brought the canvas back in line",
   resized.canvas === resized.container, JSON.stringify(resized));
 
+// --- a sprite, glyphs and font faces -----------------------------------------
+//
+// The colour MapLibre drew at a coordinate, read from the canvas in the same
+// task as the frame it drew, while WebGL still holds it.
+const pixelAt = (cid, lngLat) => page.evaluate(({ cid, lngLat }) => new Promise((resolve) => {
+  const map = window.HoloMap.map(cid);
+  map.once("render", () => {
+    const canvas = map.getCanvas();
+    const ratio = canvas.width / canvas.clientWidth;
+    const point = map.project(lngLat);
+    const copy = document.createElement("canvas");
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    const context = copy.getContext("2d");
+    context.drawImage(canvas, 0, 0);
+    const [red, green, blue] =
+      context.getImageData(Math.round(point.x * ratio), Math.round(point.y * ratio), 1, 1).data;
+    resolve([red, green, blue]);
+  });
+  map.triggerRepaint();
+}), { cid, lngLat });
+
+const near = (colour, [red, green, blue]) =>
+  Math.abs(colour[0] - red) < 30 && Math.abs(colour[1] - green) < 30 && Math.abs(colour[2] - blue) < 30;
+
+// Santo Domingo, whose icon is the sprite's red pin.
+const SANTO_DOMINGO = [-69.93, 18.48];
+const PIN_RED = [220, 38, 38];
+
+await open("/resources", "resources");
+r = await inspect("resources", (map) => ({
+  sprite: map.getSprite(),
+  icons: ["demo:pin", "demo:square", "demo:triangle"].map((id) => map.hasImage(id)),
+  drawn: map.queryRenderedFeatures({ layers: ["landmarks"] }).length,
+  glyphs: map.getGlyphs(),
+  fontFaces: map.getFontFaces(),
+}));
+record("resources: HoloMap.Sprite added the demo's sprite, its URL resolved against the page",
+  JSON.stringify(r.sprite) === JSON.stringify([{ id: "demo", url: BASE + "/assets/sprites/demo" }]),
+  JSON.stringify(r.sprite));
+record("resources: MapLibre loaded the sprite's three icons under its id",
+  r.icons.every(Boolean), JSON.stringify(r.icons));
+record("resources: the symbol layer placed every landmark", r.drawn === 4, `${r.drawn} drawn`);
+let colour = await pixelAt("resources", SANTO_DOMINGO);
+record("resources: the icon \"demo:pin\" from the sprite drew its red at the landmark",
+  near(colour, PIN_RED), JSON.stringify(colour));
+record("resources: without glyphs or font faces the map has the style's, none",
+  r.glyphs === null && r.fontFaces === null, JSON.stringify([r.glyphs, r.fontFaces]));
+
+await page.getByRole("button", { name: "Remove the sprite" }).click();
+await page.waitForTimeout(1500);
+r = await inspect("resources", (map) => ({ sprite: map.getSprite(), pin: map.hasImage("demo:pin") }));
+colour = await pixelAt("resources", SANTO_DOMINGO);
+record("resources: removing the component took the sprite and its icons off the map",
+  r.sprite.length === 0 && !r.pin && !near(colour, PIN_RED), JSON.stringify({ ...r, colour }));
+
+await page.getByRole("button", { name: "Add the sprite" }).click();
+await page.waitForTimeout(2500);
+colour = await pixelAt("resources", SANTO_DOMINGO);
+record("resources: rendering it again brought the icon back", near(colour, PIN_RED),
+  JSON.stringify(colour));
+
+await page.getByRole("button", { name: "OpenFreeMap glyphs" }).click();
+await page.waitForTimeout(1500);
+record("resources: the glyphs prop reached setGlyphs",
+  (await inspect("resources", (map) => map.getGlyphs()))
+    === "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf");
+
+await page.getByRole("button", { name: "Add the font face" }).click();
+await page.waitForTimeout(1500);
+record("resources: the font_faces prop reached setFontFaces",
+  JSON.stringify(await inspect("resources", (map) => map.getFontFaces()))
+    === JSON.stringify({ "Noto Sans Regular": "/assets/fonts/geist.woff2" }));
+
+await page.getByRole("button", { name: "Remove the font face" }).click();
+await page.getByRole("button", { name: "Device fonts" }).click();
+await page.waitForTimeout(1500);
+r = await inspect("resources", (map) => ({
+  glyphs: map.getGlyphs(), fontFaces: map.getFontFaces(),
+  drawn: map.queryRenderedFeatures({ layers: ["landmarks"] }).length,
+}));
+record("resources: set back to nil, both went back to the style's, none",
+  r.glyphs === null && r.fontFaces === null, JSON.stringify(r));
+record("resources: and the labels still drew", r.drawn === 4, `${r.drawn} drawn`);
+
 // --- feature state -----------------------------------------------------------
 await open("/geojson", "cities");
 const target = await page.evaluate(() => {

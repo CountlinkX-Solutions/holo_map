@@ -14,6 +14,8 @@ defmodule Demo.HomePage do
      "The container, sizing, controls, and a camera driven by component state."},
     {Demo.StylesPage, "Style changes",
      "Two basemaps that share a sprite, swapped without reloading what the page declared."},
+    {Demo.ResourcesPage, "Sprites and fonts",
+     "A sprite the demo serves added next to the style's own, a glyph server and a font face."},
     {Demo.GlobalStatePage, "Global state",
      "A theme and a threshold that restyle several layers through one state value each."},
     {Demo.ProjectionPage, "Projection",

@@ -33,6 +33,7 @@ defmodule Demo.MixProject do
         "assets.build",
         "assets.copy",
         "assets.css",
+        "assets.sprite",
         "assets.gzip"
       ],
       # Hologram npm-installs its own assets/package.json, never the host
@@ -44,6 +45,7 @@ defmodule Demo.MixProject do
       # compilation — so this runs after compile, not before.
       "assets.copy": &copy_static_assets/1,
       "assets.css": &build_css/1,
+      "assets.sprite": &build_sprite/1,
       # `mix holo` starts the server and never returns, so everything else has
       # to run before it. `assets.build` compiles with the Hologram compiler
       # enabled, so the bundles exist before the server answers its first
@@ -53,6 +55,7 @@ defmodule Demo.MixProject do
         "assets.build",
         "assets.copy",
         "assets.css",
+        "assets.sprite",
         "assets.gzip",
         "holo"
       ],
@@ -120,6 +123,92 @@ defmodule Demo.MixProject do
     if status != 0, do: Mix.raise("tailwind build failed")
 
     gzip_file("priv/static/assets/app.css")
+  end
+
+  # The sprite the Sprites and fonts page adds with HoloMap.Sprite: three flat
+  # icons in one image, with the JSON file that says where each one is, at one
+  # and at two device pixels per CSS pixel, MapLibre asking for the second on
+  # a high-density screen. Drawn here, so the demo serves its own sprite
+  # rather than depending on someone else's server for it.
+  @sprite_icons [pin: {220, 38, 38}, square: {37, 99, 235}, triangle: {22, 163, 74}]
+  @sprite_icon_size 24
+
+  defp build_sprite(_args) do
+    dir = "priv/static/assets/sprites"
+    File.mkdir_p!(dir)
+
+    for {suffix, ratio} <- [{"", 1}, {"@2x", 2}] do
+      size = @sprite_icon_size * ratio
+      icons = Enum.with_index(@sprite_icons)
+
+      index =
+        Map.new(icons, fn {{name, _colour}, at} ->
+          {name, %{x: at * size, y: 0, width: size, height: size, pixelRatio: ratio}}
+        end)
+
+      image =
+        png(size * length(icons), size, fn x, y ->
+          {name, colour} = Enum.at(@sprite_icons, div(x, size))
+          sprite_pixel(name, colour, (rem(x, size) + 0.5) / size - 0.5, (y + 0.5) / size - 0.5)
+        end)
+
+      File.write!(Path.join(dir, "demo#{suffix}.json"), JSON.encode!(index))
+      File.write!(Path.join(dir, "demo#{suffix}.png"), image)
+    end
+  end
+
+  # One pixel of an icon, from its offset from the icon's centre as a share of
+  # its size: the icon's colour inside, a white edge around it, and nothing
+  # beyond.
+  defp sprite_pixel(name, {r, g, b}, dx, dy) do
+    case sprite_shape(name, dx, dy) do
+      :fill -> <<r, g, b, 255>>
+      :edge -> <<255, 255, 255, 255>>
+      :none -> <<0, 0, 0, 0>>
+    end
+  end
+
+  defp sprite_shape(:pin, dx, dy), do: banded(:math.sqrt(dx * dx + dy * dy), 0.34, 0.46)
+  defp sprite_shape(:square, dx, dy), do: banded(max(abs(dx), abs(dy)), 0.3, 0.42)
+
+  defp sprite_shape(:triangle, dx, dy) do
+    cond do
+      in_triangle?(dx, dy, 0.28, 0.24) -> :fill
+      in_triangle?(dx, dy, 0.44, 0.36) -> :edge
+      true -> :none
+    end
+  end
+
+  defp banded(distance, fill, edge) do
+    cond do
+      distance < fill -> :fill
+      distance < edge -> :edge
+      true -> :none
+    end
+  end
+
+  # A triangle pointing up, its apex `top` above the centre and its base
+  # `bottom` below it.
+  defp in_triangle?(dx, dy, top, bottom) do
+    dy >= -top and dy <= bottom and abs(dx) <= (dy + top) * 0.6
+  end
+
+  # An 8-bit RGBA PNG with no interlacing, every row unfiltered, from a
+  # function giving each pixel's four bytes.
+  defp png(width, height, pixel) do
+    rows =
+      for y <- 0..(height - 1), into: <<>> do
+        <<0>> <> for(x <- 0..(width - 1), into: <<>>, do: pixel.(x, y))
+      end
+
+    <<137, 80, 78, 71, 13, 10, 26, 10>> <>
+      png_chunk("IHDR", <<width::32, height::32, 8, 6, 0, 0, 0>>) <>
+      png_chunk("IDAT", :zlib.compress(rows)) <>
+      png_chunk("IEND", <<>>)
+  end
+
+  defp png_chunk(type, data) do
+    <<byte_size(data)::32, type::binary, data::binary, :erlang.crc32(type <> data)::32>>
   end
 
   # Every asset with a stable filename compresses itself as it is written.

@@ -16,6 +16,7 @@ defmodule Demo.MainLayout do
        {:index, "Index", Demo.HomePage},
        {:basic, "Basic", Demo.BasicPage},
        {:styles, "Styles", Demo.StylesPage},
+       {:resources, "Sprites and fonts", Demo.ResourcesPage},
        {:state, "Global state", Demo.GlobalStatePage},
        {:projection, "Projection", Demo.ProjectionPage},
        {:events, "Events", Demo.EventsPage}
