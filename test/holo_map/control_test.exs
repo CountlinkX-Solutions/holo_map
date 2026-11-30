@@ -65,11 +65,37 @@ defmodule HoloMap.ControlTest do
     assert spec["customAttribution"] == "© Example"
   end
 
-  test "an invalid position is rejected by name" do
+  test "every control rejects a position outside positions/0 by name" do
     # MapLibre would otherwise throw from inside addControl, naming neither the
-    # control nor the prop that was wrong.
+    # control nor the prop that was wrong. Hologram checks the prop's `values:`
+    # as it renders, before the template runs, so each control has to declare
+    # them, and declare all four corners.
+    for {control, props} <- [
+          {HoloMap.Control.Navigation, []},
+          {HoloMap.Control.Scale, []},
+          {HoloMap.Control.Geolocate, []},
+          {HoloMap.Control.Fullscreen, []},
+          {HoloMap.Control.Attribution, []},
+          {HoloMap.Control.Globe, []},
+          {HoloMap.Control.Terrain, [source: "dem"]}
+        ] do
+      {:position, :string, opts} = List.keyfind(control.__props__(), :position, 0)
+      assert opts[:values] == HoloMap.Control.positions(), "#{inspect(control)} values:"
+
+      message =
+        ~r/prop "position" of component "#{Regex.escape(inspect(control))}" must be one of .*, got: "middle"/
+
+      assert_raise Hologram.PropError, message, fn ->
+        render_def(control, [{:position, "middle"} | props])
+      end
+    end
+  end
+
+  test "build/5 rejects a position outside positions/0 by name" do
+    # The guard every control goes through, for a position that got past a
+    # control's `values:` declaration.
     assert_raise ArgumentError, ~r/invalid position "middle" for the navigation control/, fn ->
-      render_def(HoloMap.Control.Navigation, position: "middle")
+      HoloMap.Control.build(%{}, [], "navigation", "middle")
     end
   end
 
@@ -120,24 +146,13 @@ defmodule HoloMap.NewControlTest do
     end
 
     test "requires a source, since MapLibre's constructor does" do
-      # A missing `required:` prop surfaces as a KeyError from the template's
-      # variable lookup, not as Hologram.PropError. Hologram catches it at
-      # compile time for a literal call site in a template; reached any other
-      # way — a spread, a dynamic tag, a programmatic render like this one —
-      # this is the shape the failure takes.
-      assert_raise KeyError, ~r/key :source not found/, fn ->
-        render_def(HoloMap.Control.Terrain, [])
-      end
-    end
-  end
-
-  test "both reject an invalid position by name" do
-    assert_raise ArgumentError, ~r/invalid position "middle" for the globe control/, fn ->
-      render_def(HoloMap.Control.Globe, position: "middle")
-    end
-
-    assert_raise ArgumentError, ~r/invalid position "middle" for the terrain control/, fn ->
-      render_def(HoloMap.Control.Terrain, source: "dem", position: "middle")
+      # Hologram's compiler rejects a missing `required:` prop at a literal call
+      # site in a template with Hologram.CompileError. Reached any other way (a
+      # spread, a dynamic tag, a programmatic render like this one), the
+      # renderer raises Hologram.PropError as it renders.
+      assert_raise Hologram.PropError,
+                   ~r/component "HoloMap.Control.Terrain" is missing required prop "source"/,
+                   fn -> render_def(HoloMap.Control.Terrain, []) end
     end
   end
 

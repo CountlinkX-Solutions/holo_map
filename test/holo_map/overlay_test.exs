@@ -1,3 +1,36 @@
+defmodule HoloMap.OverlayTest.LiteralHtml do
+  use Hologram.Component
+
+  @impl Hologram.Component
+  def template do
+    ~HOLO"""
+    <HoloMap.Map cid="test_map" style="https://example.com/style.json">
+      <HoloMap.Popup id="markup" lng_lat={{0, 0}} html="<b>hi</b>" />
+      <HoloMap.Popup id="references" lng_lat={{0, 0}} html="&lt;b&gt;" />
+      <HoloMap.Popup id="expression" lng_lat={{0, 0}} html={"&lt;b&gt;"} />
+      <HoloMap.Marker id="pin" lng_lat={{0, 0}} popup_html="<b>pin</b>" />
+    </HoloMap.Map>
+    """
+  end
+end
+
+defmodule HoloMap.OverlayTest.InsertedHtml do
+  use Hologram.Component
+
+  prop :name, :string
+
+  @impl Hologram.Component
+  def template do
+    ~HOLO"""
+    <HoloMap.Map cid="test_map" style="https://example.com/style.json">
+      <HoloMap.Popup id="popup" lng_lat={{0, 0}} html="<b>{@name}</b>" />
+      <HoloMap.Marker id="pin" lng_lat={{0, 0}} popup_html="Hi {@name}" />
+      <HoloMap.Popup id="slot" lng_lat={{0, 0}}><b>{@name}</b></HoloMap.Popup>
+    </HoloMap.Map>
+    """
+  end
+end
+
 defmodule HoloMap.OverlayTest do
   use HoloMap.RenderCase, async: true
 
@@ -173,12 +206,36 @@ defmodule HoloMap.OverlayTest do
       assert spec_for(html, "p")["html"] == "<b>hi</b>"
     end
 
-    test "a literal HTML attribute is escaped, as Hologram escapes all text attributes" do
-      # Documented in HoloMap.Popup: raw markup has to arrive through an
-      # expression. Pinned here so the caveat cannot drift from the behaviour.
-      html = render_def(HoloMap.Popup, id: "p", lng_lat: {0, 0}, html: "<b>hi</b>")
+    test "a literal HTML attribute arrives as markup, with character references decoded" do
+      # Documented in HoloMap.Popup, HoloMap.Marker and the Limitations guide.
+      # This goes through a real template rather than render_def, because the
+      # decoding happens in Hologram's template parser, before any renderer
+      # sees the value. Pinned here so the docs cannot drift from the behaviour.
+      html = render(HoloMap.OverlayTest.LiteralHtml, [])
 
-      assert spec_for(html, "p")["html"] == "&lt;b&gt;hi&lt;/b&gt;"
+      assert spec_for(html, "markup")["html"] == "<b>hi</b>"
+      assert spec_for(html, "references")["html"] == "<b>"
+      assert spec_for(html, "pin")["popup"]["html"] == "<b>pin</b>"
+    end
+
+    test "an expression arrives as it is, so an escaped string stays escaped" do
+      html = render(HoloMap.OverlayTest.LiteralHtml, [])
+
+      assert spec_for(html, "expression")["html"] == "&lt;b&gt;"
+    end
+
+    test "a value inserted into a literal HTML attribute arrives unescaped" do
+      # Hologram 0.12 joins the literal text and the inserted value raw, so the
+      # markup reaches MapLibre's setHTML. The docs tell applications to escape
+      # untrusted values first. Slot content is printed as text instead.
+      name = "<img src=x onerror=alert(1)>"
+      html = render(HoloMap.OverlayTest.InsertedHtml, name: {:expr, name})
+
+      assert spec_for(html, "popup")["html"] == "<b>#{name}</b>"
+      assert spec_for(html, "pin")["popup"]["html"] == "Hi #{name}"
+
+      assert html =~
+               ~r/data-hm-key="slot"[^>]*><div data-hm-content><b>&lt;img src=x onerror=alert\(1\)&gt;<\/b>/
     end
   end
 

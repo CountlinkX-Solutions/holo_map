@@ -1,27 +1,19 @@
 defmodule DemoWeb.Endpoint do
   use Phoenix.Endpoint, otp_app: :demo
 
-  # Sourcemaps are five times the size of the code they describe — 28 MB across
-  # this demo's bundles — and only a browser with devtools open ever asks for
-  # one. They stay available in development and are refused everywhere else.
+  # Sourcemaps are about four times the size of the code they describe, 61 MB
+  # across this demo's bundles, and only a browser with devtools open ever asks
+  # for one. They stay available in development and are refused everywhere
+  # else. This has to come before Hologram.Router, which serves the bundles and
+  # their sourcemaps from Hologram's own build directory.
   plug(:reject_sourcemaps)
 
-  # Hologram names every bundle by content hash, so the bytes behind a given URL
-  # never change. They can be cached for a year and never revalidated, which is
-  # worth its own Plug.Static: /assets holds unhashed filenames that must keep
-  # revalidating.
-  #
-  # gzip: true serves the pre-compressed files `mix assets.gzip` writes.
-  # Bandit compresses responses on the fly, but Plug.Static answers with
-  # send_file/3 and a sendfile cannot be compressed in flight — so a 1.06 MB
-  # bundle goes out at 1.06 MB rather than the 0.26 MB it gzips to.
-  plug(Plug.Static,
-    at: "/hologram",
-    from: {:demo, "priv/static/hologram"},
-    gzip: true,
-    cache_control_for_etags: "public, max-age=31536000, immutable"
-  )
-
+  # The Hologram bundles need no Plug.Static of their own: Hologram.Router
+  # serves them pre-compressed and cached for a year. This one serves the
+  # stylesheets, fonts and MapLibre worker, whose unhashed filenames must keep
+  # revalidating. gzip: true serves the .gz copies the build writes next to
+  # them, since Plug.Static answers with send_file/3 and a sendfile cannot be
+  # compressed in flight.
   plug(Plug.Static,
     at: "/",
     from: :demo,

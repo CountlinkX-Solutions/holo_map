@@ -6,6 +6,47 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+This release moves to Hologram 0.12, and three of its changes can break an
+application that upgrades. They are marked **Breaking** below.
+
+### Changed
+
+- **Breaking:** `HoloMap` now requires Hologram `~> 0.12.11`, that is 0.12.11
+  or a later 0.12 release, and is tested on 0.12.11. Hologram 0.11 is no longer
+  supported. The previous requirement, `~> 0.11`, accepted every release up to
+  1.0, including minor releases nothing had tested.
+- **Breaking:** a template that relied on Hologram escaping a literal attribute
+  now renders it as markup. `HoloMap.Popup`'s `html` and `HoloMap.Marker`'s
+  `popup_html` are inserted as markup however they are written. Hologram 0.11
+  escaped both the text of a literal attribute and any value inserted into it.
+  Hologram 0.12 escapes neither: a plain literal such as `html="<b>hi</b>"`
+  arrives with its character references decoded, and a literal with an inserted
+  value such as `html="<b>{@name}</b>"` arrives as the text and the value
+  joined, unescaped. A value passed as an expression, such as `html={@html}`,
+  arrives as it is, as before, so an escaped string passed that way stays
+  escaped. An application must escape any value it does not control before it
+  interpolates it. The Limitations guide shows how.
+- **Breaking:** a bad or missing prop no longer raises `ArgumentError` or
+  `KeyError`, so code that rescues either for one gets `Hologram.PropError` or
+  `Hologram.CompileError` instead. When the Hologram compiler runs, in a
+  production build or with `HOLOGRAM_START=1` in development and test, a
+  template call site that misses a required prop, such as
+  `HoloMap.Control.Terrain`'s `source` or `HoloMap.Image`'s `url`, or gives a
+  prop a literal value it does not accept, such as `position="middle"` on a
+  control, fails the build with `Hologram.CompileError`. Hologram's renderer
+  raises `Hologram.PropError`, naming the component and the prop, for what the
+  compiler cannot check: a spread, a dynamic tag, a value computed as the
+  template renders, a component rendered programmatically, and every render in
+  development and test without the compiler.
+- The Installation guide no longer asks for a `Plug.Static` and a gzip step for
+  the Hologram bundles. Hologram 0.12 writes them to its own build directory,
+  removes `priv/static/hologram`, and serves them compressed and cached from
+  its own router, so an application that followed the earlier guide can drop
+  both. An application set up with Hologram 0.11's own installation guide can
+  also remove `"hologram"` from its endpoint's `Plug.Static` `only:` list.
+  Refusing sourcemaps outside development still needs a plug placed before
+  `plug Hologram.Router` in the endpoint.
+
 ## [0.1.1] - 2026-11-26
 
 ### Fixed

@@ -61,10 +61,13 @@ defmodule HoloMap.Control do
     |> HoloMap.Def.spec()
   end
 
-  # A prop's `values:` constraint is only checked while rendering a template,
-  # and never for a value that arrives another way. An unchecked position
-  # reaches MapLibre's addControl and throws there instead, with a message that
-  # names neither the control nor the prop.
+  # Hologram checks each control's `values:` for `position` as it renders, on
+  # the server and in the browser, and raises Hologram.PropError before the
+  # template calls this function. No control template reaches the clause that
+  # raises here. It stays as a guard that does not depend on every control
+  # declaring `values:`: a position that got past the declaration would reach
+  # MapLibre's addControl and throw there, with a message that names neither
+  # the control nor the prop.
   defp validate_position!(position, _control) when position in @positions, do: position
 
   defp validate_position!(position, control) do

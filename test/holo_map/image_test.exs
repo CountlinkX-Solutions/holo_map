@@ -48,9 +48,13 @@ defmodule HoloMap.ImageTest do
   end
 
   test "requires an id and a url" do
-    assert_raise KeyError, ~r/key :url not found/, fn ->
-      render_def(HoloMap.Image, id: "pin")
-    end
+    assert_raise Hologram.PropError,
+                 ~r/component "HoloMap.Image" is missing required prop "id"/,
+                 fn -> render_def(HoloMap.Image, url: "/p.png") end
+
+    assert_raise Hologram.PropError,
+                 ~r/component "HoloMap.Image" is missing required prop "url"/,
+                 fn -> render_def(HoloMap.Image, id: "pin") end
   end
 
   test "requires a surrounding map" do

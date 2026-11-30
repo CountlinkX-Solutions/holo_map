@@ -81,8 +81,9 @@ defmodule HoloMap.RenderCase do
   end
 
   # Binaries default to the text path, which is what a literal attribute in a
-  # template produces — and which Hologram HTML-escapes. Wrap a binary in
-  # `{:expr, value}` to send it down the expression path instead.
+  # template produces once Hologram's parser has decoded its character
+  # references. Wrap a binary in `{:expr, value}` to send it down the
+  # expression path instead.
   defp props_dom(props) do
     Enum.map(props, fn
       {name, {:expr, value}} -> {to_string(name), [expression: {value}]}

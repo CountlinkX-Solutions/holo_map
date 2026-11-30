@@ -32,23 +32,49 @@ The markup still renders and restyles normally on re-render. Only the bindings
 are inert. For genuinely interactive content, put it outside the map and drive
 it from state.
 
-## Raw HTML must arrive through an expression
+## `html` and `popup_html` are inserted as markup
 
-Hologram HTML-escapes literal text attributes before a component ever sees them.
-So this renders visible `<b>` characters:
-
-```elixir
-<HoloMap.Popup id="p" lng_lat={@coords} html="<b>hi</b>" />   <!-- escaped -->
-```
-
-and this does not:
+`HoloMap.Popup`'s `html` and `HoloMap.Marker`'s `popup_html` reach MapLibre's
+`setHTML`, which inserts them as markup. Hologram escapes none of the three ways
+to write them:
 
 ```elixir
-<HoloMap.Popup id="p" lng_lat={@coords} html={@html} />       <!-- fine -->
+<HoloMap.Popup id="p" lng_lat={@coords} html="<b>hi</b>" />
+<HoloMap.Popup id="p" lng_lat={@coords} html="<b>{@name}</b>" />
+<HoloMap.Popup id="p" lng_lat={@coords} html={@html} />
 ```
 
-Slot content has no such caveat. This applies to `HoloMap.Popup`'s `html` and
-`HoloMap.Marker`'s `popup_html`.
+- **A plain literal** arrives with its character references decoded, as a
+  browser decodes them, so `html="&lt;b&gt;"` is the markup `<b>`.
+- **A literal with an inserted value** arrives as the literal text and the value
+  joined, neither of them escaped. A `@name` of `<img src=x onerror=alert(1)>`
+  is inserted as an `img` element with an `onerror` handler.
+- **An expression** arrives as it is. An escaped string passed this way, such as
+  `html={"&lt;b&gt;"}`, stays escaped and shows the characters `<b>`.
+
+The application must therefore escape any value it does not control, such as
+user input or a field from an external service, before it interpolates it.
+`Plug.HTML.html_escape/1`, which comes with Phoenix, does that. Call it on the
+server, in `init/3` or a command, where the value arrives:
+
+```elixir
+def init(_params, component, _server) do
+  place = MyApp.Places.get!(1)
+  name = Plug.HTML.html_escape(place.name)
+
+  put_state(component, coords: place.coords, html: "<b>#{name}</b>")
+end
+```
+
+`HoloMap.Popup`'s slot content needs none of this, since Hologram renders
+`{@name}` there as text:
+
+```elixir
+<HoloMap.Popup id="p" lng_lat={@coords}><b>{@name}</b></HoloMap.Popup>
+```
+
+Hologram 0.11 escaped both the literal text and the inserted value, so there
+`html="<b>hi</b>"` rendered the characters `<b>hi</b>`.
 
 ## Bare boolean attributes
 
@@ -80,13 +106,13 @@ It works, and it is not free. Put frequently-changing data in `data`.
 ## MapLibre is bundled once per page
 
 Hologram builds one JavaScript bundle per page, and a page that uses `HoloMap`
-carries its own copy of MapLibre, around 1 MB minified and 0.26 MB gzipped. Five
-map pages are five distinct downloads.
+carries its own copy of MapLibre, around 1.1 MB minified and 0.28 MB gzipped.
+Five map pages are five distinct downloads.
 
 This is Hologram's bundling model, not something the library can change. It is
 also not as bad as it sounds: a visitor only downloads the pages they actually
-visit, and each is content-hash named and so cacheable forever. But it does make
-compression and cache headers matter more than usual. See
+visit, and Hologram serves each one compressed and cached for good, since every
+bundle is named by its content hash. See
 [Installation](installation.html#serving-the-bundles).
 
 ## No `HoloMap` styling of its own
@@ -105,13 +131,7 @@ though Hologram itself already requires cids to be unique.
 ## Hologram gaps this library works around
 
 These are upstream, not `HoloMap`'s, and are worth knowing if you write your own
-interop.
-
-**`Map.fetch/2` is broken client-side in Hologram 0.11.0.** The port of
-`:maps.find/2` returns the bare value instead of `{:ok, value}`, so the usual
-fetch-and-match reduces to a `CaseClauseError` in the browser while working
-perfectly on the server. `HoloMap` uses `Map.get/3` with a sentinel instead.
-Reported against `bartblast/hologram`.
+interop. This section was last checked against Hologram 0.12.11.
 
 **`Float.round/2` rejects integers.** MapLibre reports a whole-number coordinate
 as an integer, and `Float.round/2` only accepts floats. Widen with `* 1.0`
@@ -123,7 +143,15 @@ the values come from JavaScript, where there is no distinction.
 tracks what is available. Anything in a template expression or an action runs in
 the browser and is subject to it.
 
+Hologram 0.11.0's client-side port of `:maps.find/2` returned the bare value
+instead of `{:ok, value}`, which broke `Map.fetch/2` in the browser. Hologram
+0.12 returns `{:ok, value}`, checked in a browser on 0.12.11, and `HoloMap` no
+longer works around it.
+
 ## Things Hologram does not offer yet
+
+As of Hologram 0.12.11, a component has `init`, `action`, `command` and
+`template`, and nothing else.
 
 - **No "props changed" hook.** This is the whole reason for the DOM definition
   protocol described in [Architecture](architecture.html).
