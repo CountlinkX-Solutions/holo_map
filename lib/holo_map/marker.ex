@@ -38,14 +38,29 @@ defmodule HoloMap.Marker do
   | `popup_options` | map | Options for that popup, in `HoloMap.Popup`'s vocabulary. String keys reach MapLibre unchanged |
 
 
-  > #### A literal `popup_html` attribute is markup {: .info}
+  > #### `popup_html` is inserted as markup {: .warning}
   >
-  > `popup_html="<b>hi</b>"` written directly in a template and
-  > `popup_html={@html}` both reach MapLibre as markup. Hologram decodes
-  > character references in a literal attribute first, as a browser does, so
-  > `popup_html="&lt;b&gt;"` is the markup `<b>` too. To show those
-  > characters as text, pass the escaped string as an expression:
-  > `popup_html={"&lt;b&gt;"}`.
+  > MapLibre inserts `popup_html` as markup, and Hologram escapes none of the
+  > three ways to write it:
+  >
+  > * A plain literal, `popup_html="<b>hi</b>"`, arrives with its character
+  >   references decoded, so `popup_html="&lt;b&gt;"` is the markup `<b>`.
+  > * A literal with an inserted value, `popup_html="Hi {@name}"`, arrives
+  >   as the text and the value joined, neither escaped. A `@name` of
+  >   `<img src=x onerror=alert(1)>` is inserted as an `img` element with an
+  >   `onerror` handler.
+  > * An expression, `popup_html={@popup_html}`, arrives as it is, so an
+  >   escaped string such as `popup_html={"&lt;b&gt;"}` stays escaped and
+  >   shows the characters.
+  >
+  > The application must escape an untrusted value before it interpolates
+  > it. `Plug.HTML.html_escape/1`, which comes with Phoenix, does that. Call
+  > it on the server, in `init/3` or a command:
+  >
+  >     name = Plug.HTML.html_escape(place.name)
+  >     put_state(component, :popup_html, "Hi \#{name}")
+  >
+  > See the [Limitations guide](limitations.html).
 
   ## Events
 

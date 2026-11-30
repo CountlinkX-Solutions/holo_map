@@ -32,28 +32,49 @@ The markup still renders and restyles normally on re-render. Only the bindings
 are inert. For genuinely interactive content, put it outside the map and drive
 it from state.
 
-## Literal HTML attributes are decoded, not escaped
+## `html` and `popup_html` are inserted as markup
 
-A literal text attribute reaches a component as written, so both of these
-render a bold "hi":
+`HoloMap.Popup`'s `html` and `HoloMap.Marker`'s `popup_html` reach MapLibre's
+`setHTML`, which inserts them as markup. Hologram escapes none of the three ways
+to write them:
 
 ```elixir
 <HoloMap.Popup id="p" lng_lat={@coords} html="<b>hi</b>" />
+<HoloMap.Popup id="p" lng_lat={@coords} html="<b>{@name}</b>" />
 <HoloMap.Popup id="p" lng_lat={@coords} html={@html} />
 ```
 
-Hologram decodes character references in a literal attribute before the
-component sees it, as a browser does, so `html="&lt;b&gt;"` arrives as the
-markup `<b>` as well. To show those characters as text, pass the escaped string
-as an expression, which Hologram leaves as it is:
+- **A plain literal** arrives with its character references decoded, as a
+  browser decodes them, so `html="&lt;b&gt;"` is the markup `<b>`.
+- **A literal with an inserted value** arrives as the literal text and the value
+  joined, neither of them escaped. A `@name` of `<img src=x onerror=alert(1)>`
+  is inserted as an `img` element with an `onerror` handler.
+- **An expression** arrives as it is. An escaped string passed this way, such as
+  `html={"&lt;b&gt;"}`, stays escaped and shows the characters `<b>`.
+
+The application must therefore escape any value it does not control, such as
+user input or a field from an external service, before it interpolates it.
+`Plug.HTML.html_escape/1`, which comes with Phoenix, does that. Call it on the
+server, in `init/3` or a command, where the value arrives:
 
 ```elixir
-<HoloMap.Popup id="p" lng_lat={@coords} html={"&lt;b&gt;"} />
+def init(_params, component, _server) do
+  place = MyApp.Places.get!(1)
+  name = Plug.HTML.html_escape(place.name)
+
+  put_state(component, coords: place.coords, html: "<b>#{name}</b>")
+end
 ```
 
-This applies to `HoloMap.Popup`'s `html` and `HoloMap.Marker`'s `popup_html`.
-Hologram 0.11 escaped literal attributes instead, so there `html="<b>hi</b>"`
-rendered the characters `<b>hi</b>`.
+`HoloMap.Popup`'s slot content needs none of this, since Hologram renders
+`{@name}` there as text:
+
+```elixir
+<HoloMap.Popup id="p" lng_lat={@coords}><b>{@name}</b></HoloMap.Popup>
+```
+
+Hologram 0.11 escaped both the literal text and the inserted value, so there
+`html="<b>hi</b>"` rendered the characters `<b>hi</b>`.
 
 ## Bare boolean attributes
 
