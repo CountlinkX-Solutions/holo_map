@@ -9,7 +9,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { maplibre } from "./support/harness.mjs";
+import {
+  geolocationPosition,
+  geolocationPositionError,
+  maplibre,
+  nextTask,
+} from "./support/harness.mjs";
 
 const BACKGROUND = { id: "background", type: "background" };
 const POINTS = { type: "FeatureCollection", features: [] };
@@ -750,5 +755,189 @@ describe("the fake's popup content", () => {
       ["setHTML", "<b>Two</b>"],
       ["setText", "Three"],
     ]);
+  });
+});
+
+// The geolocate control (src/ui/control/geolocate_control.ts) asks the browser
+// whether geolocation is supported once it is added to a map, and trigger()
+// returns false, doing nothing, until the answer has come (_finishSetupUI).
+// trigger() hands the browser the control's _onSuccess and _onError as they
+// are at that moment, which the runtime relies on to read what the browser
+// answered.
+describe("the fake's geolocate control", () => {
+  const SANTIAGO = { longitude: -70.69, latitude: 19.45, accuracy: 25 };
+
+  // A geolocate control with `options` on a map, set up unless `ready` is
+  // false, and every event of `types` it fires.
+  async function addedControl(options = {}, { ready = true, types = [] } = {}) {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const control = new maplibre.GeolocateControl(options);
+    const events = [];
+    types.forEach((type) => control.on(type, (event) => events.push([type, event])));
+    map.addControl(control, "top-right");
+
+    if (ready) {
+      await nextTask();
+    }
+
+    return { map, control, events };
+  }
+
+  const position = (coords = SANTIAGO) => geolocationPosition({ coords, timestamp: 1700000000000 });
+
+  test("does nothing until it knows whether geolocation is supported", async () => {
+    const { control } = await addedControl({}, { ready: false });
+
+    assert.equal(control.trigger(), false);
+    assert.equal(control.request, null);
+
+    await nextTask();
+
+    assert.equal(control.trigger(), true);
+    assert.notEqual(control.request, null);
+  });
+
+  test("hands the browser its _onSuccess and _onError as they are when triggered", async () => {
+    const { control } = await addedControl();
+    const heard = [];
+    control._onSuccess = (answer) => heard.push(["success", answer]);
+    control._onError = (answer) => heard.push(["error", answer]);
+    control.trigger();
+
+    const answer = position();
+    const error = geolocationPositionError(2, "Position unavailable");
+    control.answer(answer);
+    control.trigger();
+    control.fail(error);
+
+    assert.deepEqual(heard, [
+      ["success", answer],
+      ["error", error],
+    ]);
+  });
+
+  test("fires geolocate for a position, and error for a failure", async () => {
+    const { control, events } = await addedControl({}, { types: ["geolocate", "error"] });
+
+    control.trigger();
+    control.answer(position());
+    control.trigger();
+    control.fail(geolocationPositionError(3, "Timeout expired"));
+
+    assert.deepEqual(
+      events.map(([type]) => type),
+      ["geolocate", "error"],
+    );
+    assert.equal(events[0][1].coords.longitude, -70.69);
+    assert.equal(events[0][1].timestamp, 1700000000000);
+    assert.equal(events[1][1].code, 3);
+    assert.equal(events[1][1].message, "Timeout expired");
+  });
+
+  // 6.19.0 copies an event's data with for...in (extend in src/util/util.ts),
+  // which finds the fields a GeolocationPosition holds on its prototype.
+  // 6.20.0 copies only the data's own fields (setEventData in
+  // src/util/evented.ts), so the events carry none of them.
+  test("copies only the answer's own fields into its event when told to, as 6.20.0 does", async () => {
+    const { control, events } = await addedControl({}, { types: ["geolocate", "error"] });
+    maplibre.eventData.ownOnly = true;
+
+    try {
+      control.trigger();
+      control.answer(position());
+      control.trigger();
+      control.fail(geolocationPositionError(1, "User denied Geolocation"));
+    } finally {
+      maplibre.eventData.ownOnly = false;
+    }
+
+    assert.equal(events[0][1].type, "geolocate");
+    assert.equal(events[0][1].coords, undefined);
+    assert.equal(events[0][1].timestamp, undefined);
+    assert.equal(events[1][1].code, undefined);
+    assert.equal(events[1][1].message, undefined);
+  });
+
+  test("fires outofmaxbounds for a position outside the map's max bounds", async () => {
+    const { map, control, events } = await addedControl(
+      {},
+      { types: ["geolocate", "outofmaxbounds"] },
+    );
+    map.setMaxBounds([-85, 10, -60, 27]);
+
+    control.trigger();
+    control.answer(position({ longitude: 2.35, latitude: 48.85, accuracy: 10 }));
+
+    assert.deepEqual(
+      events.map(([type]) => type),
+      ["outofmaxbounds"],
+    );
+    assert.equal(events[0][1].coords.latitude, 48.85);
+  });
+
+  test("tracks the user: a trigger starts and stops, a camera move loses them", async () => {
+    const types = [
+      "trackuserlocationstart",
+      "trackuserlocationend",
+      "userlocationfocus",
+      "userlocationlostfocus",
+      "geolocate",
+    ];
+    const { map, control, events } = await addedControl({ trackUserLocation: true }, { types });
+    const fired = () => events.splice(0).map(([type]) => type);
+
+    control.trigger();
+    assert.deepEqual(fired(), ["trackuserlocationstart"]);
+
+    // A watch answers every time the position changes.
+    control.answer(position());
+    control.answer(position());
+    assert.deepEqual(fired(), ["geolocate", "geolocate"]);
+
+    // A move the control made itself carries geolocateSource, and leaves it
+    // following (_onMoveStart).
+    map.jumpTo({ zoom: 9 }, { geolocateSource: true });
+    assert.deepEqual(fired(), []);
+
+    map.jumpTo({ zoom: 10 });
+    assert.deepEqual(fired(), ["trackuserlocationend", "userlocationlostfocus"]);
+
+    control.trigger();
+    assert.deepEqual(fired(), ["trackuserlocationstart", "userlocationfocus"]);
+
+    control.trigger();
+    assert.deepEqual(fired(), ["trackuserlocationend"]);
+    assert.equal(control.request, null);
+  });
+
+  test("ignores an answer that arrives once it has left the map", async () => {
+    const { map, control, events } = await addedControl({}, { types: ["geolocate"] });
+
+    control.trigger();
+    map.removeControl(control);
+    control.answer(position());
+
+    assert.deepEqual(events, []);
+  });
+});
+
+// The fullscreen control (src/ui/control/fullscreen_control.ts) fires
+// fullscreenstart when its container goes fullscreen and fullscreenend when
+// it leaves, with no data of their own (_handleFullscreenChange). A test
+// plays the browser's change with toggle().
+describe("the fake's fullscreen control", () => {
+  test("fires fullscreenstart, then fullscreenend", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const control = new maplibre.FullscreenControl();
+    const fired = [];
+    ["fullscreenstart", "fullscreenend"].forEach((type) =>
+      control.on(type, (event) => fired.push(event.type)),
+    );
+    map.addControl(control, "top-left");
+
+    control.toggle();
+    control.toggle();
+
+    assert.deepEqual(fired, ["fullscreenstart", "fullscreenend"]);
   });
 });

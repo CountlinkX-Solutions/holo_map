@@ -18,7 +18,8 @@
 // also go through the DOM: one dispatched on a marker's element bubbles to the
 // map's canvas container, which turns it into the map's `click` as MapLibre
 // does. The camera methods fire their own events, synchronously, as MapLibre
-// does.
+// does. The geolocate and fullscreen controls fire theirs when a test plays
+// the browser answering or changing (see the controls at the end).
 //
 // As in MapLibre, the style methods throw "Style is not done loading." until
 // a style has loaded, and again while setStyle rebuilds the style. setStyle
@@ -2353,9 +2354,233 @@ class Control {
   }
 }
 
+// The two controls that are evented: the geolocate and fullscreen controls
+// extend Evented, the others do not.
+class EventedControl extends Evented {
+  constructor(options = {}) {
+    super();
+    this.options = options;
+    this.element = null;
+  }
+}
+
+EventedControl.prototype.onAdd = Control.prototype.onAdd;
+EventedControl.prototype.onRemove = Control.prototype.onRemove;
+
+// How an event takes the fields of the data it is built from (the Event
+// constructor in src/util/evented.ts). 6.19.0 copies every enumerable field,
+// with for...in (extend in src/util/util.ts), which finds the fields a
+// GeolocationPosition holds on its prototype. 6.20.0 copies only the data's
+// own fields, with Object.entries (setEventData), and finds none of them. A
+// test sets `ownOnly` to play 6.20.0.
+export const eventData = { ownOnly: false };
+
+function eventOf(type, data = {}) {
+  const event = {};
+
+  if (eventData.ownOnly) {
+    Object.entries(data).forEach(([key, value]) => {
+      event[key] = value;
+    });
+  } else {
+    for (const key in data) {
+      event[key] = data[key];
+    }
+  }
+
+  event.type = type;
+  return event;
+}
+
+// The geolocate control (src/ui/control/geolocate_control.ts). Once added to
+// a map it asks the browser whether geolocation is supported, which the
+// browser answers a task later here, and trigger() returns false, doing
+// nothing, until the answer has come (_finishSetupUI). Then trigger() asks the browser for the position,
+// once or, with `trackUserLocation`, as a watch, handing it the control's
+// _onSuccess and _onError as they are at that moment. A test plays the
+// browser answering the request with answer() and fail().
+//
+// _onSuccess fires `outofmaxbounds` for a position outside the map's max
+// bounds, else `geolocate`; _onError fires `error`. Each event is built from
+// what the browser handed over. With `trackUserLocation`, trigger() toggles
+// following the user: `trackuserlocationstart` from off, and
+// `trackuserlocationend` from following them, or `trackuserlocationstart`
+// and `userlocationfocus` once a camera move has made the control stop
+// following, which a move fires `trackuserlocationend` and
+// `userlocationlostfocus` for, unless the control made the move itself and
+// marked it `geolocateSource` (_onMoveStart). The control's own camera moves
+// are left out here, as is the PERMISSION_DENIED answer turning the control
+// off.
+export class GeolocateControl extends EventedControl {
+  constructor(options = {}) {
+    super(options);
+    this.map = null;
+    this.setUp = false;
+    // The browser request in flight: the callbacks trigger() handed over,
+    // and whether it is a watch, which answers more than once.
+    this.request = null;
+    this.watchState = undefined;
+
+    this._onSuccess = (position) => {
+      if (!this.map) {
+        return;
+      }
+
+      if (this.outOfMaxBounds(position)) {
+        this.fire("outofmaxbounds", eventOf("outofmaxbounds", position));
+        return;
+      }
+
+      if (this.options.trackUserLocation) {
+        this.watchState = this.watchState.startsWith("BACKGROUND") ? "BACKGROUND" : "ACTIVE_LOCK";
+      }
+
+      this.fire("geolocate", eventOf("geolocate", position));
+    };
+
+    this._onError = (error) => {
+      if (!this.map) {
+        return;
+      }
+
+      this.fire("error", eventOf("error", error));
+    };
+
+    this.onMoveStart = (event) => {
+      if (!event.geolocateSource && this.watchState === "ACTIVE_LOCK") {
+        this.watchState = "BACKGROUND";
+        this.fire("trackuserlocationend", eventOf("trackuserlocationend"));
+        this.fire("userlocationlostfocus", eventOf("userlocationlostfocus"));
+      }
+    };
+  }
+
+  onAdd(map) {
+    const element = super.onAdd(map);
+    this.map = map;
+
+    setTimeout(() => {
+      if (!this.map) {
+        return;
+      }
+
+      this.setUp = true;
+
+      if (this.options.trackUserLocation) {
+        this.watchState = "OFF";
+        map.on("movestart", this.onMoveStart);
+      }
+    }, 0);
+
+    return element;
+  }
+
+  // A watch is cleared, and a single request still answers, which the
+  // control ignores once it has no map.
+  onRemove() {
+    super.onRemove();
+
+    if (this.map) {
+      this.map.off("movestart", this.onMoveStart);
+    }
+
+    this.map = null;
+
+    if (this.request && this.request.watch) {
+      this.request = null;
+    }
+  }
+
+  trigger() {
+    if (!this.setUp) {
+      return false;
+    }
+
+    if (!this.options.trackUserLocation) {
+      this.request = { success: this._onSuccess, error: this._onError, watch: false };
+      return true;
+    }
+
+    switch (this.watchState) {
+      case "OFF":
+        this.watchState = "WAITING_ACTIVE";
+        this.fire("trackuserlocationstart", eventOf("trackuserlocationstart"));
+        break;
+      case "BACKGROUND":
+        this.watchState = "ACTIVE_LOCK";
+        this.fire("trackuserlocationstart", eventOf("trackuserlocationstart"));
+        this.fire("userlocationfocus", eventOf("userlocationfocus"));
+        break;
+      default:
+        this.watchState = "OFF";
+        this.fire("trackuserlocationend", eventOf("trackuserlocationend"));
+    }
+
+    if (this.watchState === "OFF") {
+      this.request = null;
+    } else if (!this.request) {
+      this.request = { success: this._onSuccess, error: this._onError, watch: true };
+    }
+
+    return true;
+  }
+
+  // The browser answering the request in flight with a position, or with an
+  // error. A watch goes on answering; a single request answers once.
+  answer(position) {
+    this.respond("success", position);
+  }
+
+  fail(error) {
+    this.respond("error", error);
+  }
+
+  respond(outcome, value) {
+    const { request } = this;
+
+    if (!request.watch) {
+      this.request = null;
+    }
+
+    request[outcome](value);
+  }
+
+  outOfMaxBounds({ coords }) {
+    const bounds = this.map.maxBounds;
+
+    if (!bounds) {
+      return false;
+    }
+
+    const [[west, south], [east, north]] = bounds;
+
+    return (
+      coords.longitude < west ||
+      coords.longitude > east ||
+      coords.latitude < south ||
+      coords.latitude > north
+    );
+  }
+}
+
+// The fullscreen control (src/ui/control/fullscreen_control.ts), which fires
+// `fullscreenstart` when its container goes fullscreen and `fullscreenend`
+// when it leaves, neither with data of its own (_handleFullscreenChange). A
+// test plays the browser's change with toggle().
+export class FullscreenControl extends EventedControl {
+  constructor(options = {}) {
+    super(options);
+    this.fullscreen = false;
+  }
+
+  toggle() {
+    this.fullscreen = !this.fullscreen;
+    const type = this.fullscreen ? "fullscreenstart" : "fullscreenend";
+    this.fire(type, eventOf(type));
+  }
+}
+
 export class NavigationControl extends Control {}
-export class GeolocateControl extends Control {}
-export class FullscreenControl extends Control {}
 export class GlobeControl extends Control {}
 export class TerrainControl extends Control {}
 
