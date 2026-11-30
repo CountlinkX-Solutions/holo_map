@@ -793,9 +793,10 @@ describe("update", () => {
 
   test("rebuilds a source whose structure changes, with the layers that use it", async () => {
     const handle = loadedCitiesMap();
-    const clustered = { type: "geojson", data: POINTS, cluster: true };
+    // MapLibre has no setter for a GeoJSON source's tile buffer.
+    const buffered = { type: "geojson", data: POINTS, buffer: 64 };
 
-    handle.setSpec("cities", clustered);
+    handle.setSpec("cities", buffered);
     await settle();
 
     const rebuild = sequence(handle.map, ["removeLayer", "removeSource", "addSource", "addLayer"]);
@@ -808,8 +809,256 @@ describe("update", () => {
       ["addLayer", "cities-circles"],
       ["addLayer", "cities-labels"],
     ]);
-    assert.deepEqual(handle.map.getSource("cities").spec, clustered);
+    assert.deepEqual(handle.map.getSource("cities").spec, buffered);
     assert.deepEqual(handle.map.layerIds().sort(), ["cities-circles", "cities-labels"]);
+  });
+
+  describe("sources MapLibre changes in place", () => {
+    const REBUILD = ["removeLayer", "removeSource", "addSource", "addLayer"];
+    const TILES_A = ["https://a.test/{z}/{x}/{y}"];
+    const TILES_B = ["https://b.test/{z}/{x}/{y}"];
+
+    // A source of `type` with `spec`, and a layer drawing from it, loaded.
+    function tiledMap(type, spec) {
+      const layer = {
+        vector: { type: "line", source: "tiled", "source-layer": "roads" },
+        raster: { type: "raster", source: "tiled" },
+        "raster-dem": { type: "hillshade", source: "tiled" },
+      }[type];
+
+      const handle = mountMap({
+        defs: [
+          { kind: "source", key: "tiled", spec: { type, ...spec } },
+          { kind: "layer", key: "tiled-layer", spec: layer },
+        ],
+      });
+      handle.map.loadStyle();
+      handle.map.calls.length = 0;
+      return handle;
+    }
+
+    // Renders the source again with `spec`, and returns what the runtime asked
+    // of the source's setters and of the rebuild.
+    async function change(handle, key, spec, kind = "source") {
+      const source = handle.map.getSource(key);
+      const layers = handle.map.layers.slice();
+      handle.setSpec(key, spec, kind);
+      await settle();
+
+      return {
+        source: handle.map.getSource(key) === source,
+        layers: handle.map.layers.every((layer, at) => layer === layers[at]),
+        rebuild: sequence(handle.map, REBUILD),
+      };
+    }
+
+    for (const type of ["vector", "raster", "raster-dem"]) {
+      test(`sets a ${type} source's tiles in place, leaving its layers`, async () => {
+        const handle = tiledMap(type, { tiles: TILES_A, maxzoom: 14 });
+
+        const changed = await change(handle, "tiled", { type, tiles: TILES_B, maxzoom: 14 });
+
+        assert.deepEqual(changed, { source: true, layers: true, rebuild: [] });
+        assert.deepEqual(handle.map.callsTo("setTiles"), [["tiled", TILES_B]]);
+        assert.deepEqual(handle.map.getStyle().sources.tiled.tiles, TILES_B);
+      });
+
+      test(`sets a ${type} source's TileJSON URL in place, leaving its layers`, async () => {
+        const handle = tiledMap(type, { url: "https://a.test/tiles.json" });
+
+        const changed = await change(handle, "tiled", { type, url: "https://b.test/tiles.json" });
+
+        assert.deepEqual(changed, { source: true, layers: true, rebuild: [] });
+        assert.deepEqual(handle.map.callsTo("setUrl"), [["tiled", "https://b.test/tiles.json"]]);
+        assert.equal(handle.map.getStyle().sources.tiled.url, "https://b.test/tiles.json");
+      });
+    }
+
+    test("sets the tiles and the URL of a source that gives both in place", async () => {
+      const handle = tiledMap("raster", { url: "https://a.test/tiles.json", tiles: TILES_A });
+
+      const changed = await change(handle, "tiled", {
+        type: "raster",
+        url: "https://b.test/tiles.json",
+        tiles: TILES_B,
+      });
+
+      assert.deepEqual(changed, { source: true, layers: true, rebuild: [] });
+      assert.deepEqual(sequence(handle.map, ["setTiles", "setUrl"]), [
+        ["setTiles", "tiled"],
+        ["setUrl", "tiled"],
+      ]);
+      assert.deepEqual(handle.map.getStyle().sources.tiled, {
+        type: "raster",
+        url: "https://b.test/tiles.json",
+        tiles: TILES_B,
+      });
+    });
+
+    // setTiles and setUrl take a value, and leave the source's options
+    // holding the key they no longer give; nothing else has a setter.
+    test("rebuilds a tiled source whose tiles or URL go away, or whose other keys change", async () => {
+      for (const [from, to] of [
+        [{ tiles: TILES_A }, { url: "https://a.test/tiles.json" }],
+        [{ url: "https://a.test/tiles.json" }, { tiles: TILES_A }],
+        [{ tiles: TILES_A }, { tiles: TILES_B, tileSize: 256 }],
+        [{ tiles: TILES_A }, { tiles: TILES_A, scheme: "tms" }],
+      ]) {
+        const handle = tiledMap("raster", from);
+
+        const changed = await change(handle, "tiled", { type: "raster", ...to });
+
+        assert.equal(changed.source, false);
+        assert.deepEqual(changed.rebuild, [
+          ["removeLayer", "tiled-layer"],
+          ["removeSource", "tiled"],
+          ["addSource", "tiled"],
+          ["addLayer", "tiled-layer"],
+        ]);
+        assert.deepEqual(sequence(handle.map, ["setTiles", "setUrl"]), []);
+        assert.deepEqual(handle.map.getStyle().sources.tiled, { type: "raster", ...to });
+      }
+    });
+
+    test("keeps terrain on a DEM source whose tiles change, setting it nowhere again", async () => {
+      const handle = mountMap({
+        defs: [
+          { kind: "source", key: "dem", spec: { type: "raster-dem", tiles: TILES_A } },
+          { kind: "terrain", key: "terrain", spec: { source: "dem", exaggeration: 1.4 } },
+        ],
+      });
+      handle.map.loadStyle();
+      const dem = handle.map.getSource("dem");
+      handle.map.calls.length = 0;
+
+      handle.setSpec("dem", { type: "raster-dem", tiles: TILES_B }, "source");
+      await settle();
+
+      assert.deepEqual(sequence(handle.map, ["setTerrain", ...REBUILD]), []);
+      assert.equal(handle.map.terrain.source, dem);
+      assert.deepEqual(handle.map.getTerrain(), { source: "dem", exaggeration: 1.4 });
+    });
+
+    // setClusterOptions sets `cluster` to what it is given, so it is always
+    // given, and the radius and maximum zoom only when given.
+    test("re-clusters a GeoJSON source in place, leaving its layers", async () => {
+      const handle = loadedCitiesMap();
+      const clustered = { type: "geojson", data: POINTS, cluster: true, clusterRadius: 40 };
+
+      const wide = { clusterRadius: 80, clusterMaxZoom: 9 };
+      const on = await change(handle, "cities", clustered);
+      const wider = await change(handle, "cities", { ...clustered, ...wide });
+      const off = await change(handle, "cities", { ...clustered, ...wide, cluster: false });
+      const unset = await change(handle, "cities", { type: "geojson", data: POINTS, ...wide });
+
+      for (const changed of [on, wider, off, unset]) {
+        assert.deepEqual(changed, { source: true, layers: true, rebuild: [] });
+      }
+
+      assert.deepEqual(handle.map.callsTo("setClusterOptions"), [
+        ["cities", { cluster: true, clusterRadius: 40 }],
+        ["cities", { cluster: true, clusterRadius: 80, clusterMaxZoom: 9 }],
+        ["cities", { cluster: false, clusterRadius: 80, clusterMaxZoom: 9 }],
+        ["cities", { cluster: false, clusterRadius: 80, clusterMaxZoom: 9 }],
+      ]);
+      assert.deepEqual(handle.map.getSource("cities").getClusterOptions(), {
+        cluster: false,
+        clusterRadius: 80,
+        clusterMaxZoom: 9,
+      });
+      assert.deepEqual(handle.map.callsTo("setData"), []);
+    });
+
+    test("re-clusters a GeoJSON source before handing it new data, when both change", async () => {
+      const handle = loadedCitiesMap();
+
+      const changed = await change(handle, "cities", {
+        type: "geojson",
+        data: MORE_POINTS,
+        cluster: true,
+      });
+
+      assert.deepEqual(changed, { source: true, layers: true, rebuild: [] });
+      assert.deepEqual(sequence(handle.map, ["setClusterOptions", "setData"]), [
+        ["setClusterOptions", "cities"],
+        ["setData", "cities"],
+      ]);
+      assert.deepEqual(handle.map.getSource("cities").data, MORE_POINTS);
+    });
+
+    test("rebuilds a GeoJSON source whose radius or maximum zoom goes away, or whose other cluster keys change", async () => {
+      const clustered = {
+        type: "geojson",
+        data: POINTS,
+        cluster: true,
+        clusterRadius: 40,
+        clusterMaxZoom: 9,
+      };
+
+      for (const to of [
+        { ...clustered, clusterRadius: undefined },
+        { ...clustered, clusterMaxZoom: undefined },
+        { ...clustered, clusterMinPoints: 3 },
+        { ...clustered, clusterProperties: { sum: ["+", 1] } },
+      ]) {
+        const handle = mountMap({ defs: [{ ...SOURCE, spec: clustered }, CIRCLES] });
+        handle.map.loadStyle();
+        handle.map.calls.length = 0;
+
+        const changed = await change(handle, "cities", to);
+
+        assert.equal(changed.source, false);
+        assert.deepEqual(changed.rebuild, [
+          ["removeLayer", "cities-circles"],
+          ["removeSource", "cities"],
+          ["addSource", "cities"],
+          ["addLayer", "cities-circles"],
+        ]);
+        assert.deepEqual(handle.map.callsTo("setClusterOptions"), []);
+      }
+    });
+
+    // MapLibre writes `collectResourceTiming` into the spec addSource is
+    // given, on a map built with it (#89).
+    test("compares a source's specs as the component gave them, on a map that collects resource timing", async () => {
+      const handle = mountMap({
+        spec: { style: STYLE, collectResourceTiming: true },
+        defs: [
+          SOURCE,
+          CIRCLES,
+          { kind: "source", key: "tiled", spec: { type: "raster", tiles: TILES_A } },
+        ],
+      });
+      handle.map.loadStyle();
+      handle.map.calls.length = 0;
+
+      const data = await change(handle, "cities", { type: "geojson", data: MORE_POINTS });
+      const tiles = await change(handle, "tiled", { type: "raster", tiles: TILES_B });
+
+      assert.deepEqual(data, { source: true, layers: true, rebuild: [] });
+      assert.deepEqual(tiles, { source: true, layers: true, rebuild: [] });
+      assert.deepEqual(handle.map.callsTo("setData"), [["cities", MORE_POINTS]]);
+      assert.deepEqual(handle.map.callsTo("setTiles"), [["tiled", TILES_B]]);
+    });
+
+    // MapLibre builds the style again from what serialize() reports, which
+    // leaves out cluster options set in place.
+    test("puts cluster options set in place back on a source MapLibre builds again after a context loss", async () => {
+      const handle = mountMap({
+        defs: [{ ...SOURCE, spec: { ...SOURCE.spec, cluster: true, clusterRadius: 40 } }, CIRCLES],
+      });
+      handle.map.loadStyle();
+      handle.setSpec("cities", { ...SOURCE.spec, cluster: true, clusterRadius: 80 }, "source");
+      await settle();
+
+      handle.map.loseContext();
+      handle.map.restoreContext();
+      handle.map.loadStyle();
+      await settle();
+
+      assert.equal(handle.map.getSource("cities").getClusterOptions().clusterRadius, 80);
+      assert.deepEqual(handle.map.layerIds(), ["cities-circles"]);
+    });
   });
 
   test("moves a marker in place", async () => {
@@ -1366,11 +1615,11 @@ describe("terrain and its source", () => {
     const handle = mountMap({ defs: [DEM, TERRAIN] });
     handle.map.loadStyle();
 
-    const tiles = ["https://dem.test/b/{z}/{x}/{y}.png"];
-    handle.setSpec("dem", { ...DEM.spec, tiles }, "source");
+    handle.setSpec("dem", { ...DEM.spec, tileSize: 256 }, "source");
     await settle();
 
-    assert.deepEqual(handle.map.getSource("dem").spec.tiles, tiles);
+    assert.deepEqual(handle.map.callsTo("removeSource"), [["dem"]]);
+    assert.equal(handle.map.getSource("dem").spec.tileSize, 256);
     assert.deepEqual(handle.map.getTerrain(), TERRAIN.spec);
     assert.ok(attached(handle.map));
   });
@@ -1602,7 +1851,7 @@ describe("order", () => {
 
     assert.deepEqual(handle.map.layerIds(), ["cities-circles", "roads-lines", "cities-labels"]);
 
-    handle.setSpec("cities", { type: "geojson", data: POINTS, cluster: true });
+    handle.setSpec("cities", { type: "geojson", data: POINTS, buffer: 64 });
     await settle();
 
     assert.deepEqual(handle.map.callsTo("removeSource"), [["cities"]]);
@@ -2335,7 +2584,7 @@ describe("style reload", () => {
     handle.setSpec("cities-labels", { ...labels.spec, layout }, "layer");
     await settle();
     // A structural change to the source takes its own layers off and back on.
-    handle.setSpec("cities", { ...SOURCE.spec, cluster: true }, "source");
+    handle.setSpec("cities", { ...SOURCE.spec, buffer: 64 }, "source");
     await settle();
     handle.remove("cities-labels", "layer");
     await settle();

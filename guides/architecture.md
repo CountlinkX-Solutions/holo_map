@@ -150,15 +150,24 @@ Not every prop change costs the same. In rough order:
 | A layer zoom range | `setLayerZoomRange`. Free |
 | A layer's `before_id` | `moveLayer`. Free |
 | A GeoJSON source's `data` | `setData`. Free; no layer is disturbed |
+| A GeoJSON source's `cluster`, `cluster_radius` or `cluster_max_zoom` | `setClusterOptions`. The clusters are built again; no layer is disturbed |
+| A vector, raster or raster-dem source's `tiles` or `url` | `setTiles` / `setUrl`. The tiles are requested again; no layer or terrain is disturbed |
 | An image source's `url` or `coordinates` | `updateImage`. Free |
 | The map's `center` / `zoom` / `bearing` / `pitch` | `jumpTo`. Free |
 | A layer's `type`, `source` or `source_layer` | Remove and re-add the layer, at its place |
-| Any other source key | Detach the dependent layers and terrain, rebuild the source, re-add the layers at their places and the terrain |
+| Any other source key, or `tiles`, `url`, `cluster_radius` or `cluster_max_zoom` taken away | Detach the dependent layers and terrain, rebuild the source, re-add the layers at their places and the terrain |
 | The map's `style` | MapLibre diffs the basemap; the runtime's sources, layers, images, terrain and sky stay. A change the diff cannot make discards everything and declares it again on the next `style.load` |
 | A control's props | Remove and re-add the control, at its place in its corner |
 
 The practical guidance: put frequently-changing data in a GeoJSON source's
-`data` prop and frequently-changing appearance in `paint`. Both are free.
+`data` prop and frequently-changing appearance in `paint`. Both are free. A
+tile set that follows state belongs in `tiles` or `url`, and clustering that
+follows state in the cluster props.
+
+A source changed in place is compared with the spec the component gave
+before, not with what MapLibre holds: on a map built with
+`collectResourceTiming`, MapLibre writes that flag into the spec `addSource`
+is given, so the runtime hands it a copy.
 
 ## Two consequences of DOM morphing
 

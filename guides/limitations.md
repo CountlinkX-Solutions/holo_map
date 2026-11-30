@@ -135,13 +135,23 @@ move a control between corners in place.
 
 ## Structural source changes tear down layers
 
-Only a GeoJSON source's `data` and an image source's `url`/`coordinates` update
-in place. Any other source key (cluster settings, tile URLs, zoom ranges) is
-structural: MapLibre refuses to remove a source that still has layers attached,
-so the reconciler detaches the layers it owns, rebuilds the source, and re-adds
-them where they were in the stack.
+A GeoJSON source's `data`, `cluster`, `cluster_radius` and `cluster_max_zoom`,
+a vector, raster or raster-dem source's `tiles` and `url`, and an image
+source's `url`/`coordinates` update in place. Any other source key (zoom
+ranges, bounds, `tile_size`, `cluster_min_points`, `cluster_properties`) is
+structural, and so is taking `tiles`, `url`, `cluster_radius` or
+`cluster_max_zoom` away, which MapLibre's setters cannot do. MapLibre refuses
+to remove a source that still has layers attached, so the reconciler detaches
+the layers it owns, rebuilds the source, and re-adds them where they were in
+the stack.
 
 It works, and it is not free. Put frequently-changing data in `data`.
+
+An update in place keeps what MapLibre does with it. A new `url` keeps the
+bounds and zoom range the previous TileJSON gave where the new one leaves them
+out, where a rebuilt source would start from MapLibre's defaults. After a
+cluster change, MapLibre's `getStyle` still reports the cluster options the
+source was added with.
 
 ## MapLibre is bundled once per page
 

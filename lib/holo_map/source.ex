@@ -25,17 +25,28 @@ defmodule HoloMap.Source do
 
   ## Updating a source
 
-  How a source is updated depends on what changed:
+  How a source is updated depends on what changed. MapLibre changes some keys
+  on the source itself, and no layer on it is disturbed:
 
-    * A GeoJSON source whose `data` changed is updated in place with
-      `setData`. No layer is disturbed and nothing flickers.
-    * An image source whose `url` or `coordinates` changed uses `updateImage`.
-    * Any other change is structural. MapLibre refuses to remove a source that
-      still has layers attached, so the reconciler detaches the layers it owns,
-      swaps the source, and puts them back where they were in the stack.
+    * A GeoJSON source's `data` goes through `setData`, which swaps the
+      features and leaves the rest as it was.
+    * A GeoJSON source's `cluster`, `cluster_radius` and `cluster_max_zoom` go
+      through `setClusterOptions`, which builds the clusters again, before
+      `setData` when `data` changed too.
+    * A vector, raster or raster-dem source's `tiles` and `url` go through
+      `setTiles` and `setUrl`, and MapLibre requests the tiles again, from
+      the new URL or the TileJSON it names. The tiles on screen stay until
+      the new ones arrive, and terrain drawn from the source stays on it.
+    * An image source's `url` and `coordinates` go through `updateImage`.
+
+  Any other change is structural, and so is taking `tiles`, `url`,
+  `cluster_radius` or `cluster_max_zoom` away, which MapLibre's setters cannot
+  do. MapLibre refuses to remove a source that still has layers attached, so
+  the reconciler detaches the layers it owns, swaps the source, and puts them
+  back where they were in the stack, with the terrain.
 
   Frequently-changing data therefore belongs in a GeoJSON source's `data`
-  prop, which is the one path with no teardown.
+  prop, and a changing tile set in `tiles` or `url`.
   """
 
   @doc false

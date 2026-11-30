@@ -127,8 +127,30 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   move the runtime makes for a camera prop reports none of them.
 - Layers report `on_mouse_over`, `on_mouse_out` and `on_touch_cancel`.
 
+### Changed
+
+- A change to a vector, raster or raster-dem source's `tiles` or `url`, or to
+  a GeoJSON source's `cluster`, `cluster_radius` or `cluster_max_zoom`, now
+  applies in place, with MapLibre's `setTiles`, `setUrl` and
+  `setClusterOptions`, where it took the source's layers off the map, built
+  the source again and put the layers back. The layers stay as they are, and
+  keep what `HoloMap.API` set on them, the terrain stays on its source, and
+  MapLibre requests the tiles again or builds the clusters again. A change to
+  `data` with the cluster options goes through `setClusterOptions`, then
+  `setData`. Taking `tiles`, `url`, `cluster_radius` or `cluster_max_zoom`
+  away, and any other source change, still rebuilds the source. After a WebGL
+  context loss, the browser runtime sets cluster options changed in place
+  again on the source MapLibre builds again, which its snapshot holds with the
+  options the source was added with. The Architecture guide's Update costs
+  table and the Limitations guide list the new costs.
+
 ### Fixed
 
+- On a map built with `collectResourceTiming` through `HoloMap.Map`'s
+  `options`, a change to a GeoJSON source's `data` rebuilt the source and its
+  layers instead of going through `setData`: MapLibre writes the flag into the
+  source spec `addSource` is given, and the browser runtime compared the next
+  spec with that one, which then differed. MapLibre is now handed a copy.
 - After the browser took a map's WebGL context away and gave it back, prop
   changes no longer reached the components' sources and layers. MapLibre
   builds the style it had again from a snapshot that holds them, and the
