@@ -12,14 +12,17 @@
 // Nothing here renders, fetches or parses.
 //
 // MapLibre's events are driven by hand: `map.loadStyle()` plays a style
-// arriving, which replaces the style-scoped state and emits `style.load`, and
-// `fire()` emits any other event. Clicks can also go through the DOM: one
-// dispatched on a marker's element bubbles to the map's canvas container,
-// which turns it into the map's `click` as MapLibre does. The camera methods
-// fire their own events, synchronously, as MapLibre does.
+// arriving, which either diffs it into the current style or loads it as a new
+// one and emits `style.load`, and `fire()` emits any other event. Clicks can
+// also go through the DOM: one dispatched on a marker's element bubbles to the
+// map's canvas container, which turns it into the map's `click` as MapLibre
+// does. The camera methods fire their own events, synchronously, as MapLibre
+// does.
 //
 // As in MapLibre, the style methods throw "Style is not done loading." until
-// a style has loaded, and again while setStyle rebuilds the style.
+// a style has loaded, and again while setStyle rebuilds the style. setStyle
+// diffs, rebuilds and calls `transformStyle` as MapLibre's does (see the style
+// section below).
 
 // Every Map constructed, oldest first.
 export const maps = [];
@@ -82,6 +85,16 @@ class Evented {
     );
 
     return this;
+  }
+
+  // A listener that is taken off once it has heard one event.
+  once(type, listener) {
+    const wrapper = (event) => {
+      this.off(type, wrapper);
+      listener(event);
+    };
+
+    this.handlers.push({ type, listener: wrapper });
   }
 
   // Calls the listeners of `type` in the order they were added, as MapLibre
@@ -169,9 +182,23 @@ class FakeMap extends Evented {
     this.imageSizes = {};
     this.heldImages = null;
     this.terrain = null;
+    // The style's own top-level keys, such as its sprite, glyphs and sky, as
+    // the style that loaded last gave them or a diff left them.
+    this.stylesheet = null;
+    // Whether the map has a style object, loaded or not. setStyle diffs only
+    // then (setStyle in src/ui/map.ts).
+    this.hasStyle = Boolean(options.style);
     // The style given to the constructor is still on its way.
     this.styleLoaded = false;
-    this.styleRequest = { diff: false };
+    this.styleRequest = { diff: false, style: options.style, options: {} };
+    // What the style asked the network for, as [resource, url]: its sprite
+    // when it loads or a diff changes it, and its glyph URL when it comes
+    // into use. MapLibre requests glyph ranges as tiles need them, from a
+    // glyph manager each new style starts empty.
+    this.requests = [];
+    // The warnings MapLibre logs with warnOnce, once per page, kept here so a
+    // test can read them.
+    this.warnings = [];
     this.controls = [];
     this.markers = new Set();
     this.popups = new Set();
@@ -387,56 +414,86 @@ class FakeMap extends Evented {
   }
 
   // Plays a style arriving: the map's first style, or the response to the
-  // setStyle call before it. A style that setStyle diffs is applied as diff()
-  // describes. Any other replaces whatever the previous style held with its
-  // own sources and layers, and no terrain, and `style.load` fires.
-  loadStyle(style = {}) {
-    const request = this.styleRequest;
+  // setStyle call before it, `style` standing for the JSON. A URL setStyle was
+  // to diff is diffed once its JSON arrives (_diffStyle in src/ui/map.ts).
+  // Any other style is loaded as a new style (load below). In MapLibre a
+  // style object to rebuild from arrives a frame after setStyle (loadJSON in
+  // src/style/style.ts); here it arrives when a test plays it, and is the
+  // object setStyle was given unless the test passes another.
+  loadStyle(style) {
+    const request = this.styleRequest || {};
     this.styleRequest = null;
+    const given = request.style && typeof request.style === "object" ? request.style : {};
+    const json = style ?? given;
 
-    if (request && request.diff) {
-      this.diff(style);
+    if (request.diff) {
+      this.updateDiff(json, request.options);
       return;
     }
 
-    const { sources = {}, layers = [] } = style;
+    this.load(json, request.options || {}, request.previous);
+  }
 
+  // _load in src/style/style.ts: the style the transform returns, if one was
+  // given, is validated, and one that fails is reported and never loads.
+  // Otherwise its sources, sprite, glyphs, layers, sky and terrain replace
+  // whatever the previous style held, and `styledata` and `style.load` fire.
+  load(json, options = {}, previous = undefined) {
+    const next = options.transformStyle ? options.transformStyle(previous, json) : json;
+
+    if (options.validate !== false && this.reportStyleErrors(next)) {
+      return;
+    }
+
+    const { sources = {}, layers = [] } = next;
+
+    this.stylesheet = { ...next };
+    this.styleLoaded = true;
     this.sources = new Map(
       Object.entries(sources).map(([id, spec]) => [id, this.sourceObject(id, spec)]),
     );
-    this.layers = layers.map((layer) => ({ ...layer }));
-    this.terrain = null;
-    this.styleLoaded = true;
+    this.requestResources(next.sprite, next.glyphs);
+    this.layers = layers.map(copyLayer);
+    this.useTerrain(next.terrain);
+    this.fire("styledata", { dataType: "style" });
     this.fire("style.load");
   }
 
-  // MapLibre's diff: the current style, with the sources and layers added to
-  // it since it loaded, is compared with `style`. What `style` lacks goes,
-  // what it adds comes, a source it leaves unchanged stays the same object,
-  // and `style.load` fires, but only if anything changed. A change MapLibre
-  // cannot diff (a new sprite or glyphs) makes it rebuild instead; no test
-  // depends on that, so it is not modelled.
-  diff({ sources = {}, layers = [] } = {}) {
-    const current = Object.fromEntries(
-      Array.from(this.sources, ([id, source]) => [id, source.spec]),
-    );
-
-    if (
-      JSON.stringify(current) === JSON.stringify(sources) &&
-      JSON.stringify(this.layers) === JSON.stringify(layers)
-    ) {
-      return;
+  requestResources(sprite, glyphs) {
+    if (sprite) {
+      this.requests.push(["sprite", sprite]);
     }
 
-    this.sources = new Map(
-      Object.entries(sources).map(([id, spec]) => {
-        const kept = this.sources.get(id);
-        const same = kept && JSON.stringify(kept.spec) === JSON.stringify(spec);
-        return [id, same ? kept : this.sourceObject(id, spec)];
-      }),
-    );
-    this.layers = layers.map((layer) => ({ ...layer }));
-    this.fire("style.load");
+    if (glyphs) {
+      this.requests.push(["glyphs", glyphs]);
+    }
+  }
+
+  // The map's style as getStyle() and setState see it (serialize in
+  // src/style/style.ts): the stylesheet's top-level keys, each source and
+  // layer as it is now, and the terrain on the map. MapLibre leaves out
+  // `centerAltitude` and `roll`, so a diff sees a style that sets either as
+  // changing it.
+  serialize() {
+    if (!this.styleLoaded) {
+      return undefined;
+    }
+
+    const { centerAltitude: _altitude, roll: _roll, ...stylesheet } = this.stylesheet || {};
+    const style = {
+      ...stylesheet,
+      sources: Object.fromEntries(
+        Array.from(this.sources, ([id, source]) => [id, source.serialize()]),
+      ),
+      layers: this.layers.map(serializeLayer),
+      terrain: this.getTerrain() || undefined,
+    };
+
+    return withoutUndefined(style);
+  }
+
+  getStyle() {
+    return this.serialize();
   }
 
   // What MapLibre's style methods check first.
@@ -450,41 +507,253 @@ class FakeMap extends Evented {
     return this.layers.map((layer) => layer.id);
   }
 
+  // A GeoJSON source serializes with the data it has now, which setData
+  // changes (serialize in src/source/geojson_source.ts). Every other type
+  // modelled here serializes as it was given.
   sourceObject(id, spec) {
-    return {
+    const source = {
       type: spec.type,
       spec,
-      setData: (data) => this.record("setData", id, data),
+      data: spec.data,
+      serialize: () => (spec.type === "geojson" ? { ...spec, data: source.data } : { ...spec }),
+      setData: (data) => {
+        this.record("setData", id, data);
+        source.data = data;
+      },
       updateImage: (options) => this.record("updateImage", id, options),
     };
+
+    return source;
   }
 
   // --- style ---------------------------------------------------------------
 
-  // MapLibre diffs the new style against the current one, unless the options
-  // say `diff: false` or no style has loaded yet. Otherwise it builds a new
-  // style object, which holds no source, layer or image and takes no work
-  // until it has loaded; the terrain stays until then. A style given by URL
-  // is fetched first either way, and loadStyle() plays the response
-  // arriving. An object to diff is diffed at once.
-  setStyle(style, options) {
+  // setStyle in src/ui/map.ts: a map that has a style diffs the new one
+  // against it unless the options say `diff: false`, and otherwise builds a
+  // new style (updateStyle). The URL of a style to diff is fetched first, and
+  // loadStyle() plays its JSON arriving; a new setStyle drops the request. A
+  // style object is diffed at once (_diffStyle).
+  setStyle(style, options = {}) {
     this.record("setStyle", style, options);
 
-    if ((!options || options.diff !== false) && this.styleLoaded) {
+    if (options.diff !== false && this.hasStyle && style) {
       if (typeof style === "string") {
-        this.styleRequest = { diff: true };
+        this.styleRequest = { diff: true, style, options };
       } else {
-        this.diff(style);
+        this.styleRequest = null;
+        this.updateDiff(style, options);
       }
 
+      return this;
+    }
+
+    this.updateStyle(style, options);
+    return this;
+  }
+
+  // _updateDiff in src/ui/map.ts: a diff setState throws for, because the
+  // style has not loaded or the diff holds a change MapLibre has no operation
+  // for, rebuilds the style from scratch instead, with the same options, and
+  // a warning.
+  updateDiff(style, options) {
+    try {
+      this.setState(style, options);
+    } catch (error) {
+      this.warnings.push(
+        `Unable to perform style diff: ${error.message}.  Rebuilding the style from scratch.`,
+      );
+      this.updateStyle(style, options);
+    }
+  }
+
+  // _updateStyle in src/ui/map.ts: the style object is replaced by a new one,
+  // which holds no source, layer or image and takes no work until it has
+  // loaded; the terrain stays until then. Its loadURL or loadJSON fires
+  // `styledataloading` at once (src/style/style.ts). A transform is handed
+  // the style as it was before the change, so with one MapLibre first waits
+  // for a style that has not loaded to load. (It waits on the style object's
+  // own `style.load`, which reaches the style's listeners before the map's;
+  // here it is a listener of the map like any other.)
+  updateStyle(style, options = {}) {
+    this.styleRequest = null;
+
+    if (options.transformStyle && this.hasStyle && !this.styleLoaded) {
+      this.once("style.load", () => this.updateStyle(style, options));
       return;
     }
 
+    const previous = options.transformStyle ? this.serialize() : undefined;
+
+    this.hasStyle = true;
     this.styleLoaded = false;
-    this.styleRequest = { diff: false };
     this.sources = new Map();
     this.layers = [];
     this.images = new Map();
+    this.styleRequest = { diff: false, style, options, previous };
+    this.fire("styledataloading", { dataType: "style" });
+  }
+
+  // setState in src/style/style.ts. The transform, if one was given, is handed
+  // the style as serialize() describes it. A style that fails validation is
+  // reported and changes nothing. The diff of the two (diff in the style
+  // spec's src/diff.ts) becomes operations, and a command with none is thrown
+  // before any operation runs (_getOperationsToPerform). A diff with nothing
+  // to do changes nothing and fires nothing. Otherwise the operations run, the
+  // style keeps its images, and `style.load` fires.
+  setState(nextState, options = {}) {
+    this.checkLoaded();
+
+    const serialized = this.serialize();
+    let next = options.transformStyle ? options.transformStyle(serialized, nextState) : nextState;
+
+    if (options.validate !== false && this.reportStyleErrors(next)) {
+      return false;
+    }
+
+    next = structuredClone(next);
+    const { operations, unimplemented } = this.styleOperations(serialized, next);
+
+    if (unimplemented.length > 0) {
+      throw new Error(`Unimplemented: ${unimplemented.join(", ")}.`);
+    }
+
+    if (operations.length === 0) {
+      return false;
+    }
+
+    operations.forEach((operation) => operation());
+    this.stylesheet = next;
+    this.fire("style.load", { style: this });
+    return true;
+  }
+
+  // The operations setState runs to turn `before` into `after`, and the
+  // commands of the diff it has none for. Only what the runtime can observe is
+  // modelled: which sources and layers stay the same objects, the layer stack,
+  // the sprite and glyphs requested, the terrain and the sky. The diff ignores
+  // the camera keys, `name`, `metadata` and a layer's `metadata`. MapLibre
+  // moves a layer by removing it and adding it again, and changes a layer's
+  // paint or layout on the same object; here a layer stays the same object
+  // exactly when nothing about it changed.
+  styleOperations(before, after) {
+    const operations = [];
+    const unimplemented = [];
+
+    if (!deepEqual(before.version, after.version)) {
+      return { operations, unimplemented: ["setStyle"] };
+    }
+
+    if (!deepEqual(before.centerAltitude, after.centerAltitude)) {
+      unimplemented.push("setCenterAltitude");
+    }
+
+    if (!deepEqual(before.sprite, after.sprite)) {
+      operations.push(() => this.requestResources(after.sprite, null));
+    }
+
+    if (!deepEqual(before.glyphs, after.glyphs)) {
+      operations.push(() => this.requestResources(null, after.glyphs));
+    }
+
+    ["state", "font-faces", "transition", "light", "sky", "projection"].forEach((key) => {
+      if (!deepEqual(before[key], after[key])) {
+        operations.push(() => {});
+      }
+    });
+
+    // Terrain is turned off before the sources change, and on once they have.
+    const terrainChanged = !deepEqual(before.terrain, after.terrain);
+
+    if (terrainChanged && !after.terrain) {
+      operations.push(() => this.useTerrain(null));
+    }
+
+    const beforeSources = before.sources || {};
+    const afterSources = after.sources || {};
+    const replaced = new Set();
+    const sources = new Map();
+
+    Object.entries(afterSources).forEach(([id, spec]) => {
+      const kept = this.sources.get(id);
+
+      if (kept && deepEqual(beforeSources[id], spec)) {
+        sources.set(id, kept);
+      } else if (kept && dataOnlyChanged(beforeSources[id], spec)) {
+        sources.set(id, kept);
+        operations.push(() => {
+          kept.data = spec.data;
+        });
+      } else {
+        replaced.add(id);
+        sources.set(id, this.sourceObject(id, spec));
+      }
+    });
+
+    const removedSources = Object.keys(beforeSources).filter((id) => !(id in afterSources));
+
+    if (replaced.size > 0 || removedSources.length > 0) {
+      operations.push(() => {
+        this.sources = sources;
+      });
+    }
+
+    const layers = (after.layers || []).map((layer) => {
+      const kept = this.getLayer(layer.id);
+      const unchanged =
+        kept && !replaced.has(layer.source) && sameLayer(serializeLayer(kept), layer);
+
+      return unchanged ? kept : copyLayer(layer);
+    });
+
+    const stackChanged =
+      layers.length !== this.layers.length || layers.some((layer, at) => layer !== this.layers[at]);
+
+    if (stackChanged) {
+      operations.push(() => {
+        this.layers = layers;
+      });
+    }
+
+    if (terrainChanged && after.terrain) {
+      operations.push(() => this.useTerrain(after.terrain));
+    }
+
+    return { operations, unimplemented };
+  }
+
+  // The checks of MapLibre's style validation that matter here
+  // (validateStyleAndEmit in src/style/validate_style.ts): every layer's
+  // source is in the style, and a layer on a vector source names its
+  // `source-layer`. Each failure is reported as an error, and the result says
+  // whether there was one.
+  reportStyleErrors(style) {
+    const sources = style.sources || {};
+    const errors = (style.layers || [])
+      .map((layer) => {
+        if (layer.type === "background" || typeof layer.source !== "string") {
+          return null;
+        }
+
+        if (!sources[layer.source]) {
+          return `layers.${layer.id}: source "${layer.source}" not found`;
+        }
+
+        if (sources[layer.source].type === "vector" && !layer["source-layer"]) {
+          return `layers.${layer.id}: layer "${layer.id}" must specify a "source-layer"`;
+        }
+
+        return null;
+      })
+      .filter(Boolean);
+
+    errors.forEach((message) => this.reportError(new Error(message)));
+    return errors.length > 0;
+  }
+
+  // The terrain a style or a diff puts on the map, without going through
+  // setTerrain, which records a call the runtime made.
+  useTerrain(terrain) {
+    this.terrain = terrain ? { options: terrain, source: this.sources.get(terrain.source) } : null;
   }
 
   // A source id that is taken is thrown (addSource in src/style/style.ts).
@@ -830,9 +1099,27 @@ class FakeMap extends Evented {
     this.images.delete(id);
   }
 
+  // A sky with nothing new in it changes nothing (setSky in
+  // src/style/style.ts). A new one becomes the stylesheet's.
   setSky(sky) {
     this.record("setSky", sky);
     this.checkLoaded();
+
+    const current = this.getSky();
+
+    if (!sky && !current) {
+      return;
+    }
+
+    if (sky && current && Object.keys(sky).every((key) => deepEqual(sky[key], current[key]))) {
+      return;
+    }
+
+    this.stylesheet = { ...this.stylesheet, sky };
+  }
+
+  getSky() {
+    return this.stylesheet ? this.stylesheet.sky : undefined;
   }
 
   // --- overlays ------------------------------------------------------------
@@ -1166,6 +1453,67 @@ function boundsOf(value) {
         [value[2], value[3]],
       ]
     : value.map((corner) => [lngLatOf(corner).lng, lngLatOf(corner).lat]);
+}
+
+// A layer as the map keeps it, with paint and layout objects of its own for
+// the setters to change.
+function copyLayer(layer) {
+  return { ...layer, paint: { ...layer.paint }, layout: { ...layer.layout } };
+}
+
+// A layer as MapLibre serializes it (serialize in src/style/style_layer.ts):
+// no key that is undefined, and no empty paint or layout.
+function serializeLayer(layer) {
+  const { paint, layout, ...rest } = layer;
+  return withoutUndefined({ ...rest, layout: nonEmpty(layout), paint: nonEmpty(paint) });
+}
+
+function nonEmpty(properties) {
+  const set = withoutUndefined(properties || {});
+  return Object.keys(set).length > 0 ? set : undefined;
+}
+
+function withoutUndefined(object) {
+  return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
+}
+
+// Whether the diff leaves a layer as it is: it ignores the layer's
+// `metadata`, and an empty paint or layout is no paint or layout.
+function sameLayer(a, b) {
+  const { metadata: _a, ...left } = serializeLayer(a);
+  const { metadata: _b, ...right } = serializeLayer(b);
+  return deepEqual(left, right);
+}
+
+// Whether a GeoJSON source changed in its `data` alone, which the diff applies
+// with setGeoJSONSourceData (canUpdateGeoJSON in the style spec's src/diff.ts).
+function dataOnlyChanged(before, after) {
+  return (
+    before.type === "geojson" &&
+    after.type === "geojson" &&
+    deepEqual({ ...before, data: null }, { ...after, data: null })
+  );
+}
+
+// The style spec's deepEqual (src/util/deep_equal.ts): arrays item by item,
+// objects key by key in any order, anything else by identity.
+function deepEqual(a, b) {
+  if (Array.isArray(a)) {
+    return (
+      Array.isArray(b) && a.length === b.length && a.every((item, at) => deepEqual(item, b[at]))
+    );
+  }
+
+  if (typeof a === "object" && a !== null && b !== null) {
+    if (typeof b !== "object" || Array.isArray(b)) {
+      return false;
+    }
+
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every((key) => deepEqual(a[key], b[key]));
+  }
+
+  return a === b;
 }
 
 export { FakeMap as Map };
