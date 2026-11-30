@@ -53,8 +53,7 @@ defmodule HoloMap.MapTest do
                "center" => [-70.66, 19.45],
                "zoom" => 11,
                "bearing" => 20,
-               "pitch" => 45,
-               "workerUrl" => "/assets/maplibre-gl-worker.mjs"
+               "pitch" => 45
              }
     end
 
@@ -97,10 +96,9 @@ defmodule HoloMap.MapTest do
     test "omits props that were never set" do
       spec = spec_for(render(HoloMap.Map, cid: "m", style: "s.json"), "map")
 
-      # `workerUrl` is the one option with a non-nil default: MapLibre's own
-      # resolution of its worker file breaks once the library is bundled, so
-      # the path is always sent.
-      assert Map.keys(spec) == ["style", "workerUrl"]
+      # Without `worker_url` the runtime picks the default worker URL, so that
+      # it can carry the version of the MapLibre the page loaded.
+      assert Map.keys(spec) == ["style"]
     end
 
     test "the worker url can be pointed elsewhere" do

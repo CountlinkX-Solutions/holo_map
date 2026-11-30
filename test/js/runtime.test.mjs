@@ -132,18 +132,20 @@ afterEach(() => {
 });
 
 describe("boot", () => {
-  test("constructs MapLibre from the map definition, with the worker URL set apart", () => {
+  test("constructs MapLibre from the map definition", () => {
     const { map, container } = mountMap({
-      spec: {
-        style: STYLE,
-        center: [-69.9, 18.5],
-        zoom: 6,
-        workerUrl: "/assets/maplibre-gl-worker.mjs",
-      },
+      spec: { style: STYLE, center: [-69.9, 18.5], zoom: 6 },
     });
 
     assert.deepEqual(map.options, { style: STYLE, center: [-69.9, 18.5], zoom: 6, container });
-    assert.equal(maplibre.workerUrl, "/assets/maplibre-gl-worker.mjs");
+  });
+
+  // No map in this file names a worker URL, so the first one to boot sets the
+  // default for the page. test/js/worker.test.mjs covers a URL the map names.
+  test("points MapLibre at the default worker URL, versioned by the MapLibre that loaded", () => {
+    mountMap();
+
+    assert.equal(maplibre.workerUrl, "/assets/maplibre-gl-worker.mjs?v=6.19.0");
   });
 
   test("makes the live map reachable through instance/1", () => {

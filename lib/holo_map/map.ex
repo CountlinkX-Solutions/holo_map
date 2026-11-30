@@ -40,6 +40,16 @@ defmodule HoloMap.Map do
   [Installation guide](installation.html) has the copy step, and `worker_url`
   overrides the path if the worker lives elsewhere.
 
+  The default URL carries the version of the MapLibre the page loaded as a `v`
+  query parameter, `/assets/maplibre-gl-worker.mjs?v=6.19.0` on 6.19.0, as
+  MapLibre's own default has since 6.13.0. Upgrading `maplibre-gl` therefore
+  changes the URL, and no cache can hand the new library the old worker.
+  `Plug.Static` ignores the query and serves the file; a CDN in front of it
+  has to keep the query in its cache key. A `worker_url` you set is used as
+  it is, with nothing added: put a version or a content hash in it, or serve
+  the file with headers that make browsers revalidate it, as `Plug.Static`'s
+  default `ETag` without a `max-age` does.
+
   ## Declarative camera versus animated camera
 
   `center`, `zoom`, `bearing` and `pitch` are state. Changing one jumps the
@@ -68,7 +78,7 @@ defmodule HoloMap.Map do
   | `drag_rotate` / `drag_pan` / `scroll_zoom` / `double_click_zoom` / `box_zoom` / `keyboard` / `touch_zoom_rotate` | boolean | Individual interaction handlers |
   | `antialias` / `pixel_ratio` / `fade_duration` / `render_world_copies` / `bearing_snap` / `track_resize` / `pitch_with_rotate` / `max_tile_cache_size` / `local_ideograph_font_family` / `validate_style` / `locale` | various | Passed straight through to MapLibre |
   | `options` | map | Raw MapLibre constructor options, merged last. Keys must be MapLibre's own camelCase names: `options={%{"maxCanvasSize" => [2048, 2048]}}` |
-  | `worker_url` | string | Where the application serves `maplibre-gl-worker.mjs`. Default `"/assets/maplibre-gl-worker.mjs"`. See below |
+  | `worker_url` | string | Where the application serves `maplibre-gl-worker.mjs`. Default `"/assets/maplibre-gl-worker.mjs?v=<MapLibre version>"`. See below |
   | `class` | string | CSS classes for the wrapper element |
   | `height` / `width` | string | Inline size for the canvas. `nil` opts out and leaves sizing to CSS |
 
@@ -189,7 +199,8 @@ defmodule HoloMap.Map do
   prop :pixel_ratio, :any, default: nil
   prop :validate_style, :any, default: nil
   prop :locale, :any, default: nil
-  prop :worker_url, :string, default: "/assets/maplibre-gl-worker.mjs"
+  # nil leaves the URL to the browser runtime, which adds MapLibre's version.
+  prop :worker_url, :string, default: nil
 
   prop :options, :map, default: %{}
   prop :class, :string, default: nil

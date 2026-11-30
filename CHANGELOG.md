@@ -22,13 +22,23 @@ can break an application that upgrades are marked **Breaking** below.
   worker is self-contained and that file is empty, kept by MapLibre only until
   its next major version. Remove both from the copy step. An application pinned
   below 6.13.0 still serves `maplibre-gl-shared.mjs` next to the worker.
+- **Breaking:** `HoloMap.Map`'s default `worker_url` now carries the version
+  of the MapLibre the page loaded as a `v` query parameter,
+  `/assets/maplibre-gl-worker.mjs?v=6.19.0` on 6.19.0, as MapLibre's own
+  default has since 6.13.0, so a browser or proxy can no longer keep serving
+  the worker of an earlier release after an upgrade. The browser runtime reads
+  the version from MapLibre's `getVersion()`. `Plug.Static` ignores the query
+  and needs no change; anything that matches the worker's full URL, such as a
+  rewrite rule or a CDN cache key, must allow the query. `worker_url={nil}`
+  now selects this default, where it used to leave MapLibre's own resolution
+  in place, which fails once Hologram bundles MapLibre. A `worker_url` the
+  application sets is used as it is, with nothing added.
 - The `HoloMap.Map` and Installation guide text on a worker that fails to load
   now matches MapLibre 6.11.0 and later, which reports it through the map's
   `error` event. `on_error` receives it with the message "Worker failed to
   load. Check that the worker URL is correct.", and a map without `on_error`
   leaves MapLibre to log it to the console. The earlier text said nothing
   reports it.
-
 - **Breaking:** `HoloMap` now requires Hologram `~> 0.12.11`, that is 0.12.11
   or a later 0.12 release, and is tested on 0.12.11. Hologram 0.11 is no longer
   supported. The previous requirement, `~> 0.11`, accepted every release up to

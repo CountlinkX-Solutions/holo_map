@@ -106,12 +106,25 @@ defp copy_static_assets(_args) do
 end
 ```
 
-`HoloMap.Map` defaults `worker_url` to `"/assets/maplibre-gl-worker.mjs"`. If
-the worker lives elsewhere, set the prop:
+`HoloMap.Map` defaults `worker_url` to `"/assets/maplibre-gl-worker.mjs"`,
+with the version of the MapLibre the page loaded as a `v` query parameter:
+`/assets/maplibre-gl-worker.mjs?v=6.19.0` on 6.19.0, as MapLibre's own default
+URL has since 6.13.0. Upgrading `maplibre-gl` changes the URL, so no browser or
+proxy cache can hand the new library the old worker. `Plug.Static` ignores the
+query and serves the file; a CDN in front of it has to keep the query in its
+cache key.
+
+If the worker lives elsewhere, set the prop:
 
 ```elixir
 <HoloMap.Map cid="explorer" style={@style} worker_url="/static/js/maplibre-gl-worker.mjs" />
 ```
+
+A URL you set is used as it is, with nothing added, so keeping a stale worker
+out of caches is then up to you: put a version or a content hash in the URL,
+or serve the file with headers that make browsers revalidate it, as the
+`ETag` and the `cache-control: public` without a `max-age` that `Plug.Static`
+sends by default do.
 
 MapLibre releases before 6.13.0 split the worker in two: it imports
 `maplibre-gl-shared.mjs` by relative path, so an application pinned to one of
