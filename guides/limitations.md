@@ -32,23 +32,28 @@ The markup still renders and restyles normally on re-render. Only the bindings
 are inert. For genuinely interactive content, put it outside the map and drive
 it from state.
 
-## Raw HTML must arrive through an expression
+## Literal HTML attributes are decoded, not escaped
 
-Hologram HTML-escapes literal text attributes before a component ever sees them.
-So this renders visible `<b>` characters:
-
-```elixir
-<HoloMap.Popup id="p" lng_lat={@coords} html="<b>hi</b>" />   <!-- escaped -->
-```
-
-and this does not:
+A literal text attribute reaches a component as written, so both of these
+render a bold "hi":
 
 ```elixir
-<HoloMap.Popup id="p" lng_lat={@coords} html={@html} />       <!-- fine -->
+<HoloMap.Popup id="p" lng_lat={@coords} html="<b>hi</b>" />
+<HoloMap.Popup id="p" lng_lat={@coords} html={@html} />
 ```
 
-Slot content has no such caveat. This applies to `HoloMap.Popup`'s `html` and
-`HoloMap.Marker`'s `popup_html`.
+Hologram decodes character references in a literal attribute before the
+component sees it, as a browser does, so `html="&lt;b&gt;"` arrives as the
+markup `<b>` as well. To show those characters as text, pass the escaped string
+as an expression, which Hologram leaves as it is:
+
+```elixir
+<HoloMap.Popup id="p" lng_lat={@coords} html={"&lt;b&gt;"} />
+```
+
+This applies to `HoloMap.Popup`'s `html` and `HoloMap.Marker`'s `popup_html`.
+Hologram 0.11 escaped literal attributes instead, so there `html="<b>hi</b>"`
+rendered the characters `<b>hi</b>`.
 
 ## Bare boolean attributes
 
@@ -80,13 +85,13 @@ It works, and it is not free. Put frequently-changing data in `data`.
 ## MapLibre is bundled once per page
 
 Hologram builds one JavaScript bundle per page, and a page that uses `HoloMap`
-carries its own copy of MapLibre, around 1 MB minified and 0.26 MB gzipped. Five
-map pages are five distinct downloads.
+carries its own copy of MapLibre, around 1.1 MB minified and 0.28 MB gzipped.
+Five map pages are five distinct downloads.
 
 This is Hologram's bundling model, not something the library can change. It is
 also not as bad as it sounds: a visitor only downloads the pages they actually
-visit, and each is content-hash named and so cacheable forever. But it does make
-compression and cache headers matter more than usual. See
+visit, and Hologram serves each one compressed and cached for good, since every
+bundle is named by its content hash. See
 [Installation](installation.html#serving-the-bundles).
 
 ## No `HoloMap` styling of its own
@@ -124,6 +129,9 @@ tracks what is available. Anything in a template expression or an action runs in
 the browser and is subject to it.
 
 ## Things Hologram does not offer yet
+
+As of Hologram 0.12.11, a component has `init`, `action`, `command` and
+`template`, and nothing else.
 
 - **No "props changed" hook.** This is the whole reason for the DOM definition
   protocol described in [Architecture](architecture.html).

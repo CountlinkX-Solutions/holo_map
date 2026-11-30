@@ -67,10 +67,11 @@ defmodule HoloMap.ControlTest do
 
   test "an invalid position is rejected by name" do
     # MapLibre would otherwise throw from inside addControl, naming neither the
-    # control nor the prop that was wrong.
-    assert_raise ArgumentError, ~r/invalid position "middle" for the navigation control/, fn ->
-      render_def(HoloMap.Control.Navigation, position: "middle")
-    end
+    # control nor the prop that was wrong. Hologram checks the prop's `values:`
+    # as it renders, before the template runs.
+    assert_raise Hologram.PropError,
+                 ~r/prop "position" of component "HoloMap.Control.Navigation" must be one of .*, got: "middle"/,
+                 fn -> render_def(HoloMap.Control.Navigation, position: "middle") end
   end
 
   test "controls require a surrounding map" do
@@ -120,25 +121,24 @@ defmodule HoloMap.NewControlTest do
     end
 
     test "requires a source, since MapLibre's constructor does" do
-      # A missing `required:` prop surfaces as a KeyError from the template's
-      # variable lookup, not as Hologram.PropError. Hologram catches it at
-      # compile time for a literal call site in a template; reached any other
-      # way — a spread, a dynamic tag, a programmatic render like this one —
-      # this is the shape the failure takes.
-      assert_raise KeyError, ~r/key :source not found/, fn ->
-        render_def(HoloMap.Control.Terrain, [])
-      end
+      # Hologram's compiler rejects a missing `required:` prop at a literal call
+      # site in a template with Hologram.CompileError. Reached any other way (a
+      # spread, a dynamic tag, a programmatic render like this one), the
+      # renderer raises Hologram.PropError as it renders.
+      assert_raise Hologram.PropError,
+                   ~r/component "HoloMap.Control.Terrain" is missing required prop "source"/,
+                   fn -> render_def(HoloMap.Control.Terrain, []) end
     end
   end
 
   test "both reject an invalid position by name" do
-    assert_raise ArgumentError, ~r/invalid position "middle" for the globe control/, fn ->
-      render_def(HoloMap.Control.Globe, position: "middle")
-    end
+    assert_raise Hologram.PropError,
+                 ~r/prop "position" of component "HoloMap.Control.Globe" must be one of .*, got: "middle"/,
+                 fn -> render_def(HoloMap.Control.Globe, position: "middle") end
 
-    assert_raise ArgumentError, ~r/invalid position "middle" for the terrain control/, fn ->
-      render_def(HoloMap.Control.Terrain, source: "dem", position: "middle")
-    end
+    assert_raise Hologram.PropError,
+                 ~r/prop "position" of component "HoloMap.Control.Terrain" must be one of .*, got: "middle"/,
+                 fn -> render_def(HoloMap.Control.Terrain, source: "dem", position: "middle") end
   end
 
   test "both require a surrounding map" do

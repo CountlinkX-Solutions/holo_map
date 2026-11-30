@@ -37,13 +37,13 @@ defmodule HoloMap.Popup do
   | `subpixel_positioning` | boolean | Position on fractional pixels |
 
 
-  > #### Raw HTML must arrive through an expression {: .info}
+  > #### A literal `html` attribute is markup {: .info}
   >
-  > Hologram HTML-escapes literal text attributes before they ever reach a
-  > component, so `html="<b>hi</b>"` written directly in a template
-  > arrives as the *characters* `<b>hi</b>` and renders as visible text. Pass
-  > it as an expression instead (`html={@html}`, or a value from state)
-  > and the markup survives. Slot content has no such caveat.
+  > `html="<b>hi</b>"` written directly in a template and `html={@html}`
+  > both reach MapLibre as markup. Hologram decodes character references in
+  > a literal attribute first, as a browser does, so `html="&lt;b&gt;"` is
+  > the markup `<b>` too. To show those characters as text, pass the escaped
+  > string as an expression: `html={"&lt;b&gt;"}`.
 
   ## Closing with the built-in button
 

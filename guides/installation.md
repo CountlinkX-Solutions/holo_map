@@ -10,7 +10,7 @@ npm-installs only its own. A library has no way to reach into either.
 
 ## Prerequisites
 
-Hologram 0.11 sets the floor, and it is a high one:
+Hologram 0.12 sets the floor, and it is a high one:
 
 | | Minimum |
 | --- | --- |
@@ -38,11 +38,16 @@ $ sudo apt install inotify-tools     # Debian/Ubuntu
 ```elixir
 def deps do
   [
-    {:hologram, "~> 0.11"},
+    {:hologram, "~> 0.12.10"},
     {:holo_map, "~> 0.1"}
   ]
 end
 ```
+
+`HoloMap` supports Hologram 0.12.10 and later 0.12 releases, and is tested on
+0.12.11. Hologram is not yet at 1.0, and a minor release can change behaviour
+the library depends on, as 0.12 did for prop validation and attribute escaping.
+The requirement therefore stops below 0.13.
 
 Follow Hologram's own [installation guide](https://hologram.page/docs/installation)
 for the compiler entry, the router plug, the static path and the formatter, all
@@ -122,77 +127,32 @@ Or, if your application has a CSS pipeline, import it there instead:
 ## Serving the bundles
 
 MapLibre is a big library, and Hologram builds **one bundle per page**. A page
-that uses `HoloMap` therefore carries its own copy, around 1 MB minified, and
-five such pages are five distinct 1 MB downloads, not one cached download reused
-five times. That is inherent to Hologram's page-bundle model, not something this
-library can avoid.
+that uses `HoloMap` therefore carries its own copy, around 1.1 MB minified and
+0.28 MB gzipped, and five such pages are five distinct downloads, not one cached
+download reused five times. That is inherent to Hologram's page-bundle model,
+not something this library can avoid.
 
-What it does mean is that the three settings below matter more here than in a
-typical Phoenix application. In this demo they take a six-page tour from
-**8.5 MB to 2.8 MB**.
-
-### Compress the bundles
-
-Bandit and Cowboy both compress responses on the fly, but `Plug.Static` answers
-with `send_file/3` and a sendfile cannot be compressed in flight. So a 1.06 MB
-bundle goes out at 1.06 MB rather than the 0.26 MB it gzips to, a 4× cost that
-is easy to miss, because HTML responses from the same server *are* compressed.
-
-Pre-compress after every build and set `gzip: true`:
-
-```elixir
-defp gzip_static_assets(_args) do
-  for path <- Path.wildcard("priv/static/hologram/*.{js,map}") do
-    File.write!(path <> ".gz", :zlib.gzip(File.read!(path)))
-  end
-end
-```
-
-It has to run *after* the Hologram compiler, which rewrites
-`priv/static/hologram` on every build, and in `dev`/`test` that compiler is a
-no-op unless `HOLOGRAM_START=1` is set. `mix holo` sets it, but `mix holo`
-starts the server and never returns, so a gzip step ordered after it never
-runs and one ordered before it compresses the *previous* build. Force the
-compile yourself, then compress:
-
-```elixir
-defp build_bundles(_args) do
-  System.put_env("HOLOGRAM_START", "1")
-  Mix.Task.rerun("compile")
-end
-```
-
-Hologram does not delete a superseded bundle, so old `.gz` files linger next to
-bundles that no longer exist; clean the orphans in the same step.
-
-### Cache them forever
-
-Hologram names every bundle by content hash, so the bytes behind a given URL
-never change. `Plug.Static`'s default is `cache-control: public` with no
-`max-age`, which makes the browser revalidate on every navigation: cheap when
-it answers 304, and a full re-download whenever a proxy or a devtools
-"Disable cache" tick removes that conditional.
-
-Give the bundles their own `Plug.Static` so the policy does not leak onto
-unhashed filenames in `/assets`:
-
-```elixir
-plug Plug.Static,
-  at: "/hologram",
-  from: {:my_app, "priv/static/hologram"},
-  gzip: true,
-  cache_control_for_etags: "public, max-age=31536000, immutable"
-```
+Hologram 0.12 takes care of most of what that implies. Hologram's router serves
+the bundles from Hologram's own build directory, as the gzip copies its compiler
+writes next to them, and with `cache-control: public, max-age=31536000,
+immutable`, which is safe because every bundle is named by its content hash. The
+application needs no `Plug.Static` or compression step of its own for them.
 
 ### Do not serve sourcemaps in production
 
-esbuild writes a sourcemap beside every bundle, and they are about five times
-the size of the code, 28 MB across this demo. Only a browser with devtools open
+esbuild writes a sourcemap beside every bundle, and they are about four times
+the size of the code, 61 MB across this demo. Only a browser with devtools open
 requests one, so they cost nothing in normal use and everything the moment
-someone opens the network tab. Keep them in development, refuse them elsewhere:
+someone opens the network tab. Hologram's router serves them along with the
+bundles, so refuse them in a plug that comes before it in the endpoint, and
+keep them in development:
 
 ```elixir
 plug :reject_sourcemaps
+
+# ...
+
+plug Hologram.Router
 
 defp reject_sourcemaps(conn, _opts) do
   if String.ends_with?(conn.request_path, ".map") and
@@ -204,7 +164,7 @@ defp reject_sourcemaps(conn, _opts) do
 end
 ```
 
-`demo/lib/demo_web/endpoint.ex` has all three wired up if you want a reference.
+`demo/lib/demo_web/endpoint.ex` has this wired up if you want a reference.
 
 ## Umbrella projects
 
@@ -246,7 +206,7 @@ with no countries in it, step 3 is the one to revisit.
 | Background renders, no tiles ever, clean console | The worker is not being served, see step 3 |
 | Nothing at all, container has zero height | `height` was set to `nil` without CSS taking over |
 | `boolean expected, string found` from MapLibre | A boolean prop this library does not yet coerce. Pass `={true}` explicitly and please report it |
-| `Hologram.PropError` naming a `HoloMap` component | A required prop is missing at that call site |
+| `Hologram.PropError` naming a `HoloMap` component | A required prop is missing at that call site, or a prop such as a control's `position` has a value the component does not accept |
 | `a HoloMap definition component was rendered outside a <HoloMap.Map>` | A source, layer, marker, popup or control is not nested inside a map |
 | `mix holo` exits with `MatchError` on `:ignore` | The filesystem watcher is missing, see Prerequisites |
 | Browser cannot reach `localhost` but `curl` can | The endpoint is listening on IPv4 only while `localhost` resolves to `::1` |

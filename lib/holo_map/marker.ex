@@ -38,13 +38,14 @@ defmodule HoloMap.Marker do
   | `popup_options` | map | Options for that popup, in `HoloMap.Popup`'s vocabulary. String keys reach MapLibre unchanged |
 
 
-  > #### Raw HTML must arrive through an expression {: .info}
+  > #### A literal `popup_html` attribute is markup {: .info}
   >
-  > Hologram HTML-escapes literal text attributes before they ever reach a
-  > component, so `popup_html="<b>hi</b>"` written directly in a template
-  > arrives as the *characters* `<b>hi</b>` and renders as visible text. Pass
-  > it as an expression instead (`popup_html={@html}`, or a value from state)
-  > and the markup survives. Slot content has no such caveat.
+  > `popup_html="<b>hi</b>"` written directly in a template and
+  > `popup_html={@html}` both reach MapLibre as markup. Hologram decodes
+  > character references in a literal attribute first, as a browser does, so
+  > `popup_html="&lt;b&gt;"` is the markup `<b>` too. To show those
+  > characters as text, pass the escaped string as an expression:
+  > `popup_html={"&lt;b&gt;"}`.
 
   ## Events
 

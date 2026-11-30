@@ -132,20 +132,27 @@ jobs:
 
       # In dev and test the Hologram compiler is a no-op unless HOLOGRAM_START
       # is set, so a plain compile would never transpile a component.
+      #
+      # Hologram writes the bundles to its own build directory and skips a
+      # compile when nothing it was built from has changed, which is the case
+      # whenever the cache restores a build of the same tree. The bundles that
+      # directory lists are part of that record, so removing them makes this
+      # run build every page again.
       - name: Compile, Hologram compiler included
         run: |
+          rm -rf _build/dev/lib/hologram/priv/static
           touch "$RUNNER_TEMP/compile-started"
           mix compile --warnings-as-errors
         env:
           HOLOGRAM_START: "1"
         working-directory: demo
 
-      # Bundles land where the endpoint serves them from, and every Hologram
-      # compile rewrites them, so a bundle older than the compile step is a
-      # leftover restored from the cache, not proof that this run built it.
+      # Hologram.Router serves the bundles from Hologram's own build directory.
+      # A bundle older than the compile step is a leftover restored from the
+      # cache, not proof that this run built it.
       - name: The Hologram compiler wrote page bundles
         run: |
-          dir=_build/dev/lib/demo/priv/static/hologram
+          dir=_build/dev/lib/hologram/priv/static
           written=0
           if [ -d "$dir" ]; then
             written=$(find "$dir" -name 'page-*.js' -newer "$RUNNER_TEMP/compile-started" | wc -l)

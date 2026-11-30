@@ -10,7 +10,7 @@ A map library needs three hooks from its framework:
 2. **Update**: push every prop change into that long-lived object.
 3. **Unmount**: call `map.remove()` and release the WebGL context.
 
-Hologram 0.11 offers one and a half. `init/2` and `init/3` run once per
+Hologram 0.12 offers one and a half. `init/2` and `init/3` run once per
 component instance, and `put_action/2` can schedule client-side work from there
 which covers mount. There is no "props changed" hook and no unmount hook. And
 JavaScript interop runs **only inside action handlers**: it is a no-op during

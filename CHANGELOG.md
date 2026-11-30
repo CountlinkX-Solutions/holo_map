@@ -6,6 +6,29 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- `HoloMap` now requires Hologram `~> 0.12.10`, that is 0.12.10 or a later
+  0.12 release, and is tested on 0.12.11. Hologram 0.11 is no longer
+  supported. The previous requirement, `~> 0.11`, accepted every release up to
+  1.0, including minor releases nothing had tested.
+- A literal `html` attribute on `HoloMap.Popup`, or `popup_html` on
+  `HoloMap.Marker`, now reaches MapLibre as markup, with its character
+  references decoded, the same as a value passed as an expression. Hologram
+  0.11 escaped literal attributes, which is why the documentation said raw HTML
+  had to arrive through an expression. To show markup characters as text, pass
+  the escaped string as an expression.
+- An invalid control `position`, or a missing required prop such as
+  `HoloMap.Control.Terrain`'s `source` or `HoloMap.Image`'s `url`, now raises
+  `Hologram.PropError` from Hologram's renderer, naming the component and the
+  prop, instead of `ArgumentError` or `KeyError`.
+- The Installation guide no longer asks for a `Plug.Static` and a gzip step for
+  the Hologram bundles. Hologram 0.12 writes them to its own build directory,
+  removes `priv/static/hologram`, and serves them compressed and cached from
+  its own router, so an application that followed the earlier guide can drop
+  both. Refusing sourcemaps outside development still needs a plug placed
+  before `plug Hologram.Router` in the endpoint.
+
 ## [0.1.1] - 2026-11-26
 
 ### Fixed
