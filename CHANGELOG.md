@@ -63,6 +63,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   state, whether MapLibre diffs it or builds it from scratch, so the values
   hold through a style change. The Getting started guide's new section, Many
   layers from one value, shows the pattern.
+- `HoloMap.Map` takes `projection`: `"mercator"`, `"globe"`,
+  `"vertical-perspective"` or an expression that picks one by zoom. It wins
+  over the style's own projection. It is put in place once the first style
+  has loaded and as it changes, with `setProjection` and no style reload, and
+  a style change keeps it, whether MapLibre diffs the new style or builds it
+  from scratch. Set back to `nil`, the style's own projection returns.
+  `HoloMap.Control.Globe` switches it until the prop or the style changes.
+  MapLibre keeps an expression's projection when asked for `"globe"` after
+  it; the browser runtime puts mercator in between, unreported, so the prop
+  switches to a real globe.
+- `on_projection_transition` on `HoloMap.Map` reports each projection MapLibre
+  puts in place, including the first, a change to the prop and a click on
+  `HoloMap.Control.Globe`, with the camera and `projection`, the projection's
+  type as the prop takes it. A style the prop replaces the projection of
+  reports only the prop's, so writing the payload back into state never
+  echoes.
 
 ### Fixed
 

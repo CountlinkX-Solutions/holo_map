@@ -141,6 +141,59 @@ defmodule HoloMap.Map do
   Setting the global state fires no map event. `HoloMap.API.request/4` reads
   the state the map holds with `"getGlobalState"`.
 
+  ## Projection
+
+  `projection` picks how the map is drawn: `"mercator"`, `"globe"` or
+  `"vertical-perspective"`, or an expression that picks one, such as a globe
+  for world views that turns flat when the map zooms in on a city:
+
+      <HoloMap.Map cid="world" style={@style} projection={@projection}
+                   on_projection_transition={:projection_changed}>
+        <HoloMap.Control.Globe />
+      </HoloMap.Map>
+
+      projection={["step", ["zoom"], "vertical-perspective", 11, "mercator"]}
+
+  MapLibre has no projection option: the projection belongs to the style, and
+  a style may declare its own. The prop wins over the style's. It is put in
+  place once the first style has loaded, and as it changes, with MapLibre's
+  `setProjection`, without a style reload. A style change keeps it: MapLibre
+  is handed it in place of the new style's own when it diffs the new style,
+  and it is put in place again once a style built from scratch has loaded.
+  Set to `nil`, the projection goes back to the one the style declares, or to
+  mercator for a style that declares none. A map without the prop draws with
+  the style's projection, as MapLibre does.
+
+  `HoloMap.Control.Globe` switches the projection as the user clicks it. The
+  prop is put back only when its value changes, or the style does, as the
+  camera props are: a render that leaves it as it was leaves the user's
+  choice alone.
+
+  `on_projection_transition` reports each projection MapLibre puts in place:
+  the one the map starts with, once its first style has loaded, a change to
+  the prop, a click on `HoloMap.Control.Globe`, a style MapLibre diffs that
+  changes the projection, and every style built from scratch, which puts one
+  in place again. A style the prop replaces the projection of reports only
+  the prop's. Its payload is the camera, as for the other map
+  events, and `projection`, the projection's type as the prop takes it: a
+  name, or the expression. An action that writes it back into the state the
+  prop reads from changes nothing, and keeps that state in step with the
+  control:
+
+      def action(:projection_changed, params, component) do
+        put_state(component, :projection, params.projection)
+      end
+
+  A globe zooming in past an expression's switch, or past the zoom where
+  MapLibre's own `"globe"` turns flat, is not a new projection, and is not
+  reported.
+
+  `HoloMap.Terrain` and `HoloMap.Sky` stay through a change of projection.
+  MapLibre draws terrain on a globe too, without the fog it gives terrain on
+  a flat map, and logs "calculateFogMatrix is not supported on globe
+  projection." once when it does. The sky's `atmosphere_blend` is the glow
+  around a globe.
+
   ## Changing the style
 
   `style` applies as it changes, compared by value, so an inline style rendered
@@ -151,8 +204,8 @@ defmodule HoloMap.Map do
   and glyphs both styles use are not requested again. The components' layers
   keep their template order, a `before_id` names a layer of the new style, and
   each layer goes back to its props, losing whatever `HoloMap.API` set on it.
-  Images, terrain, sky, the feature state of the components' sources and the
-  `global_state` stay as they were. A new style the diff finds nothing to
+  Images, terrain, sky, the feature state of the components' sources, the
+  `global_state` and the `projection` stay as they were. A new style the diff finds nothing to
   change in leaves the map as it is, and one that fails MapLibre's validation
   is reported through `on_error`, or the browser console, and the map keeps
   the style it has.
@@ -166,7 +219,7 @@ defmodule HoloMap.Map do
   comes before the first style has loaded. The map then starts from an empty
   style, and the components' sources, layers, images, terrain and sky are
   declared again once it has loaded, over a style that starts with the
-  `global_state`. `HoloMap.API.set_style/3` with
+  `global_state`, and the `projection` is put in place again. `HoloMap.API.set_style/3` with
   `diff: false` asks for that on purpose. Either way, changes and `HoloMap.API`
   calls made while the style changes wait for it.
 
@@ -200,6 +253,7 @@ defmodule HoloMap.Map do
   | `antialias` | boolean | Build only | Ask the WebGL context for antialiasing, which smooths the edges of `fill-extrusion` layers. Sent as MapLibre's `canvasContextAttributes` |
   | `render_world_copies` | boolean | Applies | Draw the world again beyond 180 degrees of longitude. Default true |
   | `pixel_ratio` | number | Applies | Render at this ratio of canvas pixels to CSS pixels instead of the device's |
+  | `projection` | string or list | Applies | `"mercator"`, `"globe"`, `"vertical-perspective"` or an expression. Wins over the style's projection. `nil` returns to it. See [Projection](#module-projection) |
   | `global_state` | map | Applies | Values the style's `global-state` expressions read, by name. A name set to `nil` or taken out goes back to the style's default. See [Global state](#module-global-state) |
   | `fade_duration` / `bearing_snap` / `track_resize` / `pitch_with_rotate` / `max_tile_cache_size` / `local_ideograph_font_family` / `validate_style` / `locale` | various | Build only | Passed straight through to MapLibre |
   | `options` | map | Build only, but see above | Raw MapLibre constructor options, merged last. Keys must be MapLibre's own camelCase names: `options={%{"maxCanvasSize" => [2048, 2048]}}`. A `"canvasContextAttributes"` map given here is merged with `antialias`, and its keys win |
@@ -211,14 +265,15 @@ defmodule HoloMap.Map do
 
   `on_load`, `on_click`, `on_dbl_click`, `on_context_menu`, `on_mouse_move`,
   `on_move_start`, `on_move_end`, `on_zoom_end`, `on_rotate_end`,
-  `on_pitch_end`, `on_idle`, `on_error`.
+  `on_pitch_end`, `on_idle`, `on_error`, `on_projection_transition`.
 
   ## Events
 
   Handlers receive a payload with `center`, `zoom`, `bearing`, `pitch` and
-  `bounds`, plus `lng_lat` and `point` for pointer events, and `error` for
-  `on_error`: a map with the `message`, plus the `status` and `url` of a failed
-  request and the `source_id` of a source's error when MapLibre reports them.
+  `bounds`, plus `lng_lat` and `point` for pointer events, `projection` for
+  `on_projection_transition`, and `error` for `on_error`: a map with the
+  `message`, plus the `status` and `url` of a failed request and the
+  `source_id` of a source's error when MapLibre reports them.
   The one exception is a map MapLibre could not build, below.
 
       def action(:map_moved, params, component) do
@@ -312,7 +367,8 @@ defmodule HoloMap.Map do
     validate_style: "validateStyle",
     locale: "locale",
     worker_url: "workerUrl",
-    global_state: "globalState"
+    global_state: "globalState",
+    projection: "projection"
   ]
 
   prop :style, :any, required: true
@@ -353,6 +409,7 @@ defmodule HoloMap.Map do
   # nil leaves the URL to the browser runtime, which adds MapLibre's version.
   prop :worker_url, :string, default: nil
   prop :global_state, :map, default: nil
+  prop :projection, :any, default: nil
 
   prop :options, :map, default: %{}
   prop :class, :string, default: nil
@@ -371,6 +428,7 @@ defmodule HoloMap.Map do
   prop :on_pitch_end, :any, default: nil
   prop :on_idle, :any, default: nil
   prop :on_error, :any, default: nil
+  prop :on_projection_transition, :any, default: nil
 
   @impl Hologram.Component
   def init(props, component, server) do
@@ -444,6 +502,7 @@ defmodule HoloMap.Map do
             locale: @locale,
             worker_url: @worker_url,
             global_state: @global_state,
+            projection: @projection,
             options: @options
           })}
           data-hm-events={HoloMap.Def.events(
@@ -458,7 +517,8 @@ defmodule HoloMap.Map do
             rotateend: @on_rotate_end,
             pitchend: @on_pitch_end,
             idle: @on_idle,
-            error: @on_error
+            error: @on_error,
+            projectiontransition: @on_projection_transition
           )}
         ></div>
         <slot />
@@ -484,6 +544,7 @@ defmodule HoloMap.Map do
     |> Map.put(:center, Spec.lng_lat(props.center))
     |> Map.put(:max_bounds, Spec.bounds(props.max_bounds))
     |> Map.put(:global_state, global_state(props.global_state))
+    |> Map.put(:projection, projection(props.projection))
     |> Spec.take(@option_keys)
     |> Map.merge(options)
     |> Map.put("canvasContextAttributes", canvas_context_attributes(props.antialias, options))
@@ -517,6 +578,18 @@ defmodule HoloMap.Map do
   defp state_name(name) do
     raise ArgumentError,
           "expected a global_state name to be an atom or a string, got: #{inspect(name)}"
+  end
+
+  # The `type` of MapLibre's projection specification: a name such as
+  # "globe", or an expression that picks one, such as a `step` on the zoom.
+  defp projection(projection)
+       when is_nil(projection) or is_binary(projection) or is_list(projection),
+       do: projection
+
+  defp projection(other) do
+    raise ArgumentError,
+          "expected projection to be a projection name, such as \"globe\", or an expression, " <>
+            "got: #{inspect(other)}"
   end
 
   # MapLibre 5.0.0 moved `antialias` into `canvasContextAttributes`, the
