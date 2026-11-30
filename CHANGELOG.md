@@ -126,6 +126,13 @@ can break an application that upgrades are marked **Breaking** below.
   canvas's place in the tab order; turned back on, it turns on each handler
   whose own prop is not `false`. It leaves `cooperative_gestures` alone, as
   MapLibre does.
+- A change to a `HoloMap.Map` prop that MapLibre reads only while it builds
+  the map, such as `hash`, `fade_duration`, `antialias` or `locale`, was
+  dropped without a word, and nothing said which props those are. The props
+  table now marks each prop *build only* or *applies*, and a change to a build
+  only prop, or to a key of `options` that is not the name of an option that
+  applies, logs a console warning naming the MapLibre option, once for each
+  option on each map.
 - A change to `HoloMap.Map`'s `max_bounds` that left the camera outside the
   new bounds reached `on_move_start`, `on_move_end` and `on_zoom_end` as if the
   user had moved the map: since 6.18.0, MapLibre's `setMaxBounds` fires the

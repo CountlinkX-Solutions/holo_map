@@ -102,28 +102,41 @@ defmodule HoloMap.Map do
   applies once it is. `cooperative_gestures` stands apart, as in MapLibre:
   `interactive` leaves it as it is.
 
+  ## Props read only when the map is built
+
+  MapLibre reads some options only while it builds the map, and has no setter
+  to change them afterwards. The props table below marks them *build only*:
+  `hash`, `attribution_control`, `antialias`, `pitch_with_rotate`,
+  `fade_duration`, `bearing_snap`, `track_resize`, `max_tile_cache_size`,
+  `local_ideograph_font_family`, `validate_style`, `locale` and `worker_url`.
+  A change to one leaves the map as it was built, and the browser runtime logs
+  a console warning that names the MapLibre option, once for each option on
+  each map. A key of `options` is build only as well, unless it is the
+  MapLibre name of an option that applies as it changes, such as
+  `"maxBounds"`, which then applies as its prop does.
+
   ## Props
 
-  | Prop | Type | Notes |
-  | ---- | ---- | ----- |
-  | `style` | string or map | **Required.** Style URL or inline style object |
-  | `center` | `{lng, lat}` | Camera centre |
-  | `zoom` / `bearing` / `pitch` | number | Camera attitude |
-  | `min_zoom` / `max_zoom` / `min_pitch` / `max_pitch` | number | Camera constraints |
-  | `max_bounds` | bounds | Pan constraint, in any shape `HoloMap.Spec.bounds/1` accepts |
-  | `interactive` | boolean | `false` for a static, non-navigable map. See [Interaction](#module-interaction) |
-  | `hash` | boolean | Sync the camera to the URL fragment |
-  | `attribution_control` | boolean | MapLibre's built-in attribution. See `HoloMap.Control.Attribution` to place it yourself |
-  | `cooperative_gestures` | boolean | Require ctrl/⌘ to scroll-zoom, so the page still scrolls |
-  | `drag_rotate` / `drag_pan` / `scroll_zoom` / `double_click_zoom` / `box_zoom` / `keyboard` / `touch_zoom_rotate` | boolean | Individual interaction handlers |
-  | `antialias` | boolean | Ask the WebGL context for antialiasing, which smooths the edges of `fill-extrusion` layers. Sent as MapLibre's `canvasContextAttributes` |
-  | `render_world_copies` | boolean | Draw the world again beyond 180 degrees of longitude. Default true |
-  | `pixel_ratio` | number | Render at this ratio of canvas pixels to CSS pixels instead of the device's |
-  | `fade_duration` / `bearing_snap` / `track_resize` / `pitch_with_rotate` / `max_tile_cache_size` / `local_ideograph_font_family` / `validate_style` / `locale` | various | Passed straight through to MapLibre |
-  | `options` | map | Raw MapLibre constructor options, merged last. Keys must be MapLibre's own camelCase names: `options={%{"maxCanvasSize" => [2048, 2048]}}`. A `"canvasContextAttributes"` map given here is merged with `antialias`, and its keys win |
-  | `worker_url` | string | Where the application serves `maplibre-gl-worker.mjs`. Default `"/assets/maplibre-gl-worker.mjs?v=<MapLibre version>"`. See below |
-  | `class` | string | CSS classes for the wrapper element |
-  | `height` / `width` | string | Inline size for the canvas. `nil` opts out and leaves sizing to CSS |
+  | Prop | Type | After the map is built | Notes |
+  | ---- | ---- | ---------------------- | ----- |
+  | `style` | string or map | Applies | **Required.** Style URL or inline style object |
+  | `center` | `{lng, lat}` | Applies | Camera centre |
+  | `zoom` / `bearing` / `pitch` | number | Applies | Camera attitude |
+  | `min_zoom` / `max_zoom` / `min_pitch` / `max_pitch` | number | Applies | Camera constraints. `nil` lifts one |
+  | `max_bounds` | bounds | Applies | Pan constraint, in any shape `HoloMap.Spec.bounds/1` accepts. `nil` lifts it |
+  | `interactive` | boolean | Applies | `false` for a static, non-navigable map. See [Interaction](#module-interaction) |
+  | `hash` | boolean | Build only | Sync the camera to the URL fragment |
+  | `attribution_control` | boolean | Build only | MapLibre's built-in attribution. See `HoloMap.Control.Attribution` to place it yourself |
+  | `cooperative_gestures` | boolean | Applies | Require ctrl/⌘ to scroll-zoom, so the page still scrolls |
+  | `drag_rotate` / `drag_pan` / `scroll_zoom` / `double_click_zoom` / `box_zoom` / `keyboard` / `touch_zoom_rotate` | boolean | Applies | Individual interaction handlers |
+  | `antialias` | boolean | Build only | Ask the WebGL context for antialiasing, which smooths the edges of `fill-extrusion` layers. Sent as MapLibre's `canvasContextAttributes` |
+  | `render_world_copies` | boolean | Applies | Draw the world again beyond 180 degrees of longitude. Default true |
+  | `pixel_ratio` | number | Applies | Render at this ratio of canvas pixels to CSS pixels instead of the device's |
+  | `fade_duration` / `bearing_snap` / `track_resize` / `pitch_with_rotate` / `max_tile_cache_size` / `local_ideograph_font_family` / `validate_style` / `locale` | various | Build only | Passed straight through to MapLibre |
+  | `options` | map | Build only, but see above | Raw MapLibre constructor options, merged last. Keys must be MapLibre's own camelCase names: `options={%{"maxCanvasSize" => [2048, 2048]}}`. A `"canvasContextAttributes"` map given here is merged with `antialias`, and its keys win |
+  | `worker_url` | string | Build only | Where the application serves `maplibre-gl-worker.mjs`. Default `"/assets/maplibre-gl-worker.mjs?v=<MapLibre version>"`. See [The worker URL](#module-the-worker-url) |
+  | `class` | string | Applies | CSS classes for the wrapper element |
+  | `height` / `width` | string | Applies | Inline size for the canvas. `nil` opts out and leaves sizing to CSS |
 
   ### Event props
 

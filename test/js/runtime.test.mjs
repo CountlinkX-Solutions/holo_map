@@ -2565,6 +2565,71 @@ describe("map options after boot", () => {
     ]);
     assert.deepEqual(enabled(handle.map), HANDLERS);
   });
+
+  test("warns once per option and map when one MapLibre reads only to build the map changes", async () => {
+    const spec = { style: STYLE, hash: true, fadeDuration: 300, maxCanvasSize: [4096, 4096] };
+    const handle = mountMap({ spec });
+
+    handle.setSpec("map", { ...spec, fadeDuration: 0 });
+    await settle();
+
+    assert.equal(logged.warnings.length, 1);
+    assert.match(logged.warnings[0], /MapLibre reads fadeDuration only when it builds a map/);
+    assert.match(logged.warnings[0], new RegExp(`"${handle.cid}"`));
+
+    // The same option again says nothing; one set back to nil, a key of
+    // `options` and the antialias attribute each warn once.
+    handle.setSpec("map", { ...spec, fadeDuration: 100 });
+    await settle();
+    handle.setSpec("map", {
+      style: STYLE,
+      fadeDuration: 100,
+      maxCanvasSize: [2048, 2048],
+      canvasContextAttributes: { antialias: true },
+    });
+    await settle();
+    handle.setSpec("map", { style: STYLE, canvasContextAttributes: { antialias: false } });
+    await settle();
+
+    const named = logged.warnings.map((warning) => warning.match(/MapLibre reads (\w+)/)[1]);
+    assert.deepEqual(named, ["fadeDuration", "hash", "maxCanvasSize", "canvasContextAttributes"]);
+
+    // The map was built as it was.
+    assert.equal(handle.map.options.fadeDuration, 300);
+
+    // Another map warns for itself.
+    const other = mountMap({ spec });
+    other.setSpec("map", { ...spec, fadeDuration: 0 });
+    await settle();
+    assert.equal(logged.warnings.length, 5);
+  });
+
+  test("says nothing about the options a built map takes as they change", async () => {
+    const handle = mountMap();
+
+    handle.setSpec("map", {
+      style: "https://tiles.test/dark.json",
+      center: [10, 20],
+      zoom: 4,
+      bearing: 30,
+      pitch: 20,
+      minZoom: 1,
+      maxZoom: 18,
+      minPitch: 0,
+      maxPitch: 50,
+      maxBounds: CARIBBEAN,
+      interactive: false,
+      cooperativeGestures: true,
+      renderWorldCopies: false,
+      pixelRatio: 2,
+      ...Object.fromEntries(HANDLERS.map((name) => [name, false])),
+    });
+    await settle();
+    handle.setSpec("map", { style: STYLE });
+    await settle();
+
+    assert.deepEqual(logged.warnings, []);
+  });
 });
 
 describe("teardown", () => {
