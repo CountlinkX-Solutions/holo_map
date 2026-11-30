@@ -53,6 +53,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   methods the same bounded answer, and answers them with an `:error` for a
   source that is not clustered. The Imperative API guide's new section,
   Clusters, shows both.
+- `HoloMap.Map` takes `global_state`, a map of the values a style's
+  `global-state` expressions read, sent as MapLibre's global state with each
+  name as written. The map is built with it, so the first render draws with
+  it. A change sets each name that changed with `setGlobalStateProperty`, and
+  MapLibre restyles the layers that read it without their paint, layout or
+  filter being sent again. A name taken out, or set to `nil`, goes back to
+  the default the style declares for it. Every new style is handed the global
+  state, whether MapLibre diffs it or builds it from scratch, so the values
+  hold through a style change. The Getting started guide's new section, Many
+  layers from one value, shows the pattern.
 
 ### Fixed
 

@@ -2145,7 +2145,7 @@ describe("style reload", () => {
     await changeStyle(handle);
 
     // MapLibre cannot diff against a style it has not loaded.
-    assert.deepEqual(handle.map.callsTo("setStyle"), [[DARK, { diff: false }]]);
+    assert.deepEqual(handle.map.callsTo("setStyle"), [[DARK, { diff: false, globalState: {} }]]);
 
     handle.map.loadStyle(BASEMAP);
 
@@ -2241,7 +2241,7 @@ describe("style reload", () => {
     invoke(handle.cid, "setStyle", [DARK, { diff: false }]);
     invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-radius", 9]);
 
-    assert.deepEqual(handle.map.callsTo("setStyle"), [[DARK, { diff: false }]]);
+    assert.deepEqual(handle.map.callsTo("setStyle"), [[DARK, { diff: false, globalState: {} }]]);
 
     handle.map.calls.length = 0;
     handle.map.loadStyle(BASEMAP);

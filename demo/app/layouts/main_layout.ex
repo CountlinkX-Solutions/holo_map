@@ -7,15 +7,16 @@ defmodule Demo.MainLayout do
   prop :page_title, :string, default: "HoloMap"
   prop :active, :atom, default: nil
 
-  # Twelve destinations do not fit on one line at desktop, and a nav that wraps
-  # to two lines is broken. Grouping them in a sidebar is what this actually is:
-  # documentation you can click through.
+  # More than a dozen destinations do not fit on one line at desktop, and a
+  # nav that wraps to two lines is broken. Grouping them in a sidebar is what
+  # this actually is: documentation you can click through.
   @sections [
     {"Start",
      [
        {:index, "Index", Demo.HomePage},
        {:basic, "Basic", Demo.BasicPage},
-       {:styles, "Styles", Demo.StylesPage}
+       {:styles, "Styles", Demo.StylesPage},
+       {:state, "Global state", Demo.GlobalStatePage}
      ]},
     {"Data",
      [

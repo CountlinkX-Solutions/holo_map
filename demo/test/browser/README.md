@@ -69,7 +69,13 @@ a style change between two OpenFreeMap basemaps that MapLibre diffs, keeping
 the page's sources as the same objects, its layers in order beneath their
 `before_id`, its image, terrain, sky and feature state, and requesting no
 sprite or glyph a second time, then a style MapLibre cannot diff and a
-`set_style/3` with `diff: false`, each declaring everything again;
+`set_style/3` with `diff: false`, each declaring everything again; a
+`global_state` change restyling the layers that read it, where a theme and a
+population threshold must each reach MapLibre as one `setGlobalStateProperty`
+call with no paint, layout or filter sent, the circles a queried feature
+reports must take the new colour and the filter let through the expected
+cities, a name taken out must fall back to the basemap's default, and the
+values must hold through a style change MapLibre diffs;
 `HoloMap.API.fly_to/2`; teardown releasing the WebGL context; and, in a
 Chromium started without WebGL, a map MapLibre cannot build reporting it
 through `on_error`, each of two maps on a page reporting its own failure, and
@@ -87,7 +93,7 @@ calculation: Tailwind v4 emits `oklch()`, which a hand-written luminance
 formula parses into nonsense. Two hand-rolled attempts here produced
 contradictory numbers before axe-core gave the real answer.
 
-`navigation.mjs` runs thirteen page transitions in a row, asserting zero
+`navigation.mjs` runs fourteen page transitions in a row, asserting zero
 uncaught errors and exactly one live map and one canvas at the end.
 
 That second file exists because of two bugs that only appear when navigating.
