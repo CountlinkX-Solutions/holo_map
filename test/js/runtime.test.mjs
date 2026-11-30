@@ -2699,6 +2699,58 @@ describe("map options after boot", () => {
     assert.equal(handle.map.limits.maxZoom, 7);
   });
 
+  // MapLibre refuses a minimum above the maximum in force and a maximum below
+  // the minimum, so when both ends of a range change in one render, the order
+  // they are set in decides whether the new range is the one the map ends
+  // with.
+  describe("both ends of a zoom and a pitch range changed in one render", () => {
+    const spec = { style: STYLE, zoom: 3, pitch: 15 };
+
+    async function changeLimits(from, to) {
+      const handle = mountMap({ spec: { ...spec, ...from } });
+      handle.setSpec("map", { ...spec, ...to });
+      await settle();
+      return handle;
+    }
+
+    test("apply a range moved up past its old maximum", async () => {
+      const handle = await changeLimits(
+        { minZoom: 2, maxZoom: 4, minPitch: 10, maxPitch: 20 },
+        { minZoom: 8, maxZoom: 12, minPitch: 40, maxPitch: 50 },
+      );
+
+      assert.deepEqual(handle.map.limits, { minZoom: 8, maxZoom: 12, minPitch: 40, maxPitch: 50 });
+    });
+
+    test("apply a range moved down below its old minimum", async () => {
+      const handle = await changeLimits(
+        { minZoom: 8, maxZoom: 12, minPitch: 40, maxPitch: 50 },
+        { minZoom: 2, maxZoom: 4, minPitch: 10, maxPitch: 20 },
+      );
+
+      assert.deepEqual(handle.map.limits, { minZoom: 2, maxZoom: 4, minPitch: 10, maxPitch: 20 });
+    });
+
+    test("apply a minimum raised past the old maximum while that maximum is cleared", async () => {
+      const handle = await changeLimits(
+        { minZoom: 2, maxZoom: 4, minPitch: 10, maxPitch: 20 },
+        { minZoom: 8, minPitch: 50 },
+      );
+
+      // MapLibre's own maxima, 22 and 60, stand for the cleared ones.
+      assert.deepEqual(handle.map.limits, { minZoom: 8, maxZoom: 22, minPitch: 50, maxPitch: 60 });
+    });
+
+    test("apply a maximum lowered past the old minimum while that minimum is cleared", async () => {
+      const handle = await changeLimits(
+        { minZoom: 8, maxZoom: 12, minPitch: 40, maxPitch: 50 },
+        { maxZoom: 4, maxPitch: 20 },
+      );
+
+      assert.deepEqual(handle.map.limits, { minZoom: -2, maxZoom: 4, minPitch: 0, maxPitch: 20 });
+    });
+  });
+
   test("turns world copies off and on, back to MapLibre's default when set back to nil", async () => {
     const handle = mountMap();
 

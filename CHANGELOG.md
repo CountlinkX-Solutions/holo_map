@@ -181,6 +181,15 @@ can break an application that upgrades are marked **Breaking** below.
   on the first map's worker without a word, since MapLibre keeps one worker URL
   per page. The browser runtime now warns, once for each other URL, naming the
   map and both URLs. A map that sets no `worker_url` asks for the default.
+- A render that changed both ends of a `HoloMap.Map` zoom or pitch range
+  could leave the map with a range the application did not ask for. The
+  runtime set the minimum first, and MapLibre refuses a minimum above the
+  maximum in force, so `min_zoom` and `max_zoom` going from 2 and 4 to 8 and
+  12, or `min_zoom` raised past `max_zoom` while `max_zoom` was set back to
+  `nil`, applied the new maximum and kept the old minimum, with the refusal
+  logged to the console. A range that moves up past its old maximum now takes
+  its new maximum first, so any valid pair of limits applies whatever the
+  previous pair was.
 
 ## [0.1.1] - 2026-11-26
 

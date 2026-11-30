@@ -181,3 +181,44 @@ describe("the fake's setStyle", () => {
     assert.equal(map.terrain.source, old);
   });
 });
+
+// The runtime orders the two ends of a zoom or pitch range by what the map
+// holds, so the fake refuses the same limits MapLibre does and reports the
+// limits in force as MapLibre does (setMinZoom, setMaxZoom, setMinPitch,
+// setMaxPitch and their getters in src/ui/map.ts).
+describe("the fake's zoom and pitch limits", () => {
+  const limitedMap = () =>
+    new maplibre.Map({
+      container: document.createElement("div"),
+      style: FIRST,
+      minZoom: 2,
+      maxZoom: 4,
+      minPitch: 10,
+      maxPitch: 20,
+    });
+
+  test("reports the limits in force, MapLibre's own for one cleared", () => {
+    const map = limitedMap();
+
+    assert.equal(map.getMaxZoom(), 4);
+    assert.equal(map.getMaxPitch(), 20);
+
+    map.setMaxZoom(null);
+    map.setMaxPitch(null);
+
+    assert.equal(map.getMaxZoom(), 22);
+    assert.equal(map.getMaxPitch(), 60);
+  });
+
+  test("refuses a minimum above the maximum in force, and a maximum below the minimum", () => {
+    const map = limitedMap();
+
+    assert.throws(() => map.setMinZoom(8), /minZoom must be between -2 and the current maxZoom/);
+    assert.throws(() => map.setMaxZoom(1), /maxZoom must be greater than the current minZoom/);
+    assert.throws(() => map.setMinPitch(30), /minPitch must be between 0 and the current maxPitch/);
+    assert.throws(() => map.setMaxPitch(5), /maxPitch must be greater than the current minPitch/);
+
+    // A refused limit leaves the one in force.
+    assert.deepEqual(map.limits, { minZoom: 2, maxZoom: 4, minPitch: 10, maxPitch: 20 });
+  });
+});
