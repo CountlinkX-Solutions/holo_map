@@ -353,6 +353,40 @@ describe("add", () => {
     assert.deepEqual(nav.control.options, { showCompass: false });
   });
 
+  // HoloMap.Control.Geolocate names show_user_heading in `deprecated`, since
+  // MapLibre GL JS 6 has no showUserHeading option.
+  test("warns once per map about a deprecated control prop, handing MapLibre none of it", async () => {
+    const locate = {
+      kind: "control",
+      key: "locate",
+      spec: {
+        control: "geolocate",
+        position: "top-right",
+        trackUserLocation: true,
+        deprecated: ["show_user_heading"],
+      },
+    };
+    const handle = mountMap({ defs: [locate] });
+    const geolocate = () =>
+      handle.map.controls.find(({ control }) => control instanceof maplibre.GeolocateControl);
+
+    assert.deepEqual(geolocate().control.options, { trackUserLocation: true });
+    assert.equal(logged.warnings.length, 1);
+    assert.match(logged.warnings[0], /the geolocate control's show_user_heading prop is deprecated/);
+    assert.match(logged.warnings[0], /"map\d+"/);
+
+    // An update replaces the control, which says nothing new.
+    handle.setSpec("locate", { ...locate.spec, trackUserLocation: false });
+    await settle();
+
+    assert.deepEqual(geolocate().control.options, { trackUserLocation: false });
+    assert.equal(logged.warnings.length, 1);
+
+    // Another map warns for itself.
+    mountMap({ defs: [locate] });
+    assert.equal(logged.warnings.length, 2);
+  });
+
   test("gives a marker a copy of its slot markup, or the default pin for a blank slot", () => {
     const { map, def } = mountMap({
       defs: [

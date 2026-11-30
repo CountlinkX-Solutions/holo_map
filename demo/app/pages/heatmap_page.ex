@@ -119,7 +119,6 @@ defmodule Demo.HeatmapPage do
       <HoloMap.Control.Geolocate
         position="top-right"
         track_user_location
-        show_user_heading
         position_options={%{"enableHighAccuracy" => true}}
       />
     </HoloMap.Map>

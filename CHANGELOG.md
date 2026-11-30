@@ -77,6 +77,14 @@ can break an application that upgrades are marked **Breaking** below.
   Refusing sourcemaps outside development still needs a plug placed before
   `plug Hologram.Router` in the endpoint.
 
+### Deprecated
+
+- `HoloMap.Control.Geolocate`'s `show_user_heading` never drew a heading
+  arrow: MapLibre GL JS 6 has no `showUserHeading` option, and it ignored the
+  key. The prop is still accepted but no longer sent to MapLibre, and the
+  browser runtime logs a console warning, once per map, while it is set. A
+  later release removes it.
+
 ### Fixed
 
 - `HoloMap.Map`'s `antialias` had no effect: it reached MapLibre as a
