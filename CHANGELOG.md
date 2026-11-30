@@ -118,6 +118,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   loads, and logs what nothing else hears, as MapLibre does. The `style`
   prop keeps the value the page rendered; "Changing the style" in
   `HoloMap.Map` says how to ask for a failed style again.
+- A `HoloMap.Marker` built again while the user had its popup open, by a
+  change to its slot content, `color`, `scale`, `class_name`, `anchor`,
+  `click_tolerance` or `popup_options`, opened the new popup with
+  `focus_after_open` on, its default, so keyboard focus jumped into the popup
+  on every such change. The browser runtime now opens it with focus left
+  where it is, and leaves `focus_after_open` as the application set it, so a
+  popup the user opens still takes focus.
 
 ## [0.3.0] - 2026-11-30
 

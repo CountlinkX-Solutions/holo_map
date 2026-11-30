@@ -1252,6 +1252,48 @@ describe("the fake's popup content", () => {
   });
 });
 
+// _focusFirstElement in src/ui/popup.ts moves keyboard focus to the first
+// focusable element of an open popup, its close button among them, when the
+// popup opens (addTo) and when its content is set (setDOMContent, which
+// setHTML and setText go through). It reads `focusAfterOpen` from the
+// popup's options each time, true unless the options say otherwise
+// (defaultOptions), and does nothing for a popup that is not open.
+describe("the fake's popup focus", () => {
+  test("moves focus into a popup as it opens, and as its content is set while open", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const popup = new maplibre.Popup().setHTML("<a href='#'>Depot</a>");
+
+    assert.equal(popup.focusMoves, 0);
+
+    popup.setLngLat([0, 0]).addTo(map);
+    assert.equal(popup.focusMoves, 1);
+
+    popup.setText("Depot");
+    assert.equal(popup.focusMoves, 2);
+
+    popup.remove();
+    popup.setHTML("<p>Closed</p>");
+    assert.equal(popup.focusMoves, 2);
+  });
+
+  test("reads focusAfterOpen from the popup's options each time", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const popup = new maplibre.Popup({ focusAfterOpen: false });
+
+    popup.setLngLat([0, 0]).addTo(map);
+    assert.equal(popup.focusMoves, 0);
+
+    popup.options.focusAfterOpen = true;
+    popup.setHTML("<p>Open</p>");
+    assert.equal(popup.focusMoves, 1);
+
+    popup.options.focusAfterOpen = false;
+    popup.remove();
+    popup.addTo(map);
+    assert.equal(popup.focusMoves, 1);
+  });
+});
+
 // setTerrain fires `terrain` with the terrain it was given, or null, whether
 // it puts terrain in place or takes it away, and a style that loads or a diff
 // that changes the terrain go through it (setTerrain in src/ui/map.ts, _load

@@ -3066,6 +3066,9 @@ export class Popup extends Evented {
     // The classes on the popup's container, which exists only while the
     // popup is open.
     this.classes = null;
+    // How many times MapLibre moved keyboard focus into the popup (see
+    // focusFirstElement).
+    this.focusMoves = 0;
   }
 
   setLngLat(lngLat) {
@@ -3082,6 +3085,7 @@ export class Popup extends Evented {
     this.calls.push(["setHTML", html]);
     this.html = html;
     this.text = null;
+    this.focusFirstElement();
     return this;
   }
 
@@ -3089,7 +3093,22 @@ export class Popup extends Evented {
     this.calls.push(["setText", text]);
     this.text = text;
     this.html = null;
+    this.focusFirstElement();
     return this;
+  }
+
+  // _focusFirstElement in src/ui/popup.ts: with `focusAfterOpen`, read from
+  // the options each time and true unless they say otherwise
+  // (defaultOptions), focus goes to the first focusable element of a popup
+  // that is open, its close button if nothing before it is. The fake counts
+  // the moves.
+  focusFirstElement() {
+    const focusAfterOpen =
+      "focusAfterOpen" in this.options ? Boolean(this.options.focusAfterOpen) : true;
+
+    if (focusAfterOpen && this.map) {
+      this.focusMoves += 1;
+    }
   }
 
   // MapLibre fires `open` at the very end of addTo, synchronously, so a
@@ -3120,6 +3139,7 @@ export class Popup extends Evented {
     // container, so two spaces in a row reach classList as an empty name.
     const names = this.options.className ? this.options.className.split(" ") : [];
     this.classes = new Set(names.map(classToken));
+    this.focusFirstElement();
     this.fire("open");
     return this;
   }

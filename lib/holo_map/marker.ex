@@ -38,6 +38,22 @@ defmodule HoloMap.Marker do
   | `popup_text` | string | Attach that popup with plain text, never read as markup. Wins over `popup_html` |
   | `popup_options` | map | Options for that popup, in `HoloMap.Popup`'s vocabulary. String keys reach MapLibre unchanged |
 
+  ## The popup
+
+  A click on the marker opens its popup and a second click closes it, as in
+  MapLibre. With `focus_after_open`, which is on unless `popup_options` turns
+  it off, MapLibre moves keyboard focus into a popup the user opens.
+
+  MapLibre takes the slot content, `color`, `scale`, `class_name`, `anchor`
+  and `click_tolerance` only while it builds a marker, and most popup options
+  only while it builds a popup, so a change to one of them, or to
+  `popup_options`, builds the marker or its popup again. A popup the user had
+  open opens again on the new one, without taking keyboard focus: the user
+  opened nothing. Its next open takes focus as `focus_after_open` says. A
+  popup the user had closed stays closed. A change to `popup_html` or
+  `popup_text` alone updates the popup in place, and MapLibre moves focus into
+  an open popup whose content changes, as it does for any popup.
+
 
   > #### `popup_html` is inserted as markup {: .warning}
   >
