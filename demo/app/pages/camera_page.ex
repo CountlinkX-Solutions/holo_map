@@ -94,8 +94,10 @@ defmodule Demo.CameraPage do
     put_state(component, :last, "flew to #{params.name}")
   end
 
+  # MapLibre takes an easing as a function, which Elixir cannot send, so it is
+  # named here and the browser runtime builds the curve.
   def action(:tilt, _params, component) do
-    HoloMap.API.ease_to("camera", bearing: 45, pitch: 60, duration: 900)
+    HoloMap.API.ease_to("camera", bearing: 45, pitch: 60, duration: 900, easing: :ease_in_out)
     put_state(component, :last, "tilted and rotated")
   end
 

@@ -288,6 +288,15 @@ record("extrusion: two maps run side by side on one page",
 record("extrusion: each map got its own canvas",
   (await page.evaluate(() => document.querySelectorAll("canvas.maplibregl-canvas").length)) === 2);
 
+// The context MapLibre created, asked for again: getContext returns the same
+// one. `antialias` is set on the buildings map only.
+const antialiased = (cid) => inspect(cid, (map) =>
+  map.getCanvas().getContext("webgl2").getContextAttributes().antialias);
+record("extrusion: antialias gave the buildings map an antialiased context",
+  (await antialiased("buildings")) === true, String(await antialiased("buildings")));
+record("extrusion: the blocks map, without it, kept MapLibre's default",
+  (await antialiased("blocks")) === false, String(await antialiased("blocks")));
+
 r = await inspect("buildings", (map) => {
   const ids = map.getStyle().layers.map((l) => l.id);
   return {
@@ -335,11 +344,41 @@ const attitude = () => inspect("camera", (map) => ({
   bearing: Math.round(map.getBearing()), pitch: Math.round(map.getPitch()),
 }));
 
+// The tilt eases in and out over 900 ms. Its bearing, read on every frame of
+// the move, should follow CSS's ease-in-out curve, from 0 to 45 degrees.
+await inspect("camera", (map) => {
+  window.easingSamples = [];
+  const sample = () => window.easingSamples.push([performance.now(), map.getBearing()]);
+  map.once("movestart", () => { window.easingStart = performance.now(); });
+  map.on("move", sample);
+  map.once("moveend", () => map.off("move", sample));
+});
+
 await page.getByRole("button", { name: "Tilt and rotate" }).click();
 await page.waitForTimeout(2000);
 r = await attitude();
 record("camera: ease_to tilted and rotated the map", r.bearing === 45 && r.pitch === 60,
   JSON.stringify(r));
+
+// cubic-bezier(0.42, 0, 0.58, 1), solved for the time by bisection.
+const easeInOut = (x) => {
+  const at = (s, a, b) => 3 * (1 - s) ** 2 * s * a + 3 * (1 - s) * s * s * b + s ** 3;
+  let [low, high] = [0, 1];
+  for (let step = 0; step < 60; step++) {
+    const mid = (low + high) / 2;
+    if (at(mid, 0.42, 0.58) < x) low = mid; else high = mid;
+  }
+  return at((low + high) / 2, 0, 1);
+};
+const curve = await page.evaluate(() => ({ start: window.easingStart, samples: window.easingSamples }));
+const inside = curve.samples
+  .map(([time, bearing]) => [(time - curve.start) / 900, bearing / 45])
+  .filter(([t]) => t > 0.05 && t < 0.95);
+const offCurve = Math.max(...inside.map(([t, p]) => Math.abs(p - easeInOut(t))));
+const offLinear = Math.max(...inside.map(([t, p]) => Math.abs(p - t)));
+record("camera: the :ease_in_out easing shaped the move as named",
+  inside.length >= 10 && offCurve < 0.05 && offLinear > 0.1,
+  `${inside.length} frames, off the curve by ${offCurve.toFixed(3)} at most, off linear by ${offLinear.toFixed(3)}`);
 
 await page.getByRole("button", { name: "Ease north-up" }).click();
 await page.waitForTimeout(2000);

@@ -856,6 +856,17 @@ class FakeMap extends Evented {
     );
   }
 
+  // Animated moves (easeTo and flyTo in src/ui/camera.ts). Nothing animates
+  // here: the call is recorded with the options as MapLibre receives them, an
+  // `easing` among them, and the camera stays where it is.
+  easeTo(options, eventData = {}) {
+    this.record("easeTo", options, eventData);
+  }
+
+  flyTo(options, eventData = {}) {
+    this.record("flyTo", options, eventData);
+  }
+
   // Since 6.18.0, new max bounds that move the camera fire its zoom events, if
   // the zoom changed, then its move events, synchronously and with no event
   // data (setMaxBounds in src/ui/map.ts, lines 1829-1852). Before 6.18.0 the

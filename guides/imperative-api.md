@@ -74,6 +74,18 @@ HoloMap.API.resize("explorer")
 `ease_to/2` travels in a straight line, which reads better over short ones.
 `jump_to/2` does not animate, which is what a `center` prop change does.
 
+`:easing` shapes an animated move's progress over its duration. MapLibre takes
+it as a JavaScript function, which Elixir cannot send, so it takes the name of
+one of CSS's timing curves, `:linear`, `:ease_in`, `:ease_out` or
+`:ease_in_out`, or a curve of your own as `{:cubic_bezier, x1, y1, x2, y2}`,
+and the browser runtime builds the function. Anything else raises
+`ArgumentError`. `HoloMap.API.fly_to/2` documents each curve.
+
+```elixir
+HoloMap.API.ease_to("explorer", bearing: 90, duration: 900, easing: :ease_in_out)
+HoloMap.API.fly_to("explorer", center: {-70.66, 19.45}, easing: {:cubic_bezier, 0.3, 0, 0.2, 1})
+```
+
 `fit_bounds/3` accepts any shape `HoloMap.Spec.bounds/1` understands: a pair of
 corners, or a flat `[west, south, east, north]` list.
 

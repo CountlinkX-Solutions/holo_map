@@ -39,7 +39,6 @@ defmodule HoloMap.ControlTest do
     html =
       render_def(HoloMap.Control.Geolocate,
         track_user_location: true,
-        show_user_heading: true,
         position_options: %{"enableHighAccuracy" => true},
         fit_bounds_options: %{"maxZoom" => 16}
       )
@@ -47,9 +46,25 @@ defmodule HoloMap.ControlTest do
     spec = spec_for(html, "control:geolocate:top-right")
 
     assert spec["trackUserLocation"] == true
-    assert spec["showUserHeading"] == true
     assert spec["positionOptions"] == %{"enableHighAccuracy" => true}
     assert spec["fitBoundsOptions"] == %{"maxZoom" => 16}
+    refute Map.has_key?(spec, "deprecated")
+  end
+
+  # MapLibre GL JS 6 has no showUserHeading option. The prop is still accepted
+  # and named in `deprecated`, which the browser runtime warns about instead of
+  # handing it to MapLibre.
+  test "geolocate no longer sends show_user_heading and marks it deprecated" do
+    for value <- [true, "", false] do
+      html =
+        render_def(HoloMap.Control.Geolocate, track_user_location: true, show_user_heading: value)
+
+      spec = spec_for(html, "control:geolocate:top-right")
+
+      refute Map.has_key?(spec, "showUserHeading")
+      assert spec["deprecated"] == ["show_user_heading"]
+      assert spec["trackUserLocation"] == true
+    end
   end
 
   test "attribution carries compact and custom credits" do

@@ -2,7 +2,7 @@ defmodule HoloMap.Control.Geolocate do
   @moduledoc """
   Locate the user, and optionally follow them.
 
-      <HoloMap.Control.Geolocate track_user_location show_user_heading />
+      <HoloMap.Control.Geolocate track_user_location />
 
   ## Props
 
@@ -12,7 +12,6 @@ defmodule HoloMap.Control.Geolocate do
   | `track_user_location` | boolean | Keep following after the first fix |
   | `show_user_location` | boolean | Draw a dot at the users position. Default true |
   | `show_accuracy_circle` | boolean | Draw the accuracy radius. Default true |
-  | `show_user_heading` | boolean | Draw a heading arrow on the dot |
   | `position_options` | map | Passed to the browser Geolocation API |
   | `fit_bounds_options` | map | Camera options used when zooming to the user |
 
@@ -29,7 +28,6 @@ defmodule HoloMap.Control.Geolocate do
     track_user_location: "trackUserLocation",
     show_user_location: "showUserLocation",
     show_accuracy_circle: "showAccuracyCircle",
-    show_user_heading: "showUserHeading",
     position_options: "positionOptions",
     fit_bounds_options: "fitBoundsOptions"
   ]
@@ -41,6 +39,9 @@ defmodule HoloMap.Control.Geolocate do
   prop :track_user_location, :any, default: nil
   prop :show_user_location, :any, default: nil
   prop :show_accuracy_circle, :any, default: nil
+  # Deprecated: MapLibre GL JS 6 has no showUserHeading option, so the prop
+  # never drew anything. It is still accepted and no longer sent to MapLibre,
+  # and the browser runtime warns once per map when it is set.
   prop :show_user_heading, :any, default: nil
   prop :position_options, :map, default: nil
   prop :fit_bounds_options, :map, default: nil
@@ -52,7 +53,7 @@ defmodule HoloMap.Control.Geolocate do
       data-hm="control"
       data-hm-key={"control:geolocate:" <> @position}
       data-hm-map={HoloMap.Def.map_cid!(@map_cid)}
-      data-hm-spec={HoloMap.Control.build(%{track_user_location: @track_user_location, show_user_location: @show_user_location, show_accuracy_circle: @show_accuracy_circle, show_user_heading: @show_user_heading, position_options: @position_options, fit_bounds_options: @fit_bounds_options}, HoloMap.Control.Geolocate.__keys__(), "geolocate", @position, [:track_user_location, :show_user_location, :show_accuracy_circle, :show_user_heading])}
+      data-hm-spec={HoloMap.Control.build(%{track_user_location: @track_user_location, show_user_location: @show_user_location, show_accuracy_circle: @show_accuracy_circle, show_user_heading: @show_user_heading, position_options: @position_options, fit_bounds_options: @fit_bounds_options}, HoloMap.Control.Geolocate.__keys__(), "geolocate", @position, [:track_user_location, :show_user_location, :show_accuracy_circle], [:show_user_heading])}
     ></div>
     """
   end

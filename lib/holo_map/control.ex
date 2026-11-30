@@ -50,14 +50,23 @@ defmodule HoloMap.Control do
   @spec positions() :: [String.t()]
   def positions, do: @positions
 
+  # `deprecated` lists props the control still accepts but no longer sends to
+  # MapLibre. The names of those that are set go in a `deprecated` key, and the
+  # browser runtime warns about them instead of handing them to MapLibre.
   @doc false
-  @spec build(map(), keyword(), String.t(), String.t(), [atom()]) :: String.t()
-  def build(props, keys, control, position, boolean_props \\ []) do
+  @spec build(map(), keyword(), String.t(), String.t(), [atom()], [atom()]) :: String.t()
+  def build(props, keys, control, position, boolean_props \\ [], deprecated \\ []) do
+    set =
+      deprecated
+      |> Enum.reject(&is_nil(Map.get(props, &1)))
+      |> Enum.map(&Atom.to_string/1)
+
     props
     |> HoloMap.Spec.booleans(boolean_props)
     |> HoloMap.Spec.take(keys)
     |> Map.put("control", control)
     |> Map.put("position", validate_position!(position, control))
+    |> Map.put("deprecated", if(set == [], do: nil, else: set))
     |> HoloMap.Def.spec()
   end
 

@@ -68,6 +68,17 @@ can break an application that upgrades are marked **Breaking** below.
   compiler cannot check: a spread, a dynamic tag, a value computed as the
   template renders, a component rendered programmatically, and every render in
   development and test without the compiler.
+- **Breaking:** `HoloMap.API`'s `fly_to/2`, `ease_to/2` and `jump_to/2` take
+  `:easing` as one of `:linear`, `:ease_in`, `:ease_out` and `:ease_in_out`, the
+  curves of CSS's timing keywords, or `{:cubic_bezier, x1, y1, x2, y2}`, and
+  raise `ArgumentError` for any other value. MapLibre takes the easing as a
+  function, which JSON cannot carry, and the option used to reach it as the
+  string or number it was given, which MapLibre called inside an animation
+  frame. On MapLibre 6.20.0 the move fired `movestart`, threw an uncaught
+  `TypeError` in its first frame, and stayed in progress, with no `moveend`
+  and the camera where it was, until another move interrupted it. The browser
+  runtime now builds the function from the name or the control points. A call that passed anything else as `:easing` must pass one of these
+  values or leave the option out, which keeps MapLibre's own easing.
 - The Installation guide no longer asks for a `Plug.Static` and a gzip step for
   the Hologram bundles. Hologram 0.12 writes them to its own build directory,
   removes `priv/static/hologram`, and serves them compressed and cached from
@@ -77,8 +88,21 @@ can break an application that upgrades are marked **Breaking** below.
   Refusing sourcemaps outside development still needs a plug placed before
   `plug Hologram.Router` in the endpoint.
 
+### Deprecated
+
+- `HoloMap.Control.Geolocate`'s `show_user_heading` never drew a heading
+  arrow: MapLibre GL JS 6 has no `showUserHeading` option, and it ignored the
+  key. The prop is still accepted but no longer sent to MapLibre, and the
+  browser runtime logs a console warning, once per map, while it is set. A
+  later release removes it.
+
 ### Fixed
 
+- `HoloMap.Map`'s `antialias` had no effect: it reached MapLibre as a
+  top-level option, which MapLibre has not read since 5.0.0 moved it into
+  `canvasContextAttributes`. It is now sent there, as
+  `%{"antialias" => true}`, merged with any `canvasContextAttributes` given
+  through `options`, whose keys win.
 - A change to `HoloMap.Map`'s `max_bounds` that left the camera outside the
   new bounds reached `on_move_start`, `on_move_end` and `on_zoom_end` as if the
   user had moved the map: since 6.18.0, MapLibre's `setMaxBounds` fires the

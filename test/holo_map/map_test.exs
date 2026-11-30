@@ -107,6 +107,47 @@ defmodule HoloMap.MapTest do
       assert spec_for(html, "map")["workerUrl"] == "/static/ml-worker.mjs"
     end
 
+    # MapLibre 5.0.0 moved antialias into canvasContextAttributes, and MapLibre
+    # 6 has no top-level antialias option.
+    test "sends antialias as one of MapLibre's canvasContextAttributes" do
+      spec = spec_for(render(HoloMap.Map, cid: "m", style: "s.json", antialias: ""), "map")
+
+      assert spec["canvasContextAttributes"] == %{"antialias" => true}
+      refute Map.has_key?(spec, "antialias")
+    end
+
+    test "merges antialias into canvasContextAttributes given through options, which win" do
+      options = %{"canvasContextAttributes" => %{"preserveDrawingBuffer" => true}}
+
+      spec =
+        spec_for(
+          render(HoloMap.Map, cid: "m", style: "s.json", antialias: true, options: options),
+          "map"
+        )
+
+      assert spec["canvasContextAttributes"] == %{
+               "antialias" => true,
+               "preserveDrawingBuffer" => true
+             }
+
+      options = %{"canvasContextAttributes" => %{"antialias" => false}}
+
+      spec =
+        spec_for(
+          render(HoloMap.Map, cid: "m", style: "s.json", antialias: true, options: options),
+          "map"
+        )
+
+      assert spec["canvasContextAttributes"] == %{"antialias" => false}
+    end
+
+    test "passes canvasContextAttributes given through options alone as they are" do
+      options = %{"canvasContextAttributes" => %{"preserveDrawingBuffer" => true}}
+      spec = spec_for(render(HoloMap.Map, cid: "m", style: "s.json", options: options), "map")
+
+      assert spec["canvasContextAttributes"] == %{"preserveDrawingBuffer" => true}
+    end
+
     test "merges the raw options escape hatch last" do
       html =
         render(HoloMap.Map,
