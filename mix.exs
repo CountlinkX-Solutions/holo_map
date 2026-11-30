@@ -105,6 +105,7 @@ defmodule HoloMap.MixProject do
         "guides/architecture.md",
         "guides/events.md",
         "guides/imperative-api.md",
+        "guides/javascript.md",
         "guides/limitations.md"
       ],
       groups_for_extras: [

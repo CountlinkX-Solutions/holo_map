@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `window.HoloMap.registry`, where an application registers the JavaScript
+  that MapLibre takes as code, under a name, from a script its layout loads.
+  A page can fill it before the runtime loads, as a plain list of callbacks,
+  each called with the `register` functions. `register.protocol(scheme,
+  load)` adds a protocol to MapLibre, for every map on the page, and to the
+  copy of MapLibre each page bundle carries. A name registered again replaces the
+  first, with a console warning. The new guide, Registering JavaScript,
+  explains how to load the script with Hologram.
+
 ## [0.3.0] - 2026-11-30
 
 This release lets the map answer questions and report more of what happens on

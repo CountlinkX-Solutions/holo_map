@@ -315,3 +315,8 @@ window.HoloMap.destroy("explorer")  // release its WebGL context
 
 Prefer `HoloMap.API` from Elixir: it queues correctly against the style's
 readiness, which a raw handle does not.
+
+What you add through the raw handle is outside the reconciler, so a style
+change can take it away. JavaScript that MapLibre takes as an option or an
+object, such as a protocol, is better registered by name and referred to from
+Elixir: see [Registering JavaScript](javascript.html).

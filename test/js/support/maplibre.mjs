@@ -58,6 +58,29 @@ export function getVersion() {
   return "6.19.0";
 }
 
+// The load functions addProtocol registered, by scheme (addProtocol and
+// removeProtocol in src/source/protocol_crud.ts). MapLibre keeps them in the
+// module's config (config.REGISTERED_PROTOCOLS in src/util/config.ts), for
+// every map the module builds: a second copy of the module, as a second page
+// bundle carries, has protocols of its own.
+export const protocols = {};
+
+export function addProtocol(customProtocol, loadFn) {
+  protocols[customProtocol] = loadFn;
+}
+
+export function removeProtocol(customProtocol) {
+  delete protocols[customProtocol];
+}
+
+// The load function for a URL's scheme, the part before "://" (getProtocol,
+// which makeRequest in src/util/ajax.ts asks for every URL that is not http,
+// https or file). MapLibre does not export it; a test asks it what a request
+// would reach.
+export function getProtocol(url) {
+  return protocols[url.substring(0, url.indexOf("://"))];
+}
+
 // Whether the browser can give a map a WebGL2 context. A test that sets it to
 // false makes every Map constructed until it is set back fail as MapLibre's
 // does on such a browser.

@@ -1505,3 +1505,27 @@ describe("the fake's fullscreen control", () => {
     assert.deepEqual(fired, ["fullscreenstart", "fullscreenend"]);
   });
 });
+
+// addProtocol and removeProtocol (src/source/protocol_crud.ts) keep a load
+// function per scheme in the module's config (config.REGISTERED_PROTOCOLS in
+// src/util/config.ts), for every map the module builds, and a request whose
+// URL starts with "<scheme>://" is answered by it (getProtocol, which
+// makeRequest in src/util/ajax.ts asks for every URL that is not http, https
+// or file).
+describe("the fake's protocols", () => {
+  test("keeps one load function per scheme, the last added, until it is removed", () => {
+    const first = async () => ({ data: new ArrayBuffer(1) });
+    const second = async () => ({ data: new ArrayBuffer(2) });
+
+    maplibre.addProtocol("fake-tiles", first);
+    assert.equal(maplibre.getProtocol("fake-tiles://a/1/2/3"), first);
+
+    maplibre.addProtocol("fake-tiles", second);
+    assert.equal(maplibre.protocols["fake-tiles"], second);
+    assert.equal(maplibre.getProtocol("fake-tiles://a/1/2/3"), second);
+    assert.equal(maplibre.getProtocol("other://a"), undefined);
+
+    maplibre.removeProtocol("fake-tiles");
+    assert.equal(maplibre.getProtocol("fake-tiles://a/1/2/3"), undefined);
+  });
+});
