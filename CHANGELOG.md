@@ -118,6 +118,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `bearing` and `pitch` are: MapLibre builds the map with them, and a change
   jumps the camera to the new value, without reporting the move to the
   camera events. Set back to `nil`, they leave the camera as it is.
+- The demo's camera page steps the camera with the new methods, stops a
+  long flight, opens a side panel with `set_padding/2` and fits a box
+  beside it with `absolute_padding`. The coverage suite reads each step
+  back from MapLibre's camera.
 
 ### Changed
 

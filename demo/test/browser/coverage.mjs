@@ -530,6 +530,103 @@ const resized = await staleSizes();
 record("camera: HoloMap.API.resize brought the canvas back in line",
   resized.canvas === resized.container, JSON.stringify(resized));
 
+// --- the camera methods, one step at a time ------------------------------
+// Each button's action calls one HoloMap.API camera method; what MapLibre's
+// camera holds once the move has ended says whether it reached MapLibre.
+const cameraState = () => inspect("camera", (map) => ({
+  center: map.getCenter().toArray(),
+  zoom: map.getZoom(),
+  bearing: map.getBearing(),
+  pitch: map.getPitch(),
+  roll: map.getRoll(),
+  padding: map.getPadding(),
+  moving: map.isMoving(),
+}));
+const close = (a, b, tolerance = 0.01) => Math.abs(a - b) < tolerance;
+const pressAndSettle = async (name, ms = 1200) => {
+  await page.getByRole("button", { name, exact: true }).click();
+  await page.waitForTimeout(ms);
+};
+
+await page.locator("#hm--camera").scrollIntoViewIfNeeded();
+let was = await cameraState();
+await pressAndSettle("Zoom in a level");
+let now = await cameraState();
+record("camera: zoom_in zoomed in by one level", close(now.zoom, was.zoom + 1),
+  `${was.zoom} -> ${now.zoom}`);
+
+await pressAndSettle("Zoom out a level");
+now = await cameraState();
+record("camera: zoom_out zoomed back out by one level", close(now.zoom, was.zoom),
+  `${was.zoom} -> ${now.zoom}`);
+
+// The coordinate 200 pixels right of the centre is the centre once the pan
+// has ended.
+was = await cameraState();
+const east = await inspect("camera", (map) => {
+  const canvas = map.getCanvas();
+  return map.unproject([canvas.clientWidth / 2 + 200, canvas.clientHeight / 2]).toArray();
+});
+await pressAndSettle("Pan east");
+now = await cameraState();
+record("camera: pan_by brought what lay 200 pixels east to the centre",
+  close(now.center[0], east[0], 0.05) && close(now.center[1], east[1], 0.05),
+  `${JSON.stringify(east)} -> ${JSON.stringify(now.center)}`);
+
+await pressAndSettle("Rotate to 90°");
+now = await cameraState();
+record("camera: rotate_to turned the map east up", close(now.bearing, 90), String(now.bearing));
+
+await pressAndSettle("Roll 20°");
+now = await cameraState();
+record("camera: ease_to's :roll rolled the camera", close(now.roll, 20) && close(now.pitch, 40),
+  JSON.stringify({ roll: now.roll, pitch: now.pitch }));
+
+await pressAndSettle("Reset north and level");
+now = await cameraState();
+record("camera: reset_north_pitch turned it north up and levelled it",
+  close(now.bearing, 0) && close(now.pitch, 0) && close(now.roll, 0),
+  JSON.stringify({ bearing: now.bearing, pitch: now.pitch, roll: now.roll }));
+
+// A twelve-second flight stopped after a second: the camera stays where the stop
+// left it, short of Sydney.
+await page.getByRole("button", { name: "Fly to Sydney slowly", exact: true }).click();
+await page.waitForTimeout(1000);
+const flying = await cameraState();
+await page.getByRole("button", { name: "Stop", exact: true }).click();
+await page.waitForTimeout(500);
+const stopped = await cameraState();
+await page.waitForTimeout(1000);
+const later = await cameraState();
+record("camera: stop ended the flight where it was, short of its destination",
+  flying.moving && !stopped.moving
+    && close(later.center[0], stopped.center[0], 1e-6) && close(later.zoom, stopped.zoom, 1e-6)
+    && !close(stopped.center[0], 151.21, 1),
+  JSON.stringify({ flying: flying.moving, stopped: stopped.center, zoom: stopped.zoom }));
+
+await pressAndSettle("Open a side panel", 800);
+now = await cameraState();
+record("camera: set_padding set the left padding and kept the others",
+  now.padding.left === 320 && now.padding.top === 0, JSON.stringify(now.padding));
+
+await pressAndSettle("Close the side panel", 800);
+now = await cameraState();
+record("camera: set_padding cleared it again", now.padding.left === 0, JSON.stringify(now.padding));
+
+// absolute_padding: the fit replaces the map's padding with the one given,
+// which the map keeps once the move has ended.
+await pressAndSettle("Fit the Caribbean beside the panel", 2000);
+now = await cameraState();
+const caribbean = await inspect("camera", (map) => {
+  const canvas = map.getCanvas();
+  const corner = (lngLat) => map.project(lngLat);
+  return { width: canvas.clientWidth, west: corner([-85, 10]).x, east: corner([-60, 27]).x };
+});
+record("camera: fit_bounds with absolute_padding kept the padding and fitted the box beside it",
+  now.padding.left === 320 && now.padding.right === 20
+    && caribbean.west >= 320 - 2 && caribbean.east <= caribbean.width - 20 + 2,
+  JSON.stringify({ padding: now.padding, ...caribbean }));
+
 // --- a sprite, glyphs and font faces -----------------------------------------
 // Santo Domingo, whose icon is the sprite's red pin.
 const SANTO_DOMINGO = [-69.93, 18.48];

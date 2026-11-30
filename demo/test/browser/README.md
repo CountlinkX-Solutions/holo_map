@@ -48,7 +48,14 @@ canvas, and leave with the component, the `glyphs` and `font_faces` props
 reaching `setGlyphs` and `setFontFaces` and, set back to `nil`, the style's
 none, every control including
 MapLibre 6's globe and terrain buttons, and each of the eleven `HoloMap.API`
-functions, with an `:easing` preset whose curve the move is sampled against.
+functions, with an `:easing` preset whose curve the move is sampled against,
+then the camera methods one step at a time, each read back from MapLibre's
+camera once its move has ended: `zoom_in/2` and `zoom_out/2` by one level,
+`pan_by/3` bringing what lay 200 pixels east to the centre, `rotate_to/3`,
+`ease_to/2`'s `:roll`, `reset_north_pitch/2`, `stop/1` ending a long flight
+short of its destination, `set_padding/2` setting one side and clearing it,
+and `fit_bounds/3` with `:absolute_padding` keeping its padding and fitting
+the box beside it.
 
 This file exists because a unit test asserts that `min_zoom` becomes
 `"minzoom"`, the key *this library chose*. Nothing there proves MapLibre
