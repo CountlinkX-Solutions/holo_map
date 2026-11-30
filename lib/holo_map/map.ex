@@ -84,6 +84,24 @@ defmodule HoloMap.Map do
   device's pixel ratio. A new `pixel_ratio` resizes the canvas, which MapLibre
   reports as a move, and that move is not reported either.
 
+  ## Interaction
+
+  `interactive`, `cooperative_gestures` and the seven handler props,
+  `drag_rotate`, `drag_pan`, `scroll_zoom`, `double_click_zoom`, `box_zoom`,
+  `keyboard` and `touch_zoom_rotate`, apply as they change, so a "lock the
+  map" toggle can be state:
+
+      <HoloMap.Map cid="explorer" style={@style} interactive={!@locked} />
+
+  `interactive={false}` turns off every handler MapLibre's `interactive`
+  option covers: the seven above and MapLibre's `touchPitch`, which `options`
+  reaches. It also takes away the grab cursor over the map and the canvas's
+  place in the tab order, as MapLibre does for a map built that way. Set back
+  to `true` or `nil`, it turns on again each of those handlers whose own prop
+  is not `false`. A handler prop that changes while the map is not interactive
+  applies once it is. `cooperative_gestures` stands apart, as in MapLibre:
+  `interactive` leaves it as it is.
+
   ## Props
 
   | Prop | Type | Notes |
@@ -93,7 +111,7 @@ defmodule HoloMap.Map do
   | `zoom` / `bearing` / `pitch` | number | Camera attitude |
   | `min_zoom` / `max_zoom` / `min_pitch` / `max_pitch` | number | Camera constraints |
   | `max_bounds` | bounds | Pan constraint, in any shape `HoloMap.Spec.bounds/1` accepts |
-  | `interactive` | boolean | `false` for a static, non-navigable map |
+  | `interactive` | boolean | `false` for a static, non-navigable map. See [Interaction](#module-interaction) |
   | `hash` | boolean | Sync the camera to the URL fragment |
   | `attribution_control` | boolean | MapLibre's built-in attribution. See `HoloMap.Control.Attribution` to place it yourself |
   | `cooperative_gestures` | boolean | Require ctrl/⌘ to scroll-zoom, so the page still scrolls |

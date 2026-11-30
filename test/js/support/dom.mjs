@@ -2,8 +2,8 @@
 //
 // The runtime touches a small slice of the DOM: elements with attributes and
 // children (appended, inserted and walked as siblings), `getElementById`,
-// `querySelector(All)` with attribute and class selectors, `innerHTML` as an
-// opaque string, `isConnected`, DOM listeners with bubbling, and
+// `querySelector(All)` with attribute and class selectors, `classList`,
+// `innerHTML` as an opaque string, `isConnected`, DOM listeners with bubbling, and
 // MutationObserver. Implementing that slice here keeps the unit
 // tests free of any npm dependency, so `node --test` runs them on a fresh
 // checkout.
@@ -40,6 +40,26 @@ class Element {
 
   set className(value) {
     this.setAttribute("class", value);
+  }
+
+  // The class attribute as a list of names, for the methods MapLibre's own
+  // code and the runtime call on it.
+  get classList() {
+    const names = () => this.className.split(/\s+/).filter(Boolean);
+    const write = (list) => this.setAttribute("class", list.join(" "));
+    const add = (name) => write([...names().filter((each) => each !== name), name]);
+    const remove = (name) => write(names().filter((each) => each !== name));
+
+    return {
+      add,
+      remove,
+      contains: (name) => names().includes(name),
+      toggle(name, force) {
+        const on = force === undefined ? !names().includes(name) : Boolean(force);
+        (on ? add : remove)(name);
+        return on;
+      },
+    };
   }
 
   get isConnected() {
