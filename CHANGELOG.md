@@ -87,6 +87,22 @@ can break an application that upgrades are marked **Breaking** below.
   also remove `"hologram"` from its endpoint's `Plug.Static` `only:` list.
   Refusing sourcemaps outside development still needs a plug placed before
   `plug Hologram.Router` in the endpoint.
+- A change to `HoloMap.Map`'s `style`, or a `HoloMap.API.set_style` call, no
+  longer rebuilds the whole style. The runtime asked MapLibre for a new style
+  every time, so the map went blank and the sprite and glyphs were requested
+  again, even when both styles shared them. It now lets MapLibre diff the new
+  style against the map, with a `transformStyle` that carries the sources and
+  layers the components declared into the new style, so only the basemap
+  changes. The components' layers keep their template order and their
+  `before_id`, and go back to their props, as before. Images, terrain, sky and
+  the feature state of the components' sources stay as they were; feature
+  state used to be cleared. A source or layer whose `id` the new style uses is
+  still left to it, with a warning. A new style that fails MapLibre's
+  validation now leaves the map on the style it had, where the map used to go
+  blank. A change MapLibre cannot diff, such as a style that sets
+  `centerAltitude`, and a change made before the first style has loaded build
+  the new style from scratch, as every change did before, and the runtime
+  declares everything again once it has loaded.
 
 ### Deprecated
 

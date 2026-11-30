@@ -23,9 +23,9 @@ a declared `center`, `zoom`, `bearing` or `pitch` changes, in which case only
 the values that changed are set. A change to any other prop leaves the
 imperative value in place, so an imperative `fill-color` survives a new
 `fill-opacity` or `filter`. A layer that is added again, because its `type`,
-`source` or `source_layer` changed, its source was rebuilt or the style
-changed, comes back as declared. The reconciler treats rendered props as the
-source of truth.
+`source` or `source_layer` changed or its source was rebuilt, comes back as
+declared, and so does every layer when the style changes. The reconciler
+treats rendered props as the source of truth.
 
 ## Calling it
 
@@ -107,9 +107,10 @@ Property names may be atoms in Elixir style or MapLibre specification names;
 both reach MapLibre as the latter.
 
 These duplicate what the `paint`, `layout` and `filter` props already do, and in
-almost every case the props are the better choice: a layer added again after a
-style change or a structural source change gets its props back, and loses
-whatever was set here. Reach here for something genuinely transient.
+almost every case the props are the better choice: a style change, or a
+structural source change that adds a layer again, gives the layer its props
+back, and loses whatever was set here. Reach here for something genuinely
+transient.
 
 ## Feature state
 
@@ -126,6 +127,10 @@ Add `:source_layer` for a vector source. Every feature needs an id, which GeoJSO
 features often lack. Set `generate_id` on the source, or point `promote_id` at
 a property that is already unique. There is a worked example in
 [Events](events.html).
+
+Feature state lasts as long as the source does. A style change MapLibre diffs
+keeps it on the sources the components declared. One it builds from scratch
+clears it, as a structural change to the source does.
 
 ## Anything else
 

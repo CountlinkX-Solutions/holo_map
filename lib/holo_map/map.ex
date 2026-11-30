@@ -102,6 +102,33 @@ defmodule HoloMap.Map do
   applies once it is. `cooperative_gestures` stands apart, as in MapLibre:
   `interactive` leaves it as it is.
 
+  ## Changing the style
+
+  `style` applies as it changes, compared by value, so an inline style rendered
+  again unchanged does nothing. MapLibre diffs the new style against the one on
+  the map, and the browser runtime carries every source and layer the
+  components declared into the new style, so only the basemap changes: the map
+  does not go blank, sources both styles share keep their tiles, and a sprite
+  and glyphs both styles use are not requested again. The components' layers
+  keep their template order, a `before_id` names a layer of the new style, and
+  each layer goes back to its props, losing whatever `HoloMap.API` set on it.
+  Images, terrain, sky and the feature state of the components' sources stay
+  as they were. A new style the diff finds nothing to change in leaves the map
+  as it is, and one that fails MapLibre's validation is reported through
+  `on_error`, or the browser console, and the map keeps the style it has.
+
+  A source or layer whose `id` the new style uses is the new style's, as on the
+  first style: its component adds nothing, the layers of such a source stay off
+  the map, and the browser runtime logs a warning naming them.
+
+  MapLibre builds the new style from scratch instead when it cannot diff it,
+  for example when the new style sets `centerAltitude`, and when the change
+  comes before the first style has loaded. The map then starts from an empty
+  style, and the components' sources, layers, images, terrain and sky are
+  declared again once it has loaded. `HoloMap.API.set_style/3` with
+  `diff: false` asks for that on purpose. Either way, changes and `HoloMap.API`
+  calls made while the style changes wait for it.
+
   ## Props read only when the map is built
 
   MapLibre reads some options only while it builds the map, and has no setter
@@ -119,7 +146,7 @@ defmodule HoloMap.Map do
 
   | Prop | Type | After the map is built | Notes |
   | ---- | ---- | ---------------------- | ----- |
-  | `style` | string or map | Applies | **Required.** Style URL or inline style object |
+  | `style` | string or map | Applies | **Required.** Style URL or inline style object. See [Changing the style](#module-changing-the-style) |
   | `center` | `{lng, lat}` | Applies | Camera centre |
   | `zoom` / `bearing` / `pitch` | number | Applies | Camera attitude |
   | `min_zoom` / `max_zoom` / `min_pitch` / `max_pitch` | number | Applies | Camera constraints. `nil` lifts one |
