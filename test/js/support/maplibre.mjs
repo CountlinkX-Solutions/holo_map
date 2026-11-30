@@ -28,6 +28,10 @@
 // browser taking the WebGL context away and giving it back, and what MapLibre
 // does to the style then (see the WebGL context section below).
 //
+// A custom layer is kept as the object it is, out of what serialize()
+// describes, and `map.renderFrame()` plays a frame calling its prerender and
+// render (see addCustomLayer and diffedStack).
+//
 // `map.transform()` plays a request going through the map's request
 // transform, and `map.requestImages()` a tile asking for its images, which
 // reach the missing image resolver (see the requests and images section).
@@ -463,6 +467,11 @@ class FakeMap extends Evented {
 
     this.canvas = document.createElement("canvas");
     this.canvas.className = "maplibregl-canvas";
+    // The canvas's WebGL2 context, which getContext answers with as a
+    // browser's canvas does once it has one, and which MapLibre hands a
+    // custom layer (map.painter.context.gl).
+    this.gl = { canvas: this.canvas };
+    this.canvas.getContext = (type) => (type === "webgl2" ? this.gl : null);
     this.canvas.setAttribute("tabindex", interactive ? "0" : "-1");
     this.canvasContainer.appendChild(this.canvas);
 
@@ -535,6 +544,32 @@ class FakeMap extends Evented {
       .forEach((id) => this.fire("styleimagemissing", { type: "styleimagemissing", id }));
 
     return ids.filter((id) => this.images.has(id));
+  }
+
+  // One frame MapLibre draws, for its custom layers (drawCustom in
+  // src/webgl/draw/draw_custom.ts): the offscreen pass calls each one's
+  // prerender, on its object, and then the translucent pass its render, each
+  // with the WebGL context and the frame's projection.
+  renderFrame() {
+    const custom = this.layers.filter((layer) => layer.type === "custom");
+    const frame = {
+      modelViewProjectionMatrix: IDENTITY,
+      defaultProjectionData: { mainMatrix: IDENTITY },
+    };
+
+    custom.forEach(({ implementation }) => {
+      const { prerender } = implementation;
+
+      if (prerender) {
+        prerender.call(implementation, this.gl, frame);
+      }
+    });
+
+    custom.forEach(({ implementation }) => implementation.render(this.gl, frame));
+  }
+
+  triggerRepaint() {
+    this.record("triggerRepaint");
   }
 
   getCanvasContainer() {
@@ -752,7 +787,7 @@ class FakeMap extends Evented {
       sources: Object.fromEntries(
         Array.from(this.sources, ([id, source]) => [id, source.serialize()]),
       ),
-      layers: this.layers.map(serializeLayer),
+      layers: this.layers.filter((layer) => layer.type !== "custom").map(serializeLayer),
       terrain: this.getTerrain() || undefined,
     };
 
@@ -1085,13 +1120,27 @@ class FakeMap extends Evented {
       });
     }
 
-    const layers = (after.layers || []).map((layer) => {
-      const kept = this.getLayer(layer.id);
-      const unchanged =
-        kept && !replaced.has(layer.source) && sameLayer(serializeLayer(kept), layer);
+    // Each of the next style's layers as the diff leaves it: the same object
+    // when nothing about it changed, a new one otherwise.
+    const objects = new Map(
+      (after.layers || []).map((layer) => {
+        const kept = this.getLayer(layer.id);
+        const unchanged =
+          kept &&
+          kept.type !== "custom" &&
+          !replaced.has(layer.source) &&
+          sameLayer(serializeLayer(kept), layer);
 
-      return unchanged ? kept : copyLayer(layer);
-    });
+        return [layer.id, unchanged ? kept : copyLayer(layer)];
+      }),
+    );
+
+    // An id the next style lacks is a custom layer's, which stays as it is.
+    const stack = this.diffedStack(before.layers || [], after.layers || [], [
+      ...replaced,
+      ...removedSources,
+    ]);
+    const layers = stack.map((id) => objects.get(id) || this.getLayer(id));
 
     const stackChanged =
       layers.length !== this.layers.length || layers.some((layer, at) => layer !== this.layers[at]);
@@ -1107,6 +1156,45 @@ class FakeMap extends Evented {
     }
 
     return { operations, unimplemented };
+  }
+
+  // The layer ids, bottom to top, once the diff's layer commands have run
+  // (diffStyles and diffLayers in the style spec's src/diff.ts): first a
+  // removeLayer for each layer on a source the diff removes, or replaces,
+  // then the removeLayer and addLayer commands that turn the rest of
+  // `before` into `after`, each addLayer beneath the layer the commands
+  // name. The commands are worked out from the serialized style, which has
+  // no custom layer, and run on the style's stack, which does: a custom
+  // layer stays where those commands leave it. A layer added with the id of
+  // a custom layer is refused, as Style#addLayer refuses a taken id.
+  diffedStack(before, after, goneSources) {
+    const stack = this.layerIds();
+    const gone = new Set(goneSources);
+    const kept = before.filter((layer) => !gone.has(layer.source));
+
+    before
+      .filter((layer) => gone.has(layer.source))
+      .forEach((layer) => stack.splice(stack.indexOf(layer.id), 1));
+
+    layerOrderCommands(
+      kept.map((layer) => layer.id),
+      after.map((layer) => layer.id),
+    ).forEach(([command, id, beneath]) => {
+      if (command === "removeLayer") {
+        stack.splice(stack.indexOf(id), 1);
+        return;
+      }
+
+      if (stack.includes(id)) {
+        this.reportError(new Error(`Layer "${id}" already exists on this map.`));
+        return;
+      }
+
+      const at = beneath === undefined ? stack.length : stack.indexOf(beneath);
+      stack.splice(at, 0, id);
+    });
+
+    return stack;
   }
 
   // The checks of MapLibre's style validation that matter here
@@ -1212,6 +1300,11 @@ class FakeMap extends Evented {
       return;
     }
 
+    if (layer.type === "custom") {
+      this.addCustomLayer(layer, before);
+      return;
+    }
+
     const invalid = this.layerError(layer);
 
     if (invalid) {
@@ -1231,6 +1324,33 @@ class FakeMap extends Evented {
     }
 
     this.layers.splice(at, 0, { ...layer, paint: { ...layer.paint }, layout: { ...layer.layout } });
+  }
+
+  // A custom layer: validated (validateCustomStyleLayer), kept as the layer's
+  // implementation, and handed the map and the WebGL context in onAdd once it
+  // is in the stack, on its object.
+  addCustomLayer(layer, before) {
+    const errors = customLayerErrors(layer);
+
+    if (errors.length > 0) {
+      errors.forEach((message) => this.reportError(new Error(`layers.${layer.id}: ${message}`)));
+      return;
+    }
+
+    const at = before ? this.layers.findIndex((each) => each.id === before) : this.layers.length;
+
+    if (at === -1) {
+      this.reportError(
+        new Error(`Cannot add layer "${layer.id}" before non-existing layer "${before}".`),
+      );
+      return;
+    }
+
+    this.layers.splice(at, 0, { id: layer.id, type: "custom", implementation: layer });
+
+    if (layer.onAdd) {
+      layer.onAdd(this, this.gl);
+    }
   }
 
   // Why MapLibre's layer validation would refuse `layer`, or null. Only two of
@@ -1274,12 +1394,18 @@ class FakeMap extends Evented {
     this.record("removeLayer", id);
     this.checkLoaded();
 
-    if (!this.getLayer(id)) {
+    const layer = this.getLayer(id);
+
+    if (!layer) {
       this.reportError(new Error(`Cannot remove non-existing layer "${id}".`));
       return;
     }
 
-    this.layers = this.layers.filter((layer) => layer.id !== id);
+    this.layers = this.layers.filter((each) => each !== layer);
+
+    if (layer.type === "custom" && layer.implementation.onRemove) {
+      layer.implementation.onRemove(this, this.gl);
+    }
   }
 
   // The layer ids, bottom to top.
@@ -1814,6 +1940,21 @@ class FakeMap extends Evented {
       { image: { ...image }, options: { ...options } },
     ]);
     this.lostContextSnapshot = { style: this.serialize() ?? null, images: new Map(images) };
+
+    const custom = this.layers.filter((layer) => layer.type === "custom");
+
+    custom.forEach(({ id }) =>
+      this.warnings.push(
+        `Custom layer with id '${id}' cannot be restored after WebGL context loss. You will ` +
+          "need to re-add it manually after context restoration.",
+      ),
+    );
+
+    custom.forEach(({ implementation }) => {
+      if (implementation.onRemove) {
+        implementation.onRemove(this, this.gl);
+      }
+    });
 
     this.hasStyle = false;
     this.styleLoaded = false;
@@ -2449,6 +2590,72 @@ function clusterIndex(source) {
         return cluster(clusterId).leaves.slice(start, start + (limit || 10));
       }),
   };
+}
+
+// A 4x4 identity matrix, the projection a frame hands a custom layer here.
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+// What validateCustomStyleLayer in src/style/style_layer/custom_style_layer.ts
+// says of a custom layer.
+function customLayerErrors(layer) {
+  const errors = [];
+
+  if (layer.id === undefined) {
+    errors.push('missing required property "id"');
+  }
+
+  if (layer.render === undefined) {
+    errors.push('missing required method "render"');
+  }
+
+  if (layer.renderingMode && layer.renderingMode !== "2d" && layer.renderingMode !== "3d") {
+    errors.push('property "renderingMode" must be either "2d" or "3d"');
+  }
+
+  return errors;
+}
+
+// The removeLayer and addLayer commands diffLayers in the style spec's
+// src/diff.ts gives to turn the layer ids `before` into `after`, as
+// ["removeLayer", id] and ["addLayer", id, the id of the layer it goes
+// beneath, or undefined for the top]. Ported as it is: it walks `after` from
+// the top, and moves only the layers out of place.
+function layerOrderCommands(before, after) {
+  const commands = [];
+  const tracker = before.slice();
+  const inBefore = new Set(before);
+  const inAfter = new Set(after);
+
+  for (let i = 0, d = 0; i < before.length; i += 1) {
+    const id = before[i];
+
+    if (!inAfter.has(id)) {
+      commands.push(["removeLayer", id]);
+      tracker.splice(tracker.indexOf(id, d), 1);
+    } else {
+      d += 1;
+    }
+  }
+
+  for (let i = 0, d = 0; i < after.length; i += 1) {
+    const id = after[after.length - 1 - i];
+
+    if (tracker[tracker.length - 1 - i] === id) {
+      continue;
+    }
+
+    if (inBefore.has(id)) {
+      commands.push(["removeLayer", id]);
+      tracker.splice(tracker.lastIndexOf(id, tracker.length - d), 1);
+    } else {
+      d += 1;
+    }
+
+    commands.push(["addLayer", id, tracker[tracker.length - i]]);
+    tracker.splice(tracker.length - i, 0, id);
+  }
+
+  return commands;
 }
 
 // A layer as the map keeps it, with paint and layout objects of its own for

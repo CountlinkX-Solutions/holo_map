@@ -1719,3 +1719,184 @@ describe("the fake's controls", () => {
     assert.equal(map.removed, false);
   });
 });
+
+// Custom layers (CustomStyleLayer in src/style/style_layer/custom_style_layer.ts).
+// The map keeps the object it is given as the layer's `implementation`, after
+// validating it (validateCustomStyleLayer), and calls its onAdd with the map
+// and the WebGL context (map.painter.context.gl) once it is in the stack,
+// and its onRemove when the layer is removed (addLayer and removeLayer in
+// src/style/style.ts). A custom layer cannot be serialized, so the style's
+// serialize() leaves it out (_serializedAllLayers): a diff sees neither side
+// of it and leaves it in the stack, wherever the commands for the other
+// layers leave it (diffLayers in the style spec's src/diff.ts). A style built
+// from scratch drops it without onRemove (_remove), and so does the map's
+// remove(). A WebGL context loss calls onRemove (Style.destroy) after warning
+// that the layer cannot be restored (_warnAboutUnrestorableLayers in
+// src/ui/map.ts), and the style built again from the snapshot lacks it.
+describe("the fake's custom layers", () => {
+  const BASE = { version: 8, sources: {}, layers: [{ id: "background", type: "background" }] };
+
+  // A custom layer keeping what was called on it, and with which `this`.
+  function customLayer(id, extra = {}) {
+    const calls = [];
+    const layer = {
+      id,
+      type: "custom",
+      calls,
+      onAdd(map, gl) {
+        calls.push(["onAdd", map, gl, this]);
+      },
+      onRemove(map, gl) {
+        calls.push(["onRemove", map, gl, this]);
+      },
+      render(gl, options) {
+        calls.push(["render", gl, options, this]);
+      },
+      ...extra,
+    };
+
+    return layer;
+  }
+
+  function mapWith(style = BASE) {
+    const map = new maplibre.Map({ container: document.createElement("div"), style });
+    map.loadStyle();
+    return map;
+  }
+
+  test("keeps the object as the layer's implementation, onAdd once it is in the stack, onRemove as it goes", () => {
+    const map = mapWith();
+    const gl = map.getCanvas().getContext("webgl2");
+    const layer = customLayer("three");
+
+    map.addLayer(layer, "background");
+
+    assert.ok(gl);
+    assert.equal(map.getLayer("three").type, "custom");
+    assert.equal(map.getLayer("three").implementation, layer);
+    assert.deepEqual(map.getLayersOrder(), ["three", "background"]);
+    assert.deepEqual(layer.calls, [["onAdd", map, gl, layer]]);
+
+    map.removeLayer("three");
+
+    assert.equal(map.getLayer("three"), undefined);
+    assert.deepEqual(layer.calls.at(-1), ["onRemove", map, gl, layer]);
+  });
+
+  test("refuses a custom layer without an id or render, or with another rendering mode", () => {
+    const map = mapWith();
+    const errors = [];
+    map.on("error", (event) => errors.push(event.error.message));
+
+    map.addLayer({ id: "a", type: "custom" });
+    map.addLayer({ id: "b", type: "custom", render() {}, renderingMode: "4d" });
+    map.addLayer({ type: "custom", render() {} });
+
+    assert.deepEqual(errors, [
+      'layers.a: missing required method "render"',
+      'layers.b: property "renderingMode" must be either "2d" or "3d"',
+      'layers.undefined: missing required property "id"',
+    ]);
+    assert.deepEqual(map.getLayersOrder(), ["background"]);
+  });
+
+  test("leaves custom layers out of the style it describes, and a diff leaves them where it does", () => {
+    const map = mapWith();
+    const layer = customLayer("three");
+    map.addLayer(layer);
+    map.addLayer({ id: "over", type: "background" });
+    const kept = map.getLayer("three");
+
+    assert.deepEqual(
+      map.serialize().layers.map(({ id }) => id),
+      ["background", "over"],
+    );
+
+    // The diff removes "background" and adds "land" beneath "over": the custom
+    // layer stays where the stack had it, under the new style's layers.
+    map.setStyle({ ...BASE, layers: [{ id: "land", type: "background" }, { id: "over", type: "background" }] });
+
+    assert.deepEqual(map.getLayersOrder(), ["three", "land", "over"]);
+    assert.equal(map.getLayer("three"), kept);
+    assert.deepEqual(
+      layer.calls.map(([call]) => call),
+      ["onAdd"],
+    );
+  });
+
+  test("drops custom layers without onRemove for a style built from scratch, and when the map is removed", () => {
+    const map = mapWith();
+    const rebuilt = customLayer("rebuilt");
+    map.addLayer(rebuilt);
+
+    map.setStyle(BASE, { diff: false });
+
+    assert.equal(map.getLayer("rebuilt"), undefined);
+    assert.deepEqual(
+      rebuilt.calls.map(([call]) => call),
+      ["onAdd"],
+    );
+
+    map.loadStyle();
+    const removed = customLayer("removed");
+    map.addLayer(removed);
+    map.remove();
+
+    assert.deepEqual(
+      removed.calls.map(([call]) => call),
+      ["onAdd"],
+    );
+  });
+
+  test("calls onRemove at a WebGL context loss, warning that the layer is not restored", () => {
+    const map = mapWith();
+    const gl = map.getCanvas().getContext("webgl2");
+    const layer = customLayer("three");
+    map.addLayer(layer);
+
+    map.loseContext();
+
+    assert.deepEqual(layer.calls.at(-1), ["onRemove", map, gl, layer]);
+    assert.deepEqual(map.warnings, [
+      "Custom layer with id 'three' cannot be restored after WebGL context loss. You will " +
+        "need to re-add it manually after context restoration.",
+    ]);
+
+    map.restoreContext();
+    map.loadStyle();
+
+    assert.equal(map.getLayer("three"), undefined);
+    assert.equal(map.getCanvas().getContext("webgl2"), gl);
+  });
+
+  test("plays a frame: every custom layer's prerender, then every render, each called on its object", () => {
+    const map = mapWith();
+    const order = [];
+    const first = customLayer("first", {
+      prerender() {
+        order.push(["prerender first", this]);
+      },
+      render() {
+        order.push(["render first", this]);
+      },
+    });
+    const second = customLayer("second", {
+      render(gl, options) {
+        order.push(["render second", this, gl, Object.keys(options).sort()]);
+      },
+    });
+    map.addLayer(first);
+    map.addLayer(second);
+    map.triggerRepaint();
+
+    map.renderFrame();
+
+    const gl = map.getCanvas().getContext("webgl2");
+    assert.deepEqual(order, [
+      ["prerender first", first],
+      ["render first", first],
+      ["render second", second, gl, ["defaultProjectionData", "modelViewProjectionMatrix"]],
+    ]);
+    assert.deepEqual(map.callsTo("triggerRepaint"), [[]]);
+  });
+});

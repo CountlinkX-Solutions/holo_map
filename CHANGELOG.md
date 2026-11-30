@@ -26,6 +26,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a `HoloMap.Image` declares is left to the component. What the resolver
   throws or rejects with is reported through `on_error`; what the transform
   throws fails that request, which MapLibre reports the same way.
+- `HoloMap.Layer.Custom`, a layer drawn by WebGL code of the application's,
+  such as three.js, built by a factory registered with `register.layer(name,
+  factory)` from the component's `options` and `%{map, cid, id}`. It stacks
+  in template order with the other layers, and `before_id` places it. It
+  stays through every style change: a diff keeps the same object and puts it
+  back in its place, a style built from scratch gets the same object again,
+  and after a WebGL context loss the runtime adds it again, as MapLibre asks.
+  Each `onAdd` is followed by one `onRemove`: the runtime calls the ones
+  MapLibre does not, for a style built from scratch and when the map is torn
+  down. An `options` change calls the object's `update(options)` and draws
+  again, or builds the object again without one. A style whose own layer has
+  its id takes the id, as for any layer. What the factory, `onAdd`, `update`
+  or `onRemove` throws is reported through `on_error`, and so is the first
+  error each of `render`, `prerender` and `renderToTerrainTile` throws.
 - `HoloMap.Control.Custom`, a control built by a factory registered with
   `register.control(name, factory)`, from the component's `options` and
   `%{map, cid, id}`. It is added and removed with its component, keeps its

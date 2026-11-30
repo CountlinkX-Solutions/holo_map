@@ -265,6 +265,49 @@ defmodule HoloMap.LayerTest do
     end
   end
 
+  describe "Custom" do
+    doctest HoloMap.Layer.Custom, only: [build: 3]
+
+    test "names its factory, and carries its options as written and its before_id" do
+      html =
+        render_def(HoloMap.Layer.Custom,
+          id: "buildings",
+          factory: "buildings3d",
+          options: %{"Colour" => "#f97316", height_scale: 1.5, floors: [1, 2]},
+          before_id: "labels"
+        )
+
+      assert spec_for(html, "buildings") == %{
+               "type" => "custom",
+               "factory" => "buildings3d",
+               "options" => %{"Colour" => "#f97316", "height_scale" => 1.5, "floors" => [1, 2]},
+               "beforeId" => "labels"
+             }
+    end
+
+    test "sends empty options when none are given, and no before_id unless set" do
+      spec = spec_for(render_def(HoloMap.Layer.Custom, id: "l", factory: "f"), "l")
+
+      assert spec == %{"type" => "custom", "factory" => "f", "options" => %{}}
+    end
+
+    test "raises for a factory that is not a name, and for options that are not a map" do
+      assert_raise ArgumentError, ~r/factory.*registered with register\.layer/, fn ->
+        render_def(HoloMap.Layer.Custom, id: "l", factory: "")
+      end
+
+      assert_raise ArgumentError, ~r/options.*map/, fn ->
+        render_def(HoloMap.Layer.Custom, id: "l", factory: "f", options: ["a"])
+      end
+    end
+
+    test "requires a surrounding map" do
+      assert_raise ArgumentError, ~r/rendered outside a <HoloMap.Map>/, fn ->
+        render(HoloMap.Layer.Custom, id: "l", factory: "f")
+      end
+    end
+  end
+
   test "requires a surrounding map, and says so" do
     # Without the guard, Hologram surfaces this as `KeyError: key :map_cid not
     # found` — an internal prop name that tells the caller nothing.

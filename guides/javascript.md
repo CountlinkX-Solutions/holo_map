@@ -24,6 +24,7 @@ window.HoloMap = window.HoloMap || {};
 
 | Function | Registers | Used by |
 | -------- | --------- | ------- |
+| `register.layer(name, factory)` | A function that builds a custom WebGL layer | `HoloMap.Layer.Custom`'s `factory` |
 | `register.control(name, factory)` | A function that builds a control | `HoloMap.Control.Custom`'s `factory` |
 | `register.protocol(scheme, load)` | A load function for URLs starting with `scheme://` | Any source, sprite or glyph URL with that scheme |
 | `register.function(name, fn)` | A function MapLibre calls back | `HoloMap.Map`'s `transform_request` and `missing_image_resolver` |
@@ -45,18 +46,19 @@ nothing unregisters them.
 
 The second registration replaces the first, and the browser console warns
 about it once for each name. A protocol takes effect from MapLibre's next
-request, and a function from MapLibre's next call. A control already built
-by the first factory stays as it is until it is built again, for an
-`options` change it has no `update` for, and the new factory builds it
-then. Registering the same function again under the same name does nothing.
+request, and a function from MapLibre's next call. A layer or a control
+already built by the first factory stays as it is until it is built again,
+for an `options` change it has no `update` for, and the new factory builds
+it then. Registering the same function again under the same name does nothing.
 
 ### A name registered late
 
 A component or a prop can name something before it is registered. The
 browser console warns once for each name on each map, and the map goes on
-without it: a custom control stays off the map, and a prop is as if it were
-not set. Once the name is registered, the control is added in its place, and
-the function is used from MapLibre's next call, with no reload.
+without it: a custom layer or control stays off the map, and a prop is as if
+it were not set. Once the name is registered, the layer or control is added
+in its place, and the function is used from MapLibre's next call, with no
+reload.
 
 ## Loading your script
 
@@ -141,6 +143,184 @@ A request MapLibre made before its protocol was registered has already failed,
 and MapLibre reported it through `on_error`. It is not made again: register
 protocols before the first map boots, as the layout script does.
 
+## Custom layers
+
+`register.layer` takes a factory: a function that receives the component's
+`options` and `{map, cid, id}`, and returns a layer as MapLibre takes it, a
+`CustomLayerInterface`. MapLibre calls its `render(gl, frame)` on every
+frame, with the WebGL2 context, and its `onAdd(map, gl)` and
+`onRemove(map, gl)` as it goes on and off the map. `prerender` and
+`renderingMode` (`"2d"` or `"3d"`) are optional. The runtime sets the
+object's `id` and `type`.
+
+This one draws a translucent quad over the area its options give, in raw
+WebGL. The demo's JavaScript page runs a layer like it:
+
+```javascript
+// Web Mercator coordinates in [0, 1], as the frame's matrix takes them.
+const mercator = ([lng, lat]) => [
+  (180 + lng) / 360,
+  (180 - (180 / Math.PI) * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360))) / 360,
+];
+
+(window.HoloMap.registry ||= []).push((register) => {
+  register.layer("area", (options) => ({
+    options,
+    onAdd(map, gl) {
+      const shader = (type, source) => {
+        const made = gl.createShader(type);
+        gl.shaderSource(made, source);
+        gl.compileShader(made);
+        return made;
+      };
+
+      this.program = gl.createProgram();
+      gl.attachShader(this.program, shader(gl.VERTEX_SHADER, `#version 300 es
+        uniform mat4 u_matrix;
+        in vec2 a_position;
+        void main() { gl_Position = u_matrix * vec4(a_position, 0.0, 1.0); }`));
+      gl.attachShader(this.program, shader(gl.FRAGMENT_SHADER, `#version 300 es
+        precision mediump float;
+        uniform vec4 u_color;
+        out vec4 color;
+        void main() { color = u_color; }`));
+      gl.linkProgram(this.program);
+
+      const [[west, south], [east, north]] = this.options.bounds;
+      const [x0, y0] = mercator([west, north]);
+      const [x1, y1] = mercator([east, south]);
+      this.buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x0, y0, x1, y0, x0, y1, x0, y1, x1, y0, x1, y1]), gl.STATIC_DRAW);
+    },
+    update(options) {
+      this.options = options;
+    },
+    render(gl, frame) {
+      gl.useProgram(this.program);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.program, "u_matrix"), false, frame.defaultProjectionData.mainMatrix);
+      gl.uniform4fv(gl.getUniformLocation(this.program, "u_color"), this.options.color);
+      const position = gl.getAttribLocation(this.program, "a_position");
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+      gl.enableVertexAttribArray(position);
+      gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    },
+    onRemove(map, gl) {
+      gl.deleteBuffer(this.buffer);
+      gl.deleteProgram(this.program);
+    },
+  }));
+});
+```
+
+```elixir
+<HoloMap.Map cid="explorer" style={@style}>
+  <HoloMap.Layer.Custom id="area" factory="area" before_id="labels"
+                        options={%{bounds: [[-72, 17.5], [-68.3, 20]], color: [0.06, 0.46, 0.43, 0.6]}} />
+</HoloMap.Map>
+```
+
+`frame.defaultProjectionData.mainMatrix` maps Web Mercator coordinates in
+`[0, 1]` to the screen on a mercator map. A layer that should also draw on a
+globe uses MapLibre's projection shader code from `frame.shaderData` instead;
+MapLibre's custom layer examples show how.
+
+The layer is a style layer like the others: it stacks in template order, and
+`before_id` places it. It survives every style change, and comes back after a
+WebGL context loss, where MapLibre logs that it cannot restore a custom
+layer: the runtime adds it again. Each `onAdd` is followed by one `onRemove`,
+so the object can set up its WebGL resources in one and free them in the
+other. An `options` change calls `update(options)` and has the map draw
+again; an object without `update` is built again. `HoloMap.Layer.Custom`
+has the details.
+
+### three.js
+
+This example is not run by the test suites. It follows MapLibre's three.js
+example, with three.js loaded by its own `<script>` tag before the
+registration script, which makes `window.THREE`, and `mercator` from the
+example above. three.js draws on MapLibre's canvas, with MapLibre's WebGL
+context:
+
+```javascript
+(window.HoloMap.registry ||= []).push((register) => {
+  register.layer("box3d", ({ lngLat: [lng, lat], size, color }) => {
+    const [x, y] = mercator([lng, lat]);
+    const metre = 1 / (2 * Math.PI * 6378137 * Math.cos((lat * Math.PI) / 180));
+    const camera = new THREE.Camera();
+    const scene = new THREE.Scene();
+    let renderer = null;
+
+    return {
+      renderingMode: "3d",
+      onAdd(map, gl) {
+        scene.add(new THREE.AmbientLight(0xffffff, 1.5));
+        const box = new THREE.Mesh(
+          new THREE.BoxGeometry(size, size, size),
+          new THREE.MeshStandardMaterial({ color }),
+        );
+        box.position.z = size / 2;
+        scene.add(box);
+        renderer = new THREE.WebGLRenderer({ canvas: map.getCanvas(), context: gl });
+        renderer.autoClear = false;
+      },
+      render(gl, frame) {
+        const place = new THREE.Matrix4()
+          .makeTranslation(x, y, 0)
+          .scale(new THREE.Vector3(metre, -metre, metre));
+        camera.projectionMatrix = new THREE.Matrix4()
+          .fromArray(frame.defaultProjectionData.mainMatrix)
+          .multiply(place);
+        renderer.resetState();
+        renderer.render(scene, camera);
+      },
+      onRemove() {
+        renderer.dispose();
+      },
+    };
+  });
+});
+```
+
+```elixir
+<HoloMap.Layer.Custom id="box" factory="box3d"
+                      options={%{lngLat: [-69.93, 18.47], size: 200, color: "#f97316"}} />
+```
+
+### deck.gl
+
+This example is not run by the test suites either. deck.gl's
+`MapboxOverlay` is a control, which draws its layers into MapLibre's stack
+when it is `interleaved`, so it goes in a `HoloMap.Control.Custom`, with
+deck.gl loaded by its own `<script>` tag, which makes `window.deck`:
+
+```javascript
+(window.HoloMap.registry ||= []).push((register) => {
+  const layersFor = ({ points }) => [
+    new deck.ScatterplotLayer({
+      id: "points",
+      data: points,
+      getPosition: (point) => point.position,
+      getRadius: 300,
+      getFillColor: [249, 115, 22],
+    }),
+  ];
+
+  register.control("deck", (options) => {
+    const overlay = new deck.MapboxOverlay({ interleaved: true, layers: layersFor(options) });
+    overlay.update = (next) => overlay.setProps({ layers: layersFor(next) });
+    return overlay;
+  });
+});
+```
+
+```elixir
+<HoloMap.Control.Custom factory="deck" options={%{points: @points}} />
+```
+
 ## Custom controls
 
 `register.control` takes a factory: a function that receives the
@@ -191,12 +371,18 @@ element it returned leaves the page even if `onRemove` leaves it.
 
 What the application's JavaScript throws does not stop the rest of the map.
 An error a factory throws, a factory that returns nothing, and an error from
-a control's `onAdd`, `update` or `onRemove` are reported through the map's
-`on_error`, as MapLibre reports its own errors, with a message that names
-the control and the method, and the error itself as its `cause`. A map
-without `on_error` logs them to the browser console. The control is then
-left off the map, or taken off it, and every other component is applied as
-usual.
+a layer's or a control's `onAdd`, `update` or `onRemove` are reported through
+the map's `on_error`, as MapLibre reports its own errors, with a message that
+names the layer or the control and the method, and the error itself as its
+`cause`. A map without `on_error` logs them to the browser console. The
+layer or control is then left off the map, or taken off it, and every other
+component is applied as usual.
+
+A custom layer's `render`, `prerender` and `renderToTerrainTile` run on every
+frame, inside MapLibre's own drawing: the first error each of them throws is
+reported, the rest are not, and the frame goes on. A layer object without
+`render` is refused by MapLibre, which reports it through `on_error` as
+well.
 
 ## Request transform
 

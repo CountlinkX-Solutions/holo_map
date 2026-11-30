@@ -238,6 +238,46 @@ nor `"viewport"`. Its light has no evented parent (`_load` in its
 `src/style/style.ts`), so the error reaches no listener of the map:
 MapLibre logs it to the browser console, and `on_error` does not hear it.
 
+## Registered JavaScript
+
+The [Registering JavaScript guide](javascript.html) covers how it works. What
+it does not do:
+
+- **A protocol registered late does not retry.** A request MapLibre made for
+  a URL whose scheme had no protocol yet has failed, and MapLibre reported it
+  through `on_error`. It is not made again when the protocol is registered,
+  so register protocols in a script the layout loads, before the first map
+  boots.
+- **A `js_import` module registers again on every page.** Hologram builds
+  one bundle per page, and each carries its own copy of an imported module,
+  which runs once per page the browser loads. Each run replaces the names it
+  registers, with a console warning. Keep registrations in a script the
+  layout loads.
+- **A custom layer is not in the style MapLibre describes.** MapLibre cannot
+  serialize a custom layer, so `getStyle()`, and `HoloMap.API.request/4`
+  with `"getStyle"`, leave it out, and `getLayer` finds it with `type`
+  `"custom"`. It has no paint, layout, filter or zoom range, and no events:
+  MapLibre finds no features on it.
+- **MapLibre warns about custom layers at a WebGL context loss.** It logs
+  that it cannot restore a custom layer, and that the application has to add
+  it again. The browser runtime does, once the context is back; the warning
+  is MapLibre's own, and cannot be turned off.
+- **A custom layer's projection is the application's.** The frame's
+  `defaultProjectionData.mainMatrix` suits a mercator map. On a globe, the
+  layer has to use the projection code MapLibre hands it in
+  `frame.shaderData`.
+- **No `transformStyle` of the application's.** MapLibre's `setStyle` takes
+  one `transformStyle`, and the browser runtime uses it on every style change
+  to carry the components' sources, layers and sprites into the new style.
+  It decides which ids are the new style's from the style it is handed, so
+  an application's transform run before it, which typically copies sources
+  and layers from the previous style into the next, would copy the
+  components' own, and the runtime would then take them for the new style's
+  and stop managing them. Run after it, the application's transform could
+  remove or replace what the components declared while the runtime goes on
+  believing it is there. So there is no registered `transformStyle`: build
+  the style you want in Elixir, or in the JSON the `style` prop points at.
+
 ## Not implemented yet
 
 - Nested `HoloMap.Popup` inside a `HoloMap.Marker` slot; use the marker's
