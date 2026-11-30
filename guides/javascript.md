@@ -155,6 +155,55 @@ registered for it when the source is added, is warned about in the browser
 console, once for each scheme on each map. The warning names the source and
 the scheme, not the URL.
 
+### PMTiles
+
+PMTiles' protocol is a protocol like any other. With `pmtiles.js`, the
+`pmtiles` package's browser build, loaded by its own `<script>` tag before
+your script (the [Installation guide](installation.html#pmtiles-archives)
+has the steps):
+
+```javascript
+(window.HoloMap.registry ||= []).push((register) => {
+  register.protocol("pmtiles", new pmtiles.Protocol().tile);
+});
+```
+
+```elixir
+<HoloMap.Source.Vector id="zones" url="pmtiles://https://cdn.example.com/zones.pmtiles" />
+```
+
+`tile` is the protocol's load function, which takes MapLibre's request and
+`AbortController` as MapLibre 6 hands them, and needs no binding. The one
+`Protocol` serves every map on the page, and every copy of MapLibre the
+page's bundles carry, so each archive is opened once. Its own callback
+keeps the other registrations in place when `pmtiles.js` did not load: the
+callback throws a `ReferenceError`, which the console shows.
+
+PMTiles reads the archive with requests of its own, so `request_rules` and
+`transform_request` do not reach them. For an archive that needs a header or
+a cookie, give the protocol the archive with a `FetchSource` that sends it.
+This example is not run by the test suites; it follows the `FetchSource`
+constructor of `pmtiles` 4.5.0, which takes the URL, the headers and the
+credentials:
+
+```javascript
+(window.HoloMap.registry ||= []).push((register) => {
+  const protocol = new pmtiles.Protocol();
+  const archive = "https://tiles.example.com/zones.pmtiles";
+
+  protocol.add(new pmtiles.PMTiles(new pmtiles.FetchSource(
+    archive,
+    new Headers({ Authorization: `Bearer ${window.tileToken}` }),
+    "include",
+  )));
+  register.protocol("pmtiles", protocol.tile);
+});
+```
+
+The protocol finds the archive by the URL after `pmtiles://`, so the source
+names it as `"pmtiles://https://tiles.example.com/zones.pmtiles"`. As with a
+rule, what the browser holds anyone who opens the page can read.
+
 ## Custom layers
 
 `register.layer` takes a factory: a function that receives the component's

@@ -74,6 +74,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   protocol. MapLibre reports those requests as failed fetches, which do not
   say what is missing. The warning comes once for each scheme on each map,
   and names the source and the scheme, not the URL.
+- PMTiles archives, through PMTiles' own protocol registered with
+  `register.protocol`. `HoloMap` does not import the `pmtiles` package, so
+  an application that does not use PMTiles builds without it: the
+  Installation guide's new section, PMTiles archives, serves the package's
+  browser build with a script tag of its own, and the Registering
+  JavaScript guide shows the registration and an archive that needs a
+  header. There is no `protocols` prop on `HoloMap.Map`: MapLibre's
+  protocols belong to the page, and registering one covers every map.
 
 ### Changed
 

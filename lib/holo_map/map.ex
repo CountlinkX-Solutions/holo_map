@@ -315,9 +315,10 @@ defmodule HoloMap.Map do
   The rules reach the requests MapLibre makes itself. A protocol registered
   with `register.protocol` is handed the headers and credentials with the
   rest of the request, and does with them what it does: PMTiles' protocol
-  makes requests of its own, without them. A header on a request to another
-  origin makes the browser ask the server first, with a CORS preflight, so
-  the server must allow the header.
+  makes requests of its own, without them (see the
+  [Registering JavaScript guide](javascript.html#pmtiles)). A header on a
+  request to another origin makes the browser ask the server first, with a
+  CORS preflight, so the server must allow the header.
 
   > #### The rules are rendered into the page {: .warning}
   >
