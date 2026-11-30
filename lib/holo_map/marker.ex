@@ -34,7 +34,8 @@ defmodule HoloMap.Marker do
   | `pitch_alignment` / `rotation_alignment` | string | `"map"`, `"viewport"` or `"auto"` |
   | `opacity` | string | CSS opacity |
   | `class_name` | string | Extra classes on the marker element |
-  | `popup_html` | string | Attach a popup that opens when the marker is clicked |
+  | `popup_html` | string | Attach a popup that opens when the marker is clicked, its content inserted as markup |
+  | `popup_text` | string | Attach that popup with plain text, never read as markup. Wins over `popup_html` |
   | `popup_options` | map | Options for that popup, in `HoloMap.Popup`'s vocabulary. String keys reach MapLibre unchanged |
 
 
@@ -60,7 +61,14 @@ defmodule HoloMap.Marker do
   >     name = Plug.HTML.html_escape(place.name)
   >     put_state(component, :popup_html, "Hi \#{name}")
   >
-  > See the [Limitations guide](limitations.html).
+  > A value that only needs showing, such as a place name, is safer in
+  > `popup_text`, which MapLibre's `setText` puts in a text node:
+  > `popup_text={@name}` shows `<img src=x onerror=alert(1)>` as those
+  > characters. A marker given both `popup_text` and `popup_html` shows the
+  > text in its popup and logs a console warning, since showing the html
+  > instead would silently drop the choice of text. Either updates the popup
+  > in place when it changes. See the
+  > [Limitations guide](limitations.html#untrusted-content-in-popups).
 
   ## Events
 
@@ -133,6 +141,7 @@ defmodule HoloMap.Marker do
   prop :click_tolerance, :any, default: nil
   prop :subpixel_positioning, :any, default: nil
   prop :popup_html, :string, default: nil
+  prop :popup_text, :string, default: nil
   prop :popup_options, :map, default: nil
 
   prop :on_click, :any, default: nil
@@ -162,6 +171,7 @@ defmodule HoloMap.Marker do
         click_tolerance: @click_tolerance,
         subpixel_positioning: @subpixel_positioning,
         popup_html: @popup_html,
+        popup_text: @popup_text,
         popup_options: @popup_options
       })}
       data-hm-events={HoloMap.Def.events(
@@ -185,9 +195,14 @@ defmodule HoloMap.Marker do
     |> HoloMap.Def.spec()
   end
 
-  defp popup(%{popup_html: nil}), do: nil
+  defp popup(%{popup_html: nil, popup_text: nil}), do: nil
 
+  # Both are carried when both are given. The browser runtime shows the text
+  # and warns about the html it leaves out (see HoloMap.Popup).
   defp popup(props) do
-    %{"html" => props.popup_html, "options" => HoloMap.Popup.options(props.popup_options || %{})}
+    %{"html" => props.popup_html, "text" => props.popup_text}
+    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+    |> Enum.into(%{})
+    |> Map.put("options", HoloMap.Popup.options(props.popup_options || %{}))
   end
 end

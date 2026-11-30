@@ -26,6 +26,8 @@ defmodule HoloMap.OverlayTest.InsertedHtml do
       <HoloMap.Popup id="popup" lng_lat={{0, 0}} html="<b>{@name}</b>" />
       <HoloMap.Marker id="pin" lng_lat={{0, 0}} popup_html="Hi {@name}" />
       <HoloMap.Popup id="slot" lng_lat={{0, 0}}><b>{@name}</b></HoloMap.Popup>
+      <HoloMap.Popup id="text" lng_lat={{0, 0}} text="<b>{@name}</b>" />
+      <HoloMap.Marker id="text-pin" lng_lat={{0, 0}} popup_text="Hi {@name}" />
     </HoloMap.Map>
     """
   end
@@ -71,8 +73,8 @@ defmodule HoloMap.OverlayTest do
     end
 
     test "nests popup html and options under a single key" do
-      # Passed as an expression, which is the only way raw HTML survives:
-      # Hologram escapes literal text attributes before a component sees them.
+      # Passed as an expression. Since Hologram 0.12 a literal attribute reaches
+      # the component unescaped as well.
       html =
         render_def(HoloMap.Marker,
           id: "m",
@@ -150,6 +152,37 @@ defmodule HoloMap.OverlayTest do
       assert spec_for(html, "m")["popup"]["options"] == %{"closeButton" => false}
     end
 
+    test "nests popup text, for MapLibre's setText, under the same key" do
+      html =
+        render_def(HoloMap.Marker,
+          id: "m",
+          lng_lat: {0, 0},
+          popup_text: {:expr, "<b>Head office</b>"},
+          popup_options: %{"offset" => 24}
+        )
+
+      assert spec_for(html, "m")["popup"] == %{
+               "text" => "<b>Head office</b>",
+               "options" => %{"offset" => 24}
+             }
+    end
+
+    test "carries both popup_html and popup_text, for the browser runtime to show the text" do
+      html =
+        render_def(HoloMap.Marker,
+          id: "m",
+          lng_lat: {0, 0},
+          popup_html: {:expr, "<b>Head office</b>"},
+          popup_text: {:expr, "Head office"}
+        )
+
+      assert spec_for(html, "m")["popup"] == %{
+               "html" => "<b>Head office</b>",
+               "text" => "Head office",
+               "options" => %{}
+             }
+    end
+
     test "omits the popup key entirely when no html is given" do
       refute Map.has_key?(
                spec_for(render_def(HoloMap.Marker, id: "m", lng_lat: {0, 0}), "m"),
@@ -206,6 +239,12 @@ defmodule HoloMap.OverlayTest do
       assert spec_for(html, "p")["html"] == "<b>hi</b>"
     end
 
+    test "accepts text, for MapLibre's setText, instead of html or slot content" do
+      html = render_def(HoloMap.Popup, id: "p", lng_lat: {0, 0}, text: {:expr, "<b>hi</b>"})
+
+      assert spec_for(html, "p") == %{"lngLat" => [0, 0], "text" => "<b>hi</b>"}
+    end
+
     test "a literal HTML attribute arrives as markup, with character references decoded" do
       # Documented in HoloMap.Popup, HoloMap.Marker and the Limitations guide.
       # This goes through a real template rather than render_def, because the
@@ -233,6 +272,10 @@ defmodule HoloMap.OverlayTest do
 
       assert spec_for(html, "popup")["html"] == "<b>#{name}</b>"
       assert spec_for(html, "pin")["popup"]["html"] == "Hi #{name}"
+
+      # The same joined string reaches setText, which shows it as text.
+      assert spec_for(html, "text")["text"] == "<b>#{name}</b>"
+      assert spec_for(html, "text-pin")["popup"]["text"] == "Hi #{name}"
 
       assert html =~
                ~r/data-hm-key="slot"[^>]*><div data-hm-content><b>&lt;img src=x onerror=alert\(1\)&gt;<\/b>/

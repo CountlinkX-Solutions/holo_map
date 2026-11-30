@@ -11,10 +11,18 @@ defmodule Demo.MarkersPage do
   # symbol layer could possibly resolve.
   @icon "https://maplibre.org/maplibre-gl-js/docs/assets/custom_marker.png"
 
+  # A visitor's note, as an application would get one from a form: markup the
+  # page must show as characters. Inserted as markup, the img would run its
+  # onerror handler.
+  @first_note ~s(<img src=x onerror="window.holoMapInjected = true"> <b>Best beach</b> on the island)
+  @second_note ~s(<b>Changed:</b> the reef <img src=x onerror="window.holoMapInjected = true">)
+
   def init(_params, component, _server) do
     put_state(component,
       style: @style_url,
       selected: nil,
+      note: @first_note,
+      note_open: false,
       pin: [-69.93, 18.48],
       drag_events: 0,
       drag_phase: "idle",
@@ -31,10 +39,18 @@ defmodule Demo.MarkersPage do
       Markers are DOM elements above the map: cheap to style, expensive in bulk. The
       draggable one writes its position back into state on every <code>dragend</code>.
     </p>
+    <p>
+      The purple pin's popup shows a visitor's note through <code>popup_text</code>, and
+      the second button shows it in a <code>HoloMap.Popup</code> through <code>text</code>.
+      Both reach MapLibre's <code>setText</code>, so the markup in the note shows as
+      characters and never runs.
+    </p>
 
     <div class="controls">
       <span>draggable pin: {Demo.MarkersPage.format(@pin)} · {@drag_phase} · {@drag_events} drag events</span>
       <button $click={:clear}>Clear popup</button>
+      <button $click={:change_note}>Change the note</button>
+      <button $click={:toggle_note}>Note in a popup</button>
     </div>
 
     <HoloMap.Map
@@ -69,6 +85,26 @@ defmodule Demo.MarkersPage do
         on_drag={:pin_dragging}
         on_drag_end={:pin_moved}
       />
+
+      <HoloMap.Marker
+        id="note-pin"
+        lng_lat={{-71.10, 18.21}}
+        color="#7c3aed"
+        class_name="note-pin"
+        popup_text={@note}
+        popup_options={%{class_name: "note-pin-popup", close_on_move: false}}
+      />
+
+      {%if @note_open}
+        <HoloMap.Popup
+          id="note"
+          lng_lat={{-69.33, 19.21}}
+          text={@note}
+          class_name="note-popup"
+          close_on_move={false}
+          on_close={:hide_note}
+        />
+      {/if}
 
       {%if @selected}
         <HoloMap.Popup
@@ -173,6 +209,19 @@ defmodule Demo.MarkersPage do
 
   def action(:clear, _params, component) do
     put_state(component, :selected, nil)
+  end
+
+  def action(:change_note, _params, component) do
+    note = if component.state.note == @first_note, do: @second_note, else: @first_note
+    put_state(component, :note, note)
+  end
+
+  def action(:toggle_note, _params, component) do
+    put_state(component, :note_open, !component.state.note_open)
+  end
+
+  def action(:hide_note, _params, component) do
+    put_state(component, :note_open, false)
   end
 
   def action(:set_icon_size, params, component) do

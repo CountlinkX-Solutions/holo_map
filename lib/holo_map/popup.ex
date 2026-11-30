@@ -25,7 +25,8 @@ defmodule HoloMap.Popup do
   | ---- | ---- | ----- |
   | `id` | string | **Required.** Identity across re-renders |
   | `lng_lat` | `{lng, lat}` | **Required.** Where the popup points |
-  | `html` | string | Content as an HTML string, instead of slot content |
+  | `html` | string | Content as an HTML string, inserted as markup, instead of slot content |
+  | `text` | string | Content as plain text, never read as markup. Wins over `html` and slot content |
   | `close_button` | boolean | Show MapLibre's own close button |
   | `close_on_click` | boolean | Close when the map is clicked |
   | `close_on_move` | boolean | Close when the camera moves |
@@ -58,8 +59,33 @@ defmodule HoloMap.Popup do
   >     name = Plug.HTML.html_escape(place.name)
   >     put_state(component, :html, "<b>\#{name}</b>")
   >
-  > Slot content needs none of this: Hologram renders `{@name}` there as
-  > text. See the [Limitations guide](limitations.html).
+  > A value that only needs showing, such as a place name, is safer in
+  > `text`. See the [Limitations guide](limitations.html#untrusted-content-in-popups).
+
+  ## Text, HTML or slot content
+
+  A popup shows one of three things:
+
+    * `text`, through MapLibre's `setText`, which puts it in a text node.
+      Nothing in it is markup: `text={@name}` with a `@name` of
+      `<img src=x onerror=alert(1)>` shows those characters. Written as a
+      literal, `text` arrives as any literal attribute does in Hologram 0.12,
+      with its character references decoded and any inserted value joined
+      unescaped, and the result shows as text all the same.
+    * `html`, through MapLibre's `setHTML`, which inserts it as markup.
+    * Slot content, through `setHTML` too: MapLibre receives the markup
+      Hologram rendered in the slot. The tags written in the template are
+      markup, and a value Hologram rendered as text, such as `{@name}`,
+      arrives escaped and shows as text. A value in an attribute is as safe
+      as anywhere else on the page, so `href={@url}` with a `javascript:` URL
+      runs when clicked, inside the popup or out of it.
+
+  `text` wins over `html`, and `html` over slot content. A popup given both
+  `text` and `html` shows the text and logs a console warning: showing the
+  html instead would silently drop the choice of text, the one that keeps
+  markup out of the page. Each updates in place when it changes.
+
+      <HoloMap.Popup id="review" lng_lat={@coords} text={@review.body} />
 
   ## Closing with the built-in button
 
@@ -126,7 +152,7 @@ defmodule HoloMap.Popup do
 
   @option_names Keyword.keys(@options)
 
-  @keys @options ++ [html: "html"]
+  @keys @options ++ [html: "html", text: "text"]
 
   @booleans [
     :close_button,
@@ -139,6 +165,7 @@ defmodule HoloMap.Popup do
   prop :id, :string, required: true
   prop :lng_lat, :any, required: true
   prop :html, :string, default: nil
+  prop :text, :string, default: nil
   prop :close_button, :any, default: nil
   prop :close_on_click, :any, default: nil
   prop :close_on_move, :any, default: nil
@@ -162,6 +189,7 @@ defmodule HoloMap.Popup do
       data-hm-spec={HoloMap.Popup.build(%{
         lng_lat: @lng_lat,
         html: @html,
+        text: @text,
         close_button: @close_button,
         close_on_click: @close_on_click,
         close_on_move: @close_on_move,
