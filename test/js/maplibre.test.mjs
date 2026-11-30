@@ -409,6 +409,169 @@ describe("the fake's projection", () => {
   });
 });
 
+// The runtime keeps what it owns through a WebGL context loss by what
+// MapLibre does then: it destroys the style and keeps a snapshot of it, and
+// once the context is back it builds the style again from that snapshot, as
+// a new style (_contextLost, _contextRestored, _takeStyleSnapshot and
+// _restoreStyleSnapshot in src/ui/map.ts; the same in 6.20.0). Between the
+// two the map has no style object (_lazyInitEmptyStyle and the methods that
+// reach this.style in src/ui/map.ts).
+describe("the fake's WebGL context loss", () => {
+  const STATEFUL = { ...FIRST, state: { theme: { default: "light" } } };
+  const TYPES = [
+    "webglcontextlost",
+    "styledataloading",
+    "webglcontextrestored",
+    "projectiontransition",
+    "terrain",
+    "style.load",
+  ];
+
+  // A loaded map holding a source, a layer, an image, terrain, a sky, a
+  // projection and a global state set after it loaded, each added the way
+  // the runtime adds them, and every event of TYPES it fires from then on.
+  function decoratedMap() {
+    const map = new maplibre.Map({
+      container: document.createElement("div"),
+      style: STATEFUL,
+      globalState: { theme: "dark" },
+    });
+    map.loadStyle();
+    map.addSource("dem", { type: "raster-dem", url: "https://dem.test/tiles.json" });
+    map.addLayer({ id: "dots", type: "circle", source: "places", paint: { "circle-radius": 4 } });
+    map.setPaintProperty("dots", "circle-radius", 9);
+    map.addImage("pin", { width: 32, height: 32 }, { pixelRatio: 2 });
+    map.setTerrain({ source: "dem", exaggeration: 1.5 });
+    map.setSky({ "sky-color": "#199EF3" });
+    map.setProjection({ type: "globe" });
+    map.setGlobalStateProperty("theme", "sepia");
+
+    const events = [];
+    TYPES.forEach((type) => map.on(type, () => events.push(type)));
+    map.calls.length = 0;
+    return { map, events };
+  }
+
+  test("destroys the style and fires webglcontextlost, leaving the map without a style", () => {
+    const { map, events } = decoratedMap();
+
+    map.loseContext();
+
+    assert.deepEqual(events, ["webglcontextlost"]);
+    // Reached through this.style?. as nothing.
+    assert.equal(map.getSource("places"), undefined);
+    assert.equal(map.getLayer("dots"), undefined);
+    assert.deepEqual(map.getLayersOrder(), []);
+    assert.equal(map.getStyle(), undefined);
+    map.setPaintProperty("dots", "circle-radius", 3);
+    map.setFilter("dots", ["has", "name"]);
+    // Reached through this.style. as a TypeError.
+    assert.throws(() => map.hasImage("pin"), TypeError);
+    assert.throws(() => map.getImage("pin"), TypeError);
+    assert.throws(() => map.removeLayer("dots"), TypeError);
+    assert.throws(() => map.removeSource("places"), TypeError);
+    assert.throws(() => map.setLayoutProperty("dots", "visibility", "none"), TypeError);
+    assert.throws(() => map.setGlobalStateProperty("theme", "dark"), TypeError);
+    assert.throws(() => map.getGlobalState(), TypeError);
+    assert.throws(() => map.getSky(), TypeError);
+    assert.throws(() => map.getProjection(), TypeError);
+    assert.throws(() => map.setTerrain(null), TypeError);
+    // The map's terrain object is left as it was.
+    assert.deepEqual(map.getTerrain(), { source: "dem", exaggeration: 1.5 });
+    assert.deepEqual(events, ["webglcontextlost"]);
+  });
+
+  // _lazyInitEmptyStyle: a new style object, loaded at once from an empty
+  // style, before the call goes on.
+  test("builds an empty style at once for a source, layer, image, sky or projection added meanwhile", () => {
+    for (const add of [
+      (map) => map.addSource("more", { type: "geojson", data: POINTS }),
+      (map) => map.addLayer(BACKGROUND),
+      (map) => map.addImage("dot", { width: 8, height: 8 }),
+      (map) => map.setSky({ "sky-color": "#000000" }),
+      (map) => map.setProjection({ type: "globe" }),
+    ]) {
+      const { map, events } = decoratedMap();
+      map.loseContext();
+
+      add(map);
+
+      // setProjection then puts its own projection in place.
+      assert.deepEqual(events.slice(0, 5), [
+        "webglcontextlost",
+        "styledataloading",
+        "projectiontransition",
+        "terrain",
+        "style.load",
+      ]);
+      assert.equal(map.getSource("places"), undefined);
+      assert.deepEqual(map.getGlobalState(), {});
+    }
+  });
+
+  test("builds the style again from its snapshot once the context is restored", () => {
+    const { map, events } = decoratedMap();
+    const snapshot = map.getStyle();
+    map.loseContext();
+
+    map.restoreContext();
+
+    // A new style object, built from scratch, with the snapshot's images from
+    // the start. The style itself arrives a frame later.
+    assert.deepEqual(events, ["webglcontextlost", "styledataloading", "webglcontextrestored"]);
+    assert.deepEqual(map.callsTo("setStyle"), [[snapshot, { diff: false }]]);
+    assert.ok(map.hasImage("pin"));
+    assert.deepEqual(map.getImage("pin"), { data: { width: 32, height: 32 }, pixelRatio: 2 });
+    assert.deepEqual(map.getLayersOrder(), []);
+
+    map.loadStyle();
+
+    assert.deepEqual(events, TYPES);
+    assert.deepEqual(map.getStyle(), snapshot);
+    assert.deepEqual(map.getLayersOrder(), ["background", "places", "dots"]);
+    assert.equal(map.getLayer("dots").paint["circle-radius"], 9);
+    assert.deepEqual(map.getTerrain(), { source: "dem", exaggeration: 1.5 });
+    assert.equal(map.terrain.source, map.getSource("dem"));
+    assert.deepEqual(map.getSky(), { "sky-color": "#199EF3" });
+    assert.deepEqual(map.getProjection(), { type: "globe" });
+    assert.equal(map.projection, "globe");
+    // From the map's globalState over the style's defaults: what was set
+    // after the style loaded is gone.
+    assert.deepEqual(map.getGlobalState(), { theme: "dark" });
+    // And the snapshot is used once.
+    map.restoreContext();
+    assert.deepEqual(map.callsTo("setStyle").length, 1);
+  });
+
+  // serialize() answers undefined for a style that has not loaded, so the
+  // snapshot holds no style and nothing is built again.
+  test("builds nothing again for a context lost while the style was loading", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const events = [];
+    TYPES.forEach((type) => map.on(type, () => events.push(type)));
+
+    map.loseContext();
+    map.restoreContext();
+
+    assert.deepEqual(events, ["webglcontextlost", "webglcontextrestored"]);
+    assert.deepEqual(map.callsTo("setStyle"), []);
+    assert.equal(map.getStyle(), undefined);
+  });
+
+  // _updateStyle aborts the style request setStyle was fetching to diff.
+  test("drops a style URL it was fetching to diff once it builds the style again", () => {
+    const { map, events } = decoratedMap();
+    map.setStyle("https://tiles.test/dark.json");
+    map.loseContext();
+
+    map.restoreContext();
+    map.loadStyle();
+
+    assert.deepEqual(events, TYPES);
+    assert.deepEqual(map.getLayersOrder(), ["background", "places", "dots"]);
+  });
+});
+
 // The runtime orders the two ends of a zoom or pitch range by what the map
 // holds, so the fake refuses the same limits MapLibre does and reports the
 // limits in force as MapLibre does (setMinZoom, setMaxZoom, setMinPitch,
