@@ -16,6 +16,8 @@ defmodule Demo.HomePage do
      "Two basemaps that share a sprite, swapped without reloading what the page declared."},
     {Demo.GlobalStatePage, "Global state",
      "A theme and a threshold that restyle several layers through one state value each."},
+    {Demo.ProjectionPage, "Projection",
+     "Mercator, a globe or an expression from state, alongside the globe button, each reported."},
     {Demo.GeoJSONPage, "GeoJSON layers",
      "One source feeding several layers, with live paint changes, filters and click events."},
     {Demo.VectorPage, "Vector tiles",

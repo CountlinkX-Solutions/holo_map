@@ -754,6 +754,121 @@ await step("global state: through a style change", async () => {
     s.calls.every(([name]) => name === "setGlobalStateProperty"), JSON.stringify(s.calls.map(([name]) => name)));
 });
 
+// --- projection: the prop, the globe button, and a style change -------------
+// The page writes each on_projection_transition into its status line, so
+// the count there is how many reports reached the application. Whether the
+// map draws a globe is read from MapLibre's own projection object, as no
+// public method says so.
+const projectionState = () => page.evaluate(() => {
+  const map = window.HoloMap.map("projection");
+  return {
+    type: map.getProjection()?.type ?? null,
+    globe: map.style.projection.useGlobeRendering,
+    status: document.querySelector(".projection-status").innerText,
+    sky: Boolean(map.getSky()),
+    setStyles: window.__projectionProbe.setStyles,
+    rebuilds: window.__projectionProbe.rebuilds,
+  };
+});
+
+// The number of reports the status line counts, and the last one.
+const reports = (s) => Number(/(\d+) reports/.exec(s.status)?.[1] ?? -1);
+const lastReport = (s) => /Last reported: ([^,]+),/.exec(s.status)?.[1];
+
+const reportsReach = (count) => page.waitForFunction((count) => {
+  const status = document.querySelector(".projection-status").innerText;
+  return status.includes(`, ${count} reports.`);
+}, count, { timeout: 15000 });
+
+await step("projection: the first projection", async () => {
+  await page.goto(`${BASE}/projection`, { waitUntil: "domcontentloaded" });
+  await waitForMap("projection");
+  await reportsReach(1);
+  await page.evaluate(() => {
+    const map = window.HoloMap.map("projection");
+    window.__projectionProbe = { setStyles: 0, rebuilds: 0 };
+    const setStyle = map.setStyle.bind(map);
+    map.setStyle = (...args) => { window.__projectionProbe.setStyles += 1; return setStyle(...args); };
+    map.on("styledataloading", () => { window.__projectionProbe.rebuilds += 1; });
+  });
+  await page.waitForTimeout(1500);
+  const s = await projectionState();
+  record("projection: projection=\"globe\" drew a globe once the first style loaded",
+    s.type === "globe" && s.globe, JSON.stringify([s.type, s.globe]));
+  record("projection: the first projection was reported once, as the globe", reports(s) === 1 &&
+    lastReport(s) === "globe", s.status);
+});
+
+await step("projection: the prop changes", async () => {
+  await page.getByRole("button", { name: "Mercator" }).click();
+  await reportsReach(2);
+  let s = await projectionState();
+  record("projection: Mercator switched the projection with no style reload, and was reported",
+    s.type === "mercator" && !s.globe && s.setStyles === 0 && s.rebuilds === 0 && lastReport(s) === "mercator",
+    `${s.type}, ${s.setStyles} setStyle, ${s.status}`);
+
+  await page.getByRole("button", { name: "Globe until zoom 5" }).click();
+  await reportsReach(3);
+  s = await projectionState();
+  record("projection: an expression was accepted, drawing a globe at zoom 1.6",
+    Array.isArray(s.type) && s.type[0] === "step" && s.globe, JSON.stringify(s.type));
+
+  await page.evaluate(() => window.HoloMap.map("projection").jumpTo({ zoom: 7 }));
+  await page.waitForTimeout(800);
+  s = await projectionState();
+  const flat = !s.globe;
+
+  // MapLibre keeps an expression's projection when asked for "globe".
+  await page.getByRole("button", { name: "Globe", exact: true }).click();
+  await reportsReach(4);
+  await page.waitForTimeout(800);
+  s = await projectionState();
+  record("projection: from the expression, flat at zoom 7, Globe drew a real globe, reported once",
+    flat && s.type === "globe" && s.globe && reports(s) === 4, `${flat}, ${s.globe}, ${s.status}`);
+});
+
+await step("projection: the globe button, then a style change", async () => {
+  await page.locator(".maplibregl-ctrl-globe-enabled").click();
+  await reportsReach(5);
+  let s = await projectionState();
+  record("projection: a click on Control.Globe switched to mercator and was reported",
+    s.type === "mercator" && lastReport(s) === "mercator" && s.status.startsWith("Prop: globe"), s.status);
+
+  await page.getByRole("button", { name: "Style with its own projection" }).click();
+  await reportsReach(6);
+  await page.waitForFunction(() => Boolean(window.HoloMap.map("projection").getLayer("borders")), null,
+    { timeout: 15000 });
+  s = await projectionState();
+  record("projection: MapLibre diffed in a style declaring vertical-perspective, and the prop's globe won",
+    s.rebuilds === 0 && s.type === "globe" && s.globe && lastReport(s) === "globe" && s.sky,
+    `${s.rebuilds} built, ${s.type}, ${s.status}`);
+
+  await page.getByRole("button", { name: "Style's own" }).click();
+  await reportsReach(7);
+  s = await projectionState();
+  record("projection: taking the prop away put the style's own vertical-perspective in place",
+    s.type === "vertical-perspective" && lastReport(s) === "vertical-perspective", s.status);
+});
+
+await step("projection: styles built from scratch", async () => {
+  await page.getByRole("button", { name: "Rebuild from scratch (imperative)" }).click();
+  await reportsReach(8);
+  let s = await projectionState();
+  record("projection: without the prop, a style built from scratch reported its own projection once",
+    s.rebuilds === 1 && s.type === "vertical-perspective" && lastReport(s) === "vertical-perspective",
+    `${s.rebuilds} built, ${s.status}`);
+
+  await page.getByRole("button", { name: "Globe", exact: true }).click();
+  await reportsReach(9);
+  await page.getByRole("button", { name: "Rebuild from scratch (imperative)" }).click();
+  await reportsReach(10);
+  await page.waitForTimeout(1500);
+  s = await projectionState();
+  record("projection: with the prop, a style built from scratch was put back on the globe, reported once",
+    s.rebuilds === 2 && s.type === "globe" && s.globe && reports(s) === 10 && lastReport(s) === "globe" && s.sky,
+    `${s.rebuilds} built, ${s.type}, ${s.status}`);
+});
+
 // --- teardown: navigating away must dispose the WebGL context ---------------
 await page.goto(`${BASE}/basic`, { waitUntil: "domcontentloaded" });
 await waitForMap("basic");

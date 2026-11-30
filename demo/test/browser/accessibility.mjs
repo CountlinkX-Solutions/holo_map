@@ -16,7 +16,7 @@ let failures = 0;
 
 const browser = await chromium.launch();
 for (const scheme of ["light", "dark"]) {
-  for (const route of ["/", "/basic", "/styles", "/state", "/geojson", "/vector", "/raster", "/heatmap", "/clustering", "/markers", "/terrain", "/extrusion", "/camera"]) {
+  for (const route of ["/", "/basic", "/styles", "/state", "/projection", "/geojson", "/vector", "/raster", "/heatmap", "/clustering", "/markers", "/terrain", "/extrusion", "/camera"]) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, colorScheme: scheme });
     await page.goto(BASE + route, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(route === "/" ? 2000 : 6000);
