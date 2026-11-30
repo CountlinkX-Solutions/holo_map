@@ -72,7 +72,10 @@ itself finds, in its order, cut at the request's `limit` with the page saying
 so, and `HoloMap.API.request/4`'s `getCenter` must arrive as `[lng, lat]`,
 along with MapLibre reporting a query for a missing layer through its `error`
 event while the query runs, which the runtime relies on to answer with an
-error; markers including cloned slot markup; a popup opening from state; a
+error; markers including cloned slot markup; a popup opening from state;
+keyboard focus moving into a marker's popup the user opens, and staying on
+the button that rebuilt the marker, or gave its popup new options, while the
+popup opens again; a
 cluster radius change made in place with `setClusterOptions`, the source and
 its three layers kept as the same objects, then a mouse click on a cluster,
 which `expand_cluster_on_click` must ease to the zoom and point MapLibre's
