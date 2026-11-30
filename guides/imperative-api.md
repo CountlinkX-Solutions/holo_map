@@ -15,6 +15,7 @@ whole point. That is the category `HoloMap.API` exists for.
 | A layer's paint reflects state | `HoloMap.Layer.*`'s `paint` prop |
 | A one-off highlight your state does not track | `set_paint_property/4` |
 | Hover and selection styling | `set_feature_state/3` |
+| A question for the map, such as which features are in a box | `query_rendered_features/2`, `request/4` |
 
 An imperative change lasts until the reconciler sets the same thing from the
 props. A paint or layout property is set again when that property's declared
@@ -135,6 +136,104 @@ Feature state lasts as long as the source does. A style change MapLibre diffs
 keeps it on the sources the components declared. One it builds from scratch
 clears it, as a structural change to the source does.
 
+## Asking the map
+
+The calls above tell the map to do something, and return `:ok` at once. A
+question, such as which features are in a box or where a coordinate is on
+screen, has an answer, and the answer lives in the browser. So a question
+names the action that receives it, with `:reply`, and the answer arrives
+there as that action's params:
+
+```elixir
+def action(:select_in_box, params, component) do
+  HoloMap.API.query_rendered_features("explorer",
+    box: {{params.x1, params.y1}, {params.x2, params.y2}},
+    layers: ["parcels-fill"],
+    reply: :parcels_found
+  )
+
+  component
+end
+
+def action(:parcels_found, %{error: error}, component) do
+  put_state(component, :notice, error.message)
+end
+
+def action(:parcels_found, %{result: features, truncated: truncated}, component) do
+  component
+  |> put_state(:selection, features)
+  |> put_state(:more_than_shown, truncated)
+end
+```
+
+`:reply` takes the shapes an event prop takes: an action name, which goes to
+the page, or `%{action: ..., target: ..., params: ...}` for an action on a
+component. Its params are merged under the answer, so an application that
+sends several questions to one action can tell the answers apart:
+
+```elixir
+HoloMap.API.request("explorer", "getZoom", [], reply: %{action: :read, params: %{ref: "zoom"}})
+HoloMap.API.request("explorer", "getBounds", [], reply: %{action: :read, params: %{ref: "bounds"}})
+
+def action(:read, %{ref: "zoom", result: zoom}, component), do: put_state(component, :zoom, zoom)
+def action(:read, %{ref: "bounds", result: bounds}, component), do: put_state(component, :bounds, bounds)
+```
+
+The params travel as JSON, as an event prop's do, so an atom among their
+values comes back as a string.
+
+The answer's params hold one of two keys:
+
+* `:result`, the answer as plain data. Coordinates are `[lng, lat]` lists,
+  pixel positions `[x, y]`, and bounds `[[west, south], [east, north]]`, as
+  in event payloads, and features are maps with `id`, `source`,
+  `source_layer`, `properties` and `geometry`, as layer events carry them.
+* `:error`, `%{message: message}`, when MapLibre throws or reports an error
+  while it answers, such as for a layer the style does not hold (which the
+  map's `on_error` hears as well), or when there is no map to answer: it did
+  not boot within five seconds, MapLibre could not build it, or
+  `HoloMap.Runtime.destroy/1` tore it down before it answered.
+
+| Question | Function | `:result` |
+| -------- | -------- | --------- |
+| Features MapLibre rendered, in the viewport, at a point or in a box | `query_rendered_features/2` | features |
+| Features a source holds, rendered or not | `query_source_features/3` | features |
+| Where a coordinate is on screen | `project/3` | `[x, y]` |
+| The coordinate at a pixel position | `unproject/3` | `[lng, lat]` |
+| The terrain's elevation at a coordinate | `query_terrain_elevation/3` | metres, or `nil` without terrain |
+| The camera that fits a box | `camera_for_bounds/3` | `%{center: [lng, lat], zoom: z, bearing: b}`, or `nil` |
+| A feature's state | `get_feature_state/3` | a map |
+| Anything else, by method name | `request/4` | see `HoloMap.API.request/4` |
+
+`request/4` reaches any method of the map, and with `:source` any method of
+one of its sources, including one that returns a promise, which is answered
+when the promise settles. Its documentation lists what the getters MapLibre
+has, such as `getCenter`, `getStyle`, `listImages` and `areTilesLoaded`,
+answer.
+
+### How big an answer can be
+
+An answer crosses into Elixir as an action's params, which Hologram builds
+term by term in the browser, so a large answer costs time on every request.
+A query for features is bounded: its answer carries at most 100 features,
+or the number given with `:limit`, and `truncated: true` says some were left
+out. `geometry: false` leaves out each feature's geometry, usually most of a
+feature's size, when the application needs only ids and properties. Other
+answers are as big as what they describe: a camera, a list of ids, a feature's
+state. `getStyle` is the exception, as it carries the whole style, inline
+GeoJSON data included.
+
+### When the answer arrives
+
+A question waits, as a call does, for a map that has not booted and for a
+style that is loading, and is answered after the calls made before it. So
+`set_feature_state/3` followed by `get_feature_state/3` reads the state just
+set, and a query made while a new style loads finds the new style's features.
+A map that fails to build, or that `HoloMap.Runtime.destroy/1` tears down,
+answers with an `:error` rather than leaving the action waiting. Once a
+navigation has taken the page away, an answer still on its way is dropped:
+the page that asked is not there to hear it.
+
 ## Anything else
 
 `HoloMap.Runtime.call/3` reaches any method on the underlying `maplibregl.Map`:
@@ -144,7 +243,9 @@ HoloMap.Runtime.call("explorer", "setRenderWorldCopies", [false])
 ```
 
 It queues against style readiness like everything else, but it does not
-normalise its arguments. They are passed to MapLibre as given.
+normalise its arguments. They are passed to MapLibre as given, and whatever
+the method returns is discarded. Use `HoloMap.API.request/4` for a method
+whose answer you need.
 
 ## From JavaScript
 

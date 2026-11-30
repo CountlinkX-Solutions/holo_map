@@ -2489,7 +2489,7 @@ describe("events", () => {
     // Bounds half as wide as the viewport: MapLibre zoomed in a level and
     // moved the centre into them.
     assert.deepEqual(handle.map.callsTo("setMaxBounds"), [[caribbean]]);
-    assert.deepEqual(handle.map.getCenter(), { lng: -70, lat: 17.5 });
+    assert.deepEqual(handle.map.getCenter().toArray(), [-70, 17.5]);
     assert.equal(handle.map.getZoom(), 1);
     assert.deepEqual(dispatched, []);
 
@@ -2879,7 +2879,7 @@ describe("map options after boot", () => {
 
     // Nothing holds the camera in the Caribbean any more.
     handle.map.jumpTo({ center: [100, 50], zoom: 0 });
-    assert.deepEqual(handle.map.getCenter(), { lng: 100, lat: 50 });
+    assert.deepEqual(handle.map.getCenter().toArray(), [100, 50]);
     assert.equal(handle.map.getZoom(), 0);
   });
 

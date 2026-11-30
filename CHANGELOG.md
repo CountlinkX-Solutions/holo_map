@@ -6,6 +6,32 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- A request and reply channel: `HoloMap.API` can ask the map something, and
+  the answer arrives as the params of the action named with `:reply`, which
+  takes the shapes an event prop takes. The params hold `:result`, the answer
+  as plain data, or `:error`, `%{message: message}`, when MapLibre throws or
+  reports an error while it answers, a promise it returns rejects, or there
+  is no map to answer: one that did not boot within five seconds, that
+  MapLibre could not build, or that `HoloMap.Runtime.destroy/1` tore down.
+  Coordinates arrive as `[lng, lat]`, pixel positions as `[x, y]`, bounds as
+  `[[west, south], [east, north]]`, and features as layer events carry them.
+  Requests queue with the other calls, in order, and wait for the map to
+  boot and for a style to load. `HoloMap.Runtime.call/3` is unchanged.
+- `HoloMap.API.query_rendered_features/2` and `query_source_features/3` find
+  features and send them to the reply action. An answer carries at most 100
+  features, or the number given with `:limit`, says with `truncated: true`
+  when it left some out, and leaves geometry out with `geometry: false`.
+- `HoloMap.API.project/3`, `unproject/3`, `query_terrain_elevation/3`,
+  `camera_for_bounds/3` and `get_feature_state/3`, and
+  `HoloMap.API.request/4`, which asks any method of the map, or with
+  `:source` of one of its sources, by name, such as `getCenter`, `getStyle`
+  or `areTilesLoaded`. Its documentation lists what each getter answers.
+  Each checks its options and raises `ArgumentError` for one it does not
+  take. The Imperative API guide's new section, Asking the map, explains the
+  pattern and the bound on answers.
+
 ## [0.2.0] - 2026-11-30
 
 This release moves to Hologram 0.12 and MapLibre GL JS 6.19. The changes that

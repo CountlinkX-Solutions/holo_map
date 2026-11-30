@@ -199,6 +199,62 @@ await page.waitForTimeout(800);
 record("geojson: filter change reached the live layer",
   JSON.stringify(await page.evaluate(() => window.HoloMap.map("cities").getFilter("cities-circles")))
     === JSON.stringify(["==", ["get", "region"], "andes"]));
+
+// --- geojson page: a question answered in an action --------------------------
+// The page asks MapLibre which cities it rendered, with
+// HoloMap.API.query_rendered_features/2 and `limit: 5`, and its reply action
+// lists the names it received. What it lists must be what MapLibre itself
+// finds, in MapLibre's order, cut at five, and the page must say so when
+// MapLibre found more.
+await page.getByRole("button", { name: "All" }).click();
+await page.waitForTimeout(1200);
+const renderedCities = await page.evaluate(() =>
+  window.HoloMap.map("cities")
+    .queryRenderedFeatures({ layers: ["cities-circles"] })
+    .map((feature) => feature.properties.name));
+await step("geojson: a query's features reached the reply action", async () => {
+  await page.getByRole("button", { name: "List the cities in view" }).click({ timeout: 5000 });
+  const listed = page.locator("#cities-in-view");
+  await listed.waitFor({ timeout: 5000 });
+  const names = await listed.locator("li").allInnerTexts();
+  record("geojson: a query's features reached the reply action",
+    renderedCities.length > 0 && JSON.stringify(names) === JSON.stringify(renderedCities.slice(0, 5)),
+    `listed ${JSON.stringify(names)}, MapLibre found ${JSON.stringify(renderedCities)}`);
+  const more = await page.locator("#cities-truncated").count();
+  record("geojson: the reply says when the limit left features out",
+    (more === 1) === (renderedCities.length > 5),
+    `${renderedCities.length} found, notice shown: ${more === 1}`);
+});
+
+// HoloMap.API.request/4 with getCenter: the LngLat MapLibre returns has to
+// arrive as [lng, lat], which needs the runtime to recognise the LngLat class
+// of the MapLibre the page bundled.
+await step("geojson: a getter's answer reached the reply action", async () => {
+  await page.getByRole("button", { name: "Read the centre" }).click({ timeout: 5000 });
+  const shown = page.locator("#cities-centre");
+  await shown.waitFor({ timeout: 5000 });
+  const text = await shown.innerText();
+  const expected = await page.evaluate(() => {
+    const center = window.HoloMap.map("cities").getCenter();
+    return `${center.lng.toFixed(2)}, ${center.lat.toFixed(2)}`;
+  });
+  record("geojson: a getter's answer reached the reply action", text.includes(expected),
+    `shown "${text}", MapLibre's centre ${expected}`);
+});
+
+// The runtime answers a request with the error MapLibre reports through its
+// `error` event while the method runs, so that event has to come during the
+// call, as it does in the unit tests' fake.
+record("geojson: MapLibre reports a query for a missing layer while the query runs",
+  await page.evaluate(() => {
+    const map = window.HoloMap.map("cities");
+    let heard = null;
+    const listener = (event) => { heard = event.error.message; };
+    map.on("error", listener);
+    const found = map.queryRenderedFeatures({ layers: ["no-such-layer"] });
+    map.off("error", listener);
+    return found.length === 0 && /no-such-layer/.test(heard || "");
+  }));
 record("geojson: nothing errored", consoleErrors.length === 0, consoleErrors.slice(0, 2).join(" | "));
 
 // --- markers page: markers, custom slot content, popup from state -----------

@@ -24,6 +24,7 @@ defmodule HoloMap.Runtime do
 
   js_import(:boot, from: "./js/runtime.mjs")
   js_import(:invoke, from: "./js/runtime.mjs")
+  js_import(:request, from: "./js/runtime.mjs")
   js_import(:destroy, from: "./js/runtime.mjs")
 
   @doc """
@@ -63,6 +64,34 @@ defmodule HoloMap.Runtime do
   @spec call(String.t(), String.t(), list()) :: :ok
   def call(cid, method, args \\ []) do
     JS.call(:invoke, [cid, method, args])
+    :ok
+  end
+
+  @doc """
+  Sends a request that `HoloMap.API` built to the browser runtime, which
+  dispatches the answer to the request's reply action.
+
+  Call `HoloMap.API.request/4` or one of its typed wrappers instead: they
+  check the request and document the answer. `request` is the map they
+  build, with string keys:
+
+    * `"method"` - the MapLibre method to call.
+    * `"args"` - its arguments, as a list.
+    * `"reply"` - the reply handler, as `HoloMap.Event.normalize/1` returns it.
+    * `"source"` - optional; a source id, to call the method on that source
+      rather than on the map.
+    * `"limit"` and `"geometry"` - for a method that finds features, the most
+      features the answer carries and whether they keep their geometry.
+
+  The request crosses into JavaScript as one JSON string, encoded with
+  `HoloMap.JSON`, as component specifications do. So an atom in the
+  arguments or the reply's params arrives as a string, rather than being
+  resolved by Hologram's interop as the JavaScript global it may name, and a
+  term JSON cannot carry, such as a tuple, raises `ArgumentError` here.
+  """
+  @spec request(String.t(), map()) :: :ok
+  def request(cid, request) when is_map(request) do
+    JS.call(:request, [cid, HoloMap.JSON.encode(request)])
     :ok
   end
 

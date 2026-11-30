@@ -87,4 +87,281 @@ defmodule HoloMap.APITest do
       end
     end
   end
+
+  # What the browser runtime receives, as HoloMap.Runtime.request/2 encodes
+  # it: the method, its arguments, the reply handler as HoloMap.Event
+  # normalises event props, and the bound on features.
+  defp spec(method, args, reply, extra \\ %{}) do
+    Map.merge(
+      %{
+        "method" => method,
+        "args" => args,
+        "reply" => reply,
+        "limit" => 100,
+        "geometry" => true
+      },
+      extra
+    )
+  end
+
+  @found %{"action" => "found", "target" => "page", "params" => %{}}
+
+  describe "request/4" do
+    test "names the reply action the way event props name theirs" do
+      assert API.__request__("getZoom", [], reply: :found) == spec("getZoom", [], @found)
+
+      reply = %{action: :found, target: "sidebar", params: %{ref: 3}}
+
+      assert API.__request__("getZoom", [], reply: reply)["reply"] ==
+               %{"action" => "found", "target" => "sidebar", "params" => %{"ref" => 3}}
+
+      assert API.__request__("getZoom", [], reply: [action: :found, target: "sidebar"])["reply"] ==
+               %{"action" => "found", "target" => "sidebar", "params" => %{}}
+    end
+
+    test "asks a source instead of the map when given :source" do
+      assert API.__request__("getClusterExpansionZoom", [4011], reply: :found, source: "stops") ==
+               spec("getClusterExpansionZoom", [4011], @found, %{"source" => "stops"})
+    end
+
+    test "bounds the features of an answer by :limit, and leaves geometry out on request" do
+      assert API.__request__("querySourceFeatures", ["parcels"],
+               reply: :found,
+               limit: 500,
+               geometry: false
+             ) ==
+               spec("querySourceFeatures", ["parcels"], @found, %{
+                 "limit" => 500,
+                 "geometry" => false
+               })
+    end
+
+    test "refuses a request without a reply, and options it does not take" do
+      error = assert_raise ArgumentError, fn -> API.__request__("getZoom", [], []) end
+      assert error.message =~ "expected a :reply"
+
+      assert_raise ArgumentError, ~r/unknown keys \[:replay\]/, fn ->
+        API.__request__("getZoom", [], replay: :found)
+      end
+
+      for reply <- ["found", 12, %{target: "page"}] do
+        assert_raise ArgumentError, fn -> API.__request__("getZoom", [], reply: reply) end
+      end
+    end
+
+    test "refuses a limit that is not a positive integer, and a geometry that is not a boolean" do
+      for limit <- [0, -1, 1.5, :all, nil] do
+        error =
+          assert_raise ArgumentError, fn ->
+            API.__request__("getZoom", [], reply: :found, limit: limit)
+          end
+
+        assert error.message =~ "expected :limit to be a positive integer, got: #{inspect(limit)}"
+      end
+
+      error =
+        assert_raise ArgumentError, fn ->
+          API.__request__("getZoom", [], reply: :found, geometry: "no")
+        end
+
+      assert error.message =~ ~s(expected :geometry to be true or false, got: "no")
+    end
+
+    test "refuses a method that is not a string, arguments that are not a list, and a bad source" do
+      assert_raise ArgumentError, ~r/expected the method to be a string/, fn ->
+        API.__request__(:getZoom, [], reply: :found)
+      end
+
+      assert_raise ArgumentError, ~r/expected the arguments to be a list/, fn ->
+        API.__request__("project", {0, 0}, reply: :found)
+      end
+
+      assert_raise ArgumentError, ~r/expected :source to be a source id string/, fn ->
+        API.__request__("getData", [], reply: :found, source: :stops)
+      end
+    end
+
+    test "sends nothing JSON cannot carry, such as a tuple, in the arguments or the params" do
+      assert API.request("explorer", "areTilesLoaded", [], reply: :found) == :ok
+
+      assert_raise ArgumentError, ~r/HoloMap.JSON cannot encode \{1, 2\}/, fn ->
+        API.request("explorer", "project", [{1, 2}], reply: :found)
+      end
+
+      assert_raise ArgumentError, ~r/HoloMap.JSON cannot encode/, fn ->
+        API.request("explorer", "getZoom", [], reply: %{action: :found, params: %{at: {1, 2}}})
+      end
+    end
+  end
+
+  describe "query_rendered_features/2" do
+    test "queries the whole viewport, a point or a box" do
+      assert API.__query_rendered_features__(reply: :found) ==
+               spec("queryRenderedFeatures", [%{}], @found)
+
+      assert API.__query_rendered_features__(reply: :found, point: {120, 80})["args"] ==
+               [[120, 80], %{}]
+
+      assert API.__query_rendered_features__(reply: :found, box: {{0, 0}, {200, 100}})["args"] ==
+               [[[0, 0], [200, 100]], %{}]
+
+      assert API.__query_rendered_features__(reply: :found, box: [[0, 0], [200, 100]])["args"] ==
+               [[[0, 0], [200, 100]], %{}]
+    end
+
+    test "passes the layers, the filter, the limit and the geometry option" do
+      filter = ["==", ["get", "zone"], "R1"]
+
+      assert API.__query_rendered_features__(
+               reply: :found,
+               layers: ["parcels-fill"],
+               filter: filter,
+               limit: 20,
+               geometry: false
+             ) ==
+               spec(
+                 "queryRenderedFeatures",
+                 [%{"layers" => ["parcels-fill"], "filter" => filter}],
+                 @found,
+                 %{"limit" => 20, "geometry" => false}
+               )
+    end
+
+    test "refuses a point and a box together, a position that is not one, and other options" do
+      assert_raise ArgumentError, ~r/:point or :box, not both/, fn ->
+        API.__query_rendered_features__(reply: :found, point: {0, 0}, box: {{0, 0}, {1, 1}})
+      end
+
+      assert_raise ArgumentError, ~r/expected :point to be an \{x, y\} pixel position/, fn ->
+        API.__query_rendered_features__(reply: :found, point: {0, "0"})
+      end
+
+      assert_raise ArgumentError,
+                   ~r/expected :box to be a pair of \{x, y\} pixel positions/,
+                   fn ->
+                     API.__query_rendered_features__(reply: :found, box: {0, 0})
+                   end
+
+      assert_raise ArgumentError, ~r/expected :layers to be a list of layer ids/, fn ->
+        API.__query_rendered_features__(reply: :found, layers: "parcels-fill")
+      end
+
+      assert_raise ArgumentError, ~r/unknown keys \[:source\]/, fn ->
+        API.__query_rendered_features__(reply: :found, source: "parcels")
+      end
+
+      assert API.query_rendered_features("explorer", reply: :found) == :ok
+    end
+  end
+
+  describe "query_source_features/3" do
+    test "queries a source, with a source layer and a filter" do
+      assert API.__query_source_features__("parcels", reply: :found) ==
+               spec("querySourceFeatures", ["parcels", %{}], @found)
+
+      assert API.__query_source_features__("tiles",
+               reply: :found,
+               source_layer: "lots",
+               filter: ["has", "owner"],
+               limit: 10
+             ) ==
+               spec(
+                 "querySourceFeatures",
+                 ["tiles", %{"sourceLayer" => "lots", "filter" => ["has", "owner"]}],
+                 @found,
+                 %{"limit" => 10}
+               )
+
+      assert API.query_source_features("explorer", "parcels", reply: :found) == :ok
+    end
+
+    test "refuses a source id that is not a string" do
+      assert_raise ArgumentError, ~r/expected the source id to be a string/, fn ->
+        API.__query_source_features__(:parcels, reply: :found)
+      end
+    end
+  end
+
+  describe "camera math" do
+    test "project/3 and query_terrain_elevation/3 send a coordinate, unproject/3 a pixel position" do
+      assert API.__project__({-70.7, 19.45}, reply: :found) ==
+               spec("project", [[-70.7, 19.45]], @found)
+
+      assert API.__unproject__({400, 200}, reply: :found) ==
+               spec("unproject", [[400, 200]], @found)
+
+      assert API.__query_terrain_elevation__(%{lng: 86.92, lat: 27.99}, reply: :found) ==
+               spec("queryTerrainElevation", [[86.92, 27.99]], @found)
+
+      assert API.project("explorer", {0, 0}, reply: :found) == :ok
+      assert API.unproject("explorer", {0, 0}, reply: :found) == :ok
+      assert API.query_terrain_elevation("explorer", {0, 0}, reply: :found) == :ok
+    end
+
+    test "refuse a position that is not one, and the feature options" do
+      assert_raise ArgumentError, ~r/expected a \{lng, lat\} tuple/, fn ->
+        API.__project__(nil, reply: :found)
+      end
+
+      assert_raise ArgumentError,
+                   ~r/expected the position to be an \{x, y\} pixel position/,
+                   fn ->
+                     API.__unproject__({400}, reply: :found)
+                   end
+
+      assert_raise ArgumentError, ~r/unknown keys \[:limit\]/, fn ->
+        API.__query_terrain_elevation__({0, 0}, reply: :found, limit: 3)
+      end
+    end
+
+    test "camera_for_bounds/3 sends the bounds and the options that shape the fit" do
+      assert API.__camera_for_bounds__({{-71.0, 19.0}, {-70.0, 20.0}}, reply: :found) ==
+               spec("cameraForBounds", [[[-71.0, 19.0], [-70.0, 20.0]], %{}], @found)
+
+      assert API.__camera_for_bounds__([-71.0, 19.0, -70.0, 20.0],
+               reply: :found,
+               padding: %{top: 40, bottom: 10},
+               offset: {0, 24},
+               max_zoom: 12,
+               bearing: 30
+             )["args"] ==
+               [
+                 [[-71.0, 19.0], [-70.0, 20.0]],
+                 %{
+                   "padding" => %{top: 40, bottom: 10},
+                   "offset" => [0, 24],
+                   "maxZoom" => 12,
+                   "bearing" => 30
+                 }
+               ]
+
+      assert API.camera_for_bounds("explorer", [-71.0, 19.0, -70.0, 20.0], reply: :found) == :ok
+    end
+
+    test "camera_for_bounds/3 refuses missing bounds, and options that move the camera" do
+      assert_raise ArgumentError, ~r/expected a \{south_west, north_east\} pair/, fn ->
+        API.__camera_for_bounds__(nil, reply: :found)
+      end
+
+      assert_raise ArgumentError, ~r/unknown keys \[:duration\]/, fn ->
+        API.__camera_for_bounds__([0, 0, 1, 1], reply: :found, duration: 300)
+      end
+    end
+  end
+
+  describe "get_feature_state/3" do
+    test "names the feature as set_feature_state/3 does" do
+      assert API.__get_feature_state__(%{source: "parcels", id: 12}, reply: :found) ==
+               spec("getFeatureState", [%{"source" => "parcels", "id" => 12}], @found)
+
+      assert API.__get_feature_state__(
+               [source: "tiles", source_layer: "lots", id: "A-1"],
+               reply: :found
+             )["args"] ==
+               [%{"source" => "tiles", "sourceLayer" => "lots", "id" => "A-1"}]
+
+      assert API.get_feature_state("explorer", %{source: "parcels", id: 12}, reply: :found) ==
+               :ok
+    end
+  end
 end

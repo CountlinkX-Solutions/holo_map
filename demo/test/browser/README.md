@@ -52,7 +52,13 @@ it, with neither move reported to `on_move_end` while the user's drags are;
 `interactive` turning MapLibre's handlers off and on; a
 GeoJSON source and its layers reaching MapLibre; a paint change arriving as
 `setPaintProperty` without rebuilding the canvas; a filter change arriving as
-`setFilter`; markers including cloned slot markup; a popup opening from state; a
+`setFilter`; a question answered in an action, where the features
+`HoloMap.API.query_rendered_features/2` delivers must be the ones MapLibre
+itself finds, in its order, cut at the request's `limit` with the page saying
+so, and `HoloMap.API.request/4`'s `getCenter` must arrive as `[lng, lat]`,
+along with MapLibre reporting a query for a missing layer through its `error`
+event while the query runs, which the runtime relies on to answer with an
+error; markers including cloned slot markup; a popup opening from state; a
 clustered source surviving a structural rebuild with its three layers re-added;
 a style change between two OpenFreeMap basemaps that MapLibre diffs, keeping
 the page's sources as the same objects, its layers in order beneath their
