@@ -143,6 +143,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   every style change and a WebGL context loss. Set to `nil`, the style's own
   return. `HoloMap.Map`'s new section, Glyphs and font faces, has the
   details.
+- `HoloMap.Light` sets the light that shades fill-extrusion layers, with
+  `anchor`, `color`, `intensity` and `position`, over the style's own light
+  with MapLibre's `setLight`, and updates it as its props change. Taken out
+  of the template, it returns the map to the style's light, or to MapLibre's
+  default. MapLibre leaves the style's own light in the stylesheet, which a
+  diff and the copy a WebGL context loss rebuilds from carry, so the browser
+  runtime sets the light again once every new style has loaded.
+- `HoloMap.Layer.Background`, a colour or pattern over the whole map, which
+  draws no source and so takes no `source`, `source_layer`, `filter` or
+  event props, and `HoloMap.Layer.ColorRelief`, elevation drawn as colour
+  from a `HoloMap.Source.RasterDEM`, MapLibre GL JS 5.6.0 and later.
+- `HoloMap.Source.Vector` takes `encoding`, `"mvt"` or `"mlt"` for MapLibre
+  Tiles, and `sparse`, experimental in MapLibre, which draws a tile the
+  server answers with a 404 from a lower zoom.
 
 ### Changed
 

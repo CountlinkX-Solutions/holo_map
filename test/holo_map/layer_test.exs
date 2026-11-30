@@ -121,12 +121,40 @@ defmodule HoloMap.LayerTest do
         {HoloMap.Layer.Raster, "raster"},
         {HoloMap.Layer.Heatmap, "heatmap"},
         {HoloMap.Layer.Hillshade, "hillshade"},
+        {HoloMap.Layer.ColorRelief, "color-relief"},
         {HoloMap.Layer.FillExtrusion, "fill-extrusion"}
       ]
 
       for {module, type} <- pairs do
         html = render_def(module, id: "l", source: "s")
         assert spec_for(html, "l")["type"] == type, "#{inspect(module)} should be #{type}"
+      end
+    end
+
+    test "a background draws no source, and takes no source, filter or event props" do
+      html =
+        render_def(HoloMap.Layer.Background,
+          id: "paper",
+          paint: %{background_color: "#f8fafc"},
+          before_id: "water",
+          source: "s",
+          source_layer: "sl",
+          filter: ["has", "x"],
+          on_click: :clicked
+        )
+
+      assert spec_for(html, "paper") == %{
+               "type" => "background",
+               "paint" => %{"background-color" => "#f8fafc"},
+               "beforeId" => "water"
+             }
+
+      assert events_for(html, "paper") == nil
+
+      props = Enum.map(Layer.Background.__props__(), fn {name, _, _} -> name end)
+
+      for absent <- [:source, :source_layer, :filter, :on_click, :expand_cluster_on_click] do
+        refute absent in props, "HoloMap.Layer.Background should have no #{absent} prop"
       end
     end
 

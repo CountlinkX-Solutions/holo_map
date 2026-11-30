@@ -12,7 +12,8 @@ defmodule HoloMap.Layer do
   Prefer the type-specific components: `HoloMap.Layer.Fill`,
   `HoloMap.Layer.Line`, `HoloMap.Layer.Circle`, `HoloMap.Layer.Symbol`,
   `HoloMap.Layer.Raster`, `HoloMap.Layer.Heatmap`, `HoloMap.Layer.Hillshade`,
-  `HoloMap.Layer.FillExtrusion`. They document the paint properties that
+  `HoloMap.Layer.ColorRelief`, `HoloMap.Layer.FillExtrusion` and
+  `HoloMap.Layer.Background`. They document the paint properties that
   apply to them and reject a mismatched type at compile time. Reach for this
   one when the type is computed at runtime.
 

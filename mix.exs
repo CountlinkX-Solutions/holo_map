@@ -117,7 +117,7 @@ defmodule HoloMap.MixProject do
         Overlays: [HoloMap.Marker, HoloMap.Popup],
         "Images & sprites": [HoloMap.Image, HoloMap.Sprite],
         Controls: ~r"HoloMap\.Control",
-        "3D & terrain": [HoloMap.Terrain, HoloMap.Sky],
+        "3D & terrain": [HoloMap.Terrain, HoloMap.Sky, HoloMap.Light],
         "Imperative API": [HoloMap.API],
         Internals: [HoloMap.JSON, HoloMap.Spec, HoloMap.Event, HoloMap.Runtime]
       ],

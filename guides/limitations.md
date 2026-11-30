@@ -229,6 +229,14 @@ built from scratch, and one whose `url` changes in that time can end up with
 the icons of the URL whose load finished last. A sprite that stays as it is
 long enough for its icons to arrive, about one round trip, is not affected.
 
+## A light MapLibre refuses reaches only the console
+
+MapLibre validates the light `HoloMap.Light` sets, and leaves the light as
+it was for a value it refuses, such as an `anchor` that is neither `"map"`
+nor `"viewport"`. Its light has no evented parent (`_load` in its
+`src/style/style.ts`), so the error reaches no listener of the map:
+MapLibre logs it to the browser console, and `on_error` does not hear it.
+
 ## Not implemented yet
 
 - Nested `HoloMap.Popup` inside a `HoloMap.Marker` slot; use the marker's

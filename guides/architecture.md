@@ -100,8 +100,8 @@ apart means MapLibre's DOM and Hologram's DOM never contend for the same node.
 
 MapLibre will not accept `addSource` or `addLayer` before it has parsed a style,
 and a page renders its whole component tree before the first byte of style
-arrives. So style-scoped work (sources, layers, images, sprites, terrain, sky)
-is queued and flushed on **`style.load`**.
+arrives. So style-scoped work (sources, layers, images, sprites, terrain, sky,
+light) is queued and flushed on **`style.load`**.
 
 Not on `load`. MapLibre's `load` event also waits for the first complete render,
 which never arrives if a tile request hangs; gating on it produced a map that
@@ -117,8 +117,11 @@ runtime's sources keep their feature state, and its images, terrain and sky
 stay as declared. The declared `glyphs` and `font_faces` are not carried: the
 diff sets the new style's own, and `style.load` puts the declared ones in
 place again before anything is drawn, so a value MapLibre refuses cannot make
-it refuse the whole style. Style-scoped work and `HoloMap.API` calls made
-meanwhile wait until MapLibre has made the change.
+it refuse the whole style. Nor is the light: MapLibre's `setLight` leaves the
+style's own light in the stylesheet, which is what the diff compares, so the
+runtime sets the declared light again over the new style's own. Style-scoped
+work and `HoloMap.API` calls made meanwhile wait until MapLibre has made the
+change.
 
 A change the diff cannot make, such as a style that sets `centerAltitude`,
 makes MapLibre build the new style from scratch, and so does
@@ -130,8 +133,9 @@ waited runs after it.
 A WebGL context loss takes the style away: MapLibre destroys it, and once the
 browser gives the context back, builds it again from a snapshot taken at the
 loss, which holds the runtime's own sources, layers, sprites, terrain, sky,
-glyphs, font faces and images.
-So style-scoped work and `HoloMap.API` calls made in between wait, and the
+glyphs, font faces and images, but the style's own light, so the runtime sets
+the declared light again. Style-scoped work and `HoloMap.API` calls made in
+between wait, and the
 `style.load` of the rebuilt style is not a new style's: what the runtime had
 added stays its own, an id it had left to the style stays the style's, and
 only a definition rendered in between is decided as on a new style. The
@@ -162,7 +166,8 @@ Not every prop change costs the same. In rough order:
 | Any other source key, or `tiles`, `url`, `cluster_radius` or `cluster_max_zoom` taken away | Detach the dependent layers and terrain, rebuild the source, re-add the layers at their places and the terrain |
 | A `HoloMap.Sprite`'s `url` | `removeSprite` and `addSprite`. Its icons are requested again and draw nothing until they arrive |
 | The map's `glyphs` or `font_faces` | `setGlyphs` / `setFontFaces`. Every label is laid out again with the new glyphs |
-| The map's `style` | MapLibre diffs the basemap; the runtime's sources, layers, images, sprites, terrain and sky stay. A change to the style's own sprite loads the added sprites again. A change the diff cannot make discards everything and declares it again on the next `style.load` |
+| `HoloMap.Light`'s props | `setLight`. The extrusions move to the new shading over the style's transition, 300 ms by default |
+| The map's `style` | MapLibre diffs the basemap; the runtime's sources, layers, images, sprites, terrain and sky stay, and its light is set again. A change to the style's own sprite loads the added sprites again. A change the diff cannot make discards everything and declares it again on the next `style.load` |
 | A control's props | Remove and re-add the control, at its place in its corner |
 
 The practical guidance: put frequently-changing data in a GeoJSON source's

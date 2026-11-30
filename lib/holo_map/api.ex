@@ -212,7 +212,7 @@ defmodule HoloMap.API do
 
   Prefer `HoloMap.Map`'s `style` prop. Either way MapLibre diffs the new style
   against the one on the map, and the sources, layers, images, sprites,
-  terrain and sky the components declared stay on the map, so only the
+  terrain, sky and light the components declared stay on the map, so only the
   basemap changes. The components' layers keep their template order and go
   back to their props, losing what `HoloMap.API` set on them.
   `HoloMap.Map`'s [Changing the style](HoloMap.Map.html#module-changing-the-style)
@@ -225,8 +225,9 @@ defmodule HoloMap.API do
 
     * `:diff` - `false` asks MapLibre to build the new style from scratch: the
       map starts from an empty style, and the reconciler declares the sources,
-      layers, images, sprites, terrain and sky it owns again once the new
-      style has loaded. Their feature state is cleared. Defaults to `true`.
+      layers, images, sprites, terrain, sky and light it owns again once the
+      new style has loaded. Their feature state is cleared. Defaults to
+      `true`.
 
   Any other option, or a `:diff` that is not a boolean, raises
   `ArgumentError`.

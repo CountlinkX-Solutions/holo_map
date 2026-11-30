@@ -252,9 +252,10 @@ defmodule HoloMap.Map do
   names a layer of the new style, and each layer goes back to its props,
   losing whatever `HoloMap.API` set on it. Images, sprites, terrain, sky, the
   feature state of the components' sources, the `global_state`, the
-  `projection`, `glyphs` and `font_faces` stay as they were. A new style the
-  diff finds nothing to change in leaves the map as it is, and one that fails
-  MapLibre's validation is reported through `on_error`, or the browser
+  `projection`, `glyphs` and `font_faces` stay as they were, and
+  `HoloMap.Light`'s light is set again over the new style's own. A new style
+  the diff finds nothing to change in leaves the map as it is, and one that
+  fails MapLibre's validation is reported through `on_error`, or the browser
   console, and the map keeps the style it has.
 
   A source, layer or sprite whose `id` the new style uses is the new style's,
@@ -264,10 +265,10 @@ defmodule HoloMap.Map do
   MapLibre builds the new style from scratch instead when it cannot diff it,
   for example when the new style sets `centerAltitude`, and when the change
   comes before the first style has loaded. The map then starts from an empty
-  style, and the components' sources, layers, images, sprites, terrain and
-  sky are declared again once it has loaded, over a style that starts with
-  the `global_state`, and the `projection`, `glyphs` and `font_faces` are put
-  in place again. `HoloMap.API.set_style/3` with `diff: false` asks for that
+  style, and the components' sources, layers, images, sprites, terrain, sky
+  and light are declared again once it has loaded, over a style that starts
+  with the `global_state`, and the `projection`, `glyphs` and `font_faces` are
+  put in place again. `HoloMap.API.set_style/3` with `diff: false` asks for that
   on purpose. Either way, changes and `HoloMap.API` calls made while the style
   changes wait for it.
 
@@ -280,12 +281,13 @@ defmodule HoloMap.Map do
   as they do while a style changes. Once the context is back, MapLibre builds
   the style the map had again, from a copy it kept, and the components'
   sources, layers, images, sprites, terrain and sky are theirs as they were,
-  with what `HoloMap.API` set on them. The `global_state`, the `projection`,
+  with what `HoloMap.API` set on them. `HoloMap.Light`'s light, which the
+  copy leaves out, is set again. The `global_state`, the `projection`,
   `glyphs` and `font_faces` are the ones the map declares, a `style` changed
   meanwhile is then diffed against it, and a source, layer or sprite whose
-  `id` the style held before stays the style's, without a second warning. Feature state is gone, and so is a global
-  state value set through `HoloMap.Runtime.call/3`, as on a style MapLibre
-  builds from scratch. A context lost while a style is still loading leaves
+  `id` the style held before stays the style's, without a second warning.
+  Feature state is gone, and so is a global state value set through
+  `HoloMap.Runtime.call/3`, as on a style MapLibre builds from scratch. A context lost while a style is still loading leaves
   MapLibre nothing to build again, and the map stays blank until its `style`
   changes.
 
