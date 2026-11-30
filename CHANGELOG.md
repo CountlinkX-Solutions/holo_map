@@ -99,9 +99,43 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   through the control's events. A map with no geolocate control logs a
   console warning, and one with several triggers the first declared, with a
   warning.
+- Every event prop takes a rate limit in its handler map:
+  `%{action: :moved, throttle: 100}` dispatches the first event at once and
+  then at most one every 100 ms, always ending with the last, and
+  `%{action: :rested, debounce: 250}` dispatches the last event once none
+  has come for 250 ms. `0` dispatches every event. A handler with both, or
+  with a value that is not a non-negative integer, raises `ArgumentError`.
+  The Events guide's new section, Throttling and debouncing, has the
+  details.
+- `HoloMap.Map` reports 39 more MapLibre events. Loading: `on_data`,
+  `on_data_loading`, `on_data_abort`, `on_source_data`,
+  `on_source_data_loading`, `on_source_data_abort` and `on_style_data`,
+  with `data_type`, and for a source `source_id`, `is_source_loaded` and
+  `source_data_type`, so an application can show a loading state per
+  source. Robustness: `on_style_image_missing` with the image's `id`,
+  `on_webgl_context_lost`, `on_webgl_context_restored`, `on_resize`,
+  `on_cooperative_gesture_prevented` with `gesture_type`, and `on_terrain`
+  with the `terrain` put in place or `nil`. Gestures: `on_drag_start`,
+  `on_drag_end`, `on_zoom_start`, `on_rotate_start`, `on_pitch_start`,
+  `on_roll_start`, `on_roll_end`, `on_box_zoom_start`, `on_box_zoom_end`,
+  `on_box_zoom_cancel`, `on_wheel`, `on_mouse_down`, `on_mouse_up`,
+  `on_mouse_over`, `on_mouse_out`, and `on_touch_start`, `on_touch_move`,
+  `on_touch_end` and `on_touch_cancel` with `lng_lat` and `point`. Every
+  frame: `on_move`, `on_zoom`, `on_rotate`, `on_pitch`, `on_roll`, `on_drag`
+  and `on_render`, throttled to 100 ms unless the handler names a limit of
+  its own. Each carries the camera, as the other map events do, and a camera
+  move the runtime makes for a camera prop reports none of them.
+- Layers report `on_mouse_over`, `on_mouse_out` and `on_touch_cancel`.
 
 ### Fixed
 
+- An event a map fired while Hologram navigated away could run its action
+  on the next page, raising `FunctionClauseError` there: the morph patches
+  the map's container into an element of the next page, which stays in the
+  document under another id, and the browser runtime dispatched until it
+  disposed of the map, a moment later. It now dispatches nothing from a map
+  whose container no longer has the map's id. A navigation away from a page
+  with `on_source_data` hit it every time.
 - An atom named after a browser global among the arguments of a
   `HoloMap.API` call or `HoloMap.Runtime.call/3` reached MapLibre as that
   global: Hologram's interop reads an atom such as `:top`, `:name` or

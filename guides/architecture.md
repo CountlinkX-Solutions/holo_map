@@ -169,7 +169,10 @@ reconciler initiates carrying an event marker so they are never reported back.
 incoming one rather than removed, so it never stops being connected to the
 document. Disposal keyed on `isConnected` alone leaked one WebGL context per
 navigation, against a browser limit of roughly sixteen. Staleness is decided by
-the container's `id` as well.
+the container's `id` as well, for disposal and for every action the runtime
+dispatches: MapLibre goes on firing for the outgoing map in the moment between
+the patch and its disposal, and a `sourcedata` it fired then reached the
+destination page's `action/3` until the dispatch guard used the same test.
 
 ## Testing
 

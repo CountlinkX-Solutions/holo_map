@@ -24,6 +24,36 @@ listener at all, so an event prop can be driven from state:
 on_click={if @selectable do :parcel_clicked end}
 ```
 
+## Throttling and debouncing
+
+Some events come many times a second, such as `on_mouse_move`. A handler map
+can limit how often its action is dispatched, in milliseconds:
+
+```elixir
+# At most one action every 100 ms, and the last event always.
+on_mouse_move={%{action: :pointer_moved, throttle: 100}}
+
+# One action, once the events have stopped for 250 ms.
+on_mouse_move={%{action: :pointer_rested, debounce: 250}}
+```
+
+`throttle: ms` dispatches the first event at once and opens an interval of
+`ms`. Events that come during it are held, each replacing the one before, and
+the one held when the interval ends is dispatched then, opening the next
+interval. At most one action is dispatched per interval, and the last event of
+a burst always is, at most `ms` after it came, so the application always
+receives where the pointer, the camera or a dragged marker ended up.
+
+`debounce: ms` dispatches nothing while events keep coming, and the last one
+once none has come for `ms`.
+
+Both work on every event prop, with the same meaning. The payload is the one
+the dispatched event carried when it came. `0` dispatches every event, and a
+handler carries one of the two, not both. A held event is dropped when its
+handler is taken away or replaced, and when the map goes. An event the runtime
+leaves out, such as a camera move it made itself (see below), is neither
+dispatched nor counted.
+
 ## Targets
 
 `target` is a component cid, `"page"`, or `"layout"`. It defaults to `"page"`.
@@ -51,9 +81,25 @@ arrive in your handler as atoms, as they do for any Hologram action.
 
 ### Map events
 
-`on_load`, `on_click`, `on_dbl_click`, `on_context_menu`, `on_mouse_move`,
-`on_move_start`, `on_move_end`, `on_zoom_end`, `on_rotate_end`, `on_pitch_end`,
-`on_idle`, `on_error`, `on_projection_transition`.
+Each prop listens for the MapLibre event of the same name, `on_dbl_click` for
+`dblclick` and `on_source_data_loading` for `sourcedataloading`:
+
+| Group | Props |
+| ----- | ----- |
+| Lifecycle | `on_load`, `on_idle`, `on_error`, `on_resize`, `on_webgl_context_lost`, `on_webgl_context_restored` |
+| Loading | `on_data`, `on_data_loading`, `on_data_abort`, `on_source_data`, `on_source_data_loading`, `on_source_data_abort`, `on_style_data`, `on_style_image_missing` |
+| Pointer | `on_click`, `on_dbl_click`, `on_context_menu`, `on_mouse_move`, `on_mouse_down`, `on_mouse_up`, `on_mouse_over`, `on_mouse_out`, `on_wheel`, `on_touch_start`, `on_touch_move`, `on_touch_end`, `on_touch_cancel`, `on_cooperative_gesture_prevented` |
+| Camera | `on_move_start`, `on_move`, `on_move_end`, `on_zoom_start`, `on_zoom`, `on_zoom_end`, `on_rotate_start`, `on_rotate`, `on_rotate_end`, `on_pitch_start`, `on_pitch`, `on_pitch_end`, `on_roll_start`, `on_roll`, `on_roll_end`, `on_drag_start`, `on_drag`, `on_drag_end`, `on_box_zoom_start`, `on_box_zoom_end`, `on_box_zoom_cancel` |
+| Rendering | `on_render`, `on_projection_transition`, `on_terrain` |
+
+`on_move`, `on_zoom`, `on_rotate`, `on_pitch`, `on_roll` and `on_drag` fire on
+every frame of a move, and `on_render` on every frame MapLibre draws. Their
+handlers are throttled to 100 ms unless they name a `throttle` or a `debounce`
+of their own (see [Throttling and debouncing](#throttling-and-debouncing)), so
+a move dispatches about ten actions a second and always ends with where the
+camera stopped. `throttle: 0` dispatches every frame.
+
+Every map event carries the camera:
 
 | Key | Type | Notes |
 | --- | ---- | ----- |
@@ -62,10 +108,57 @@ arrive in your handler as atoms, as they do for any Hologram action.
 | `bearing` | number | |
 | `pitch` | number | |
 | `bounds` | `[[w, s], [e, n]]` | The visible extent |
-| `lng_lat` | `[lng, lat]` | Pointer events only |
-| `point` | `[x, y]` | Pointer events only, in pixels |
-| `error` | map | `on_error` only. What failed, see below |
-| `projection` | string or list | `on_projection_transition` only. The projection now in place, as the `projection` prop takes it |
+
+Some add what they are about:
+
+| Key | Type | Events | Notes |
+| --- | ---- | ------ | ----- |
+| `lng_lat` | `[lng, lat]` | Mouse and touch | Where the pointer is, or the centre of the touches |
+| `point` | `[x, y]` | Mouse and touch | The same, in pixels |
+| `error` | map | `on_error` | What failed, see below |
+| `projection` | string or list | `on_projection_transition` | The projection now in place, as the `projection` prop takes it |
+| `data_type` | string | Loading | `"source"` or `"style"` |
+| `source_id` | string | A source's loading | |
+| `is_source_loaded` | boolean | A source's loading | Whether the source has no request left outstanding |
+| `source_data_type` | string or `nil` | A source's loading | `"metadata"`, `"content"`, `"visibility"` or `"idle"`, or `nil` for a tile |
+| `id` | string | `on_style_image_missing` | The image a layer asked for that neither the sprite nor a `HoloMap.Image` holds |
+| `gesture_type` | string | `on_cooperative_gesture_prevented` | `"wheel_zoom"` or `"touch_pan"` |
+| `terrain` | map or `nil` | `on_terrain` | `%{source: id, exaggeration: number}`, or `nil` with no terrain |
+
+Nothing else MapLibre hangs on an event crosses into Elixir: not a source's
+specification, which for GeoJSON holds its data, nor a tile, nor the browser's
+own event.
+
+A loading state per source takes two handlers. MapLibre fires
+`sourcedataloading` as a source starts a request and `sourcedata` as one
+completes, with `is_source_loaded` true once none is left:
+
+```elixir
+<HoloMap.Map cid="explorer" style={@style}
+  on_source_data_loading={:source_loading}
+  on_source_data={:source_progress}>
+
+def action(:source_loading, %{source_id: id}, component) do
+  put_state(component, :loading, Map.put(component.state.loading, id, true))
+end
+
+def action(:source_progress, %{source_id: id, is_source_loaded: true}, component) do
+  put_state(component, :loading, Map.delete(component.state.loading, id))
+end
+
+def action(:source_progress, _params, component), do: component
+```
+
+Throttling these with `throttle:` would keep only the latest event of all
+sources in each interval, and could drop the one that says a source finished,
+so leave them unthrottled, or debounce a summary of your own.
+
+`on_webgl_context_lost` and `on_webgl_context_restored` report the browser
+taking the map's WebGL context away, and giving it back, when MapLibre builds
+the style it had again. `on_style_image_missing` names an icon no image provides,
+which MapLibre draws nothing for. `on_terrain` reports every terrain MapLibre
+puts in place or takes away: a style's own as it loads, `HoloMap.Terrain`'s,
+and a click on `HoloMap.Control.Terrain`.
 
 ```elixir
 def action(:map_moved, params, component) do
@@ -109,8 +202,10 @@ and arrives once. See `HoloMap.Map` for how to tell it apart.
 ### Layer events
 
 `on_click`, `on_dbl_click`, `on_context_menu`, `on_mouse_enter`,
-`on_mouse_leave`, `on_mouse_move`, `on_mouse_down`, `on_mouse_up`,
-`on_touch_start`, `on_touch_end`.
+`on_mouse_leave`, `on_mouse_over`, `on_mouse_out`, `on_mouse_move`,
+`on_mouse_down`, `on_mouse_up`, `on_touch_start`, `on_touch_end`,
+`on_touch_cancel`. In MapLibre GL JS 6, `on_mouse_over` fires as
+`on_mouse_enter` does, and `on_mouse_out` as `on_mouse_leave`.
 
 | Key | Type | Notes |
 | --- | ---- | ----- |
@@ -283,8 +378,9 @@ end
 ## What is not reported back
 
 A camera move the reconciler itself made, because you changed `center` or
-`zoom` from state, does **not** fire `on_move_end`. Only a move the user or the
-imperative API caused does.
+`zoom` from state, does **not** fire `on_move_end`, nor any other camera event:
+`on_move_start`, `on_move`, `on_zoom` and the others. Only a move the user or
+the imperative API caused does.
 
 The same holds for a move MapLibre makes to keep the camera within its limits.
 When a change to `max_bounds`, `min_zoom`, `max_zoom`, `min_pitch` or
@@ -302,7 +398,10 @@ settled, you already do: it is the state change that caused it.
 
 A change to the `projection` prop is the exception: `on_projection_transition`
 reports it. Its payload carries the projection the prop asked for, so writing
-it back into state is no change, and nothing echoes.
+it back into state is no change, and nothing echoes. `on_terrain` reports
+`HoloMap.Terrain`'s terrain the same way. The loading events report the sources
+and the style the components declare as they load, since loading is not
+something the application did.
 
 ## Ordering and timing
 

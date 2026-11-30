@@ -54,4 +54,60 @@ defmodule HoloMap.EventTest do
       Event.normalize("clicked")
     end
   end
+
+  describe "rate limits" do
+    test "a throttle or a debounce in milliseconds travels with the handler" do
+      assert Event.normalize(%{action: :moved, throttle: 100}) == %{
+               "action" => "moved",
+               "target" => "page",
+               "params" => %{},
+               "throttle" => 100
+             }
+
+      assert Event.normalize(action: :settled, target: "sidebar", debounce: 250) == %{
+               "action" => "settled",
+               "target" => "sidebar",
+               "params" => %{},
+               "debounce" => 250
+             }
+
+      assert Event.normalize(%{"action" => "moved", "throttle" => 50})["throttle"] == 50
+    end
+
+    test "zero is accepted and means every event" do
+      assert Event.normalize(%{action: :moved, throttle: 0})["throttle"] == 0
+      assert Event.normalize(%{action: :moved, debounce: 0})["debounce"] == 0
+    end
+
+    test "a handler without one carries neither key" do
+      handler = Event.normalize(%{action: :moved, throttle: nil, debounce: nil})
+
+      refute Map.has_key?(handler, "throttle")
+      refute Map.has_key?(handler, "debounce")
+    end
+
+    test "normalising a normalised handler changes nothing" do
+      handler = Event.normalize(%{action: :moved, target: "sidebar", throttle: 100})
+
+      assert Event.normalize(handler) == handler
+    end
+
+    test "raises for both at once" do
+      assert_raise ArgumentError, ~r/either :throttle or :debounce, not both/, fn ->
+        Event.normalize(%{action: :moved, throttle: 100, debounce: 100})
+      end
+    end
+
+    test "raises for a value that is not a non-negative integer of milliseconds" do
+      for value <- [-1, 1.5, "100", :fast] do
+        assert_raise ArgumentError, ~r/expected :throttle to be a non-negative integer/, fn ->
+          Event.normalize(%{action: :moved, throttle: value})
+        end
+
+        assert_raise ArgumentError, ~r/expected :debounce to be a non-negative integer/, fn ->
+          Event.normalize(%{action: :moved, debounce: value})
+        end
+      end
+    end
+  end
 end

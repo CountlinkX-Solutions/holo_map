@@ -18,6 +18,42 @@ defmodule HoloMap.Event do
 
   A keyword list works wherever a map does.
 
+  ## Throttling and debouncing
+
+  Some events come many times a second: `on_mouse_move`, and the camera
+  events MapLibre fires on every frame of a move, such as `on_move`. A
+  handler map can limit how often its action is dispatched, in
+  milliseconds:
+
+      # At most one action every 100 ms, and the last event always.
+      on_move={%{action: :camera_moving, throttle: 100}}
+
+      # One action, once the events have stopped for 250 ms.
+      on_mouse_move={%{action: :pointer_rested, debounce: 250}}
+
+  `throttle: ms` dispatches the first event at once and opens an interval of
+  `ms`. The events that come during it are held, each replacing the one
+  before, and the one held when the interval ends is dispatched then, which
+  opens the next interval. So at most one action is dispatched per interval,
+  and the last event of a burst always is, at most `ms` after it came: the
+  application always receives where the camera, the pointer or the marker
+  ended up. `debounce: ms` dispatches nothing while events keep coming, and
+  the last one once none has come for `ms`.
+
+  Either works on every event prop, with the same meaning, and the payload is
+  the one the dispatched event carried when it came. `0` dispatches every
+  event, and a handler can carry one of the two, not both. A held event is
+  dropped when its handler is taken away or replaced, and when the map goes.
+  An event the runtime filters out, such as a camera move it made itself,
+  is neither dispatched nor counted.
+
+  `HoloMap.Map`'s camera events that MapLibre fires on every frame of a
+  move, `on_move`, `on_zoom`, `on_rotate`, `on_pitch`, `on_roll` and
+  `on_drag`, and `on_render`, which it fires on every frame it draws, are
+  throttled to 100 ms unless the handler names a `throttle` or a `debounce`
+  of its own. Every other event prop dispatches every event unless its
+  handler asks otherwise.
+
   ## Why the default target is the page
 
   Hologram defaults an event binding to the closest enclosing *stateful*
@@ -53,6 +89,9 @@ defmodule HoloMap.Event do
       iex> HoloMap.Event.normalize(%{action: :picked, params: %{layer: "parcels"}})
       %{"action" => "picked", "target" => "page", "params" => %{"layer" => "parcels"}}
 
+      iex> HoloMap.Event.normalize(%{action: :camera_moving, throttle: 100})
+      %{"action" => "camera_moving", "target" => "page", "params" => %{}, "throttle" => 100}
+
       iex> HoloMap.Event.normalize(nil)
       nil
   """
@@ -78,7 +117,9 @@ defmodule HoloMap.Event do
     target = Map.get(spec, :target) || Map.get(spec, "target") || "page"
     params = Map.get(spec, :params) || Map.get(spec, "params") || %{}
 
-    build(action, target, params)
+    action
+    |> build(target, params)
+    |> put_limit(limit(spec, :throttle), limit(spec, :debounce))
   end
 
   def normalize(other) do
@@ -99,6 +140,32 @@ defmodule HoloMap.Event do
     raise ArgumentError,
           "an event handler needs an action name and a target cid string, " <>
             "got action: #{inspect(action)}, target: #{inspect(target)}"
+  end
+
+  # A rate limit in milliseconds, under an atom or a string key, as `action`
+  # is read. The browser runtime applies it (see "Throttling and debouncing").
+  defp limit(spec, name) do
+    case Map.get(spec, name, Map.get(spec, Atom.to_string(name))) do
+      nil ->
+        nil
+
+      ms when is_integer(ms) and ms >= 0 ->
+        ms
+
+      other ->
+        raise ArgumentError,
+              "expected #{inspect(name)} to be a non-negative integer of milliseconds, " <>
+                "got: #{inspect(other)}"
+    end
+  end
+
+  defp put_limit(handler, nil, nil), do: handler
+  defp put_limit(handler, throttle, nil), do: Map.put(handler, "throttle", throttle)
+  defp put_limit(handler, nil, debounce), do: Map.put(handler, "debounce", debounce)
+
+  defp put_limit(_handler, _throttle, _debounce) do
+    raise ArgumentError,
+          "an event handler takes either :throttle or :debounce, not both"
   end
 
   # Action params cross into JavaScript and come back as an action's `params`

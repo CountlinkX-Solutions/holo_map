@@ -975,6 +975,82 @@ await step("controls: a refused permission", async () => {
   await refused.close();
 });
 
+// --- events: a throttled move, loading per source, a missing icon, a context -
+// The page writes what each handler received into its status lines. MapLibre's
+// own `move` events are counted by a listener the check adds, to compare with
+// the actions the throttle let through.
+const eventsText = (selector) => page.locator(selector).innerText();
+
+await step("events: loading per source and a missing icon", async () => {
+  await page.goto(`${BASE}/events`, { waitUntil: "domcontentloaded" });
+  await waitForMap("events");
+  await page.waitForFunction(() => {
+    const text = document.querySelector(".events-sources").innerText;
+    return /Loading: none\./.test(text) && /Loaded: .*ports/.test(text) && /maplibre/.test(text);
+  }, null, { timeout: 20000 });
+  const sources = await eventsText(".events-sources");
+  record("events: on_source_data_loading and on_source_data left every source loaded, the page's own among them",
+    sources.includes("Loading: none.") && /Loaded: .*maplibre.*ports/.test(sources), sources);
+
+  await page.waitForFunction(() => document.querySelector(".events-images").innerText.includes("harbour-pin"),
+    null, { timeout: 15000 });
+  record("events: on_style_image_missing named the icon no image provides",
+    (await eventsText(".events-images")) === "Missing images: harbour-pin.", await eventsText(".events-images"));
+});
+
+await step("events: a throttled on_move during a drag", async () => {
+  await page.evaluate(() => {
+    window.__moveProbe = { count: 0, first: 0, last: 0 };
+    window.HoloMap.map("events").on("move", () => {
+      const probe = window.__moveProbe;
+      const now = performance.now();
+      probe.count += 1;
+      probe.first = probe.first || now;
+      probe.last = now;
+    });
+  });
+  const before = Number(/Move actions: (\d+)/.exec(await eventsText(".events-camera"))[1]);
+  const box = await page.locator("#hm--events").boundingBox();
+  const [x, y] = [box.x + box.width * 0.6, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 300, y + 40, { steps: 40 });
+  await page.mouse.up();
+  await page.waitForFunction(() => !window.HoloMap.map("events").isMoving(), null, { timeout: 10000 });
+  await page.waitForTimeout(800);
+
+  const probe = await page.evaluate(() => window.__moveProbe);
+  const camera = await eventsText(".events-camera");
+  const actions = Number(/Move actions: (\d+)/.exec(camera)[1]) - before;
+  const moving = /Last on_move: ([^.]+\.\d+, [-\d.]+)\./.exec(camera)?.[1];
+  const settled = /Last on_move_end: ([^.]+\.\d+, [-\d.]+)\./.exec(camera)?.[1];
+  const center = await page.evaluate(() => {
+    const c = window.HoloMap.map("events").getCenter();
+    return `${Math.round(c.lng * 1e4) / 1e4}, ${Math.round(c.lat * 1e4) / 1e4}`;
+  });
+  const most = Math.floor((probe.last - probe.first) / 250) + 2;
+  record("events: throttle: 250 let at most one on_move through per 250 ms of MapLibre's moves",
+    actions >= 2 && actions < probe.count && actions <= most,
+    `${actions} actions for ${probe.count} moves over ${Math.round(probe.last - probe.first)} ms, at most ${most}`);
+  record("events: the last on_move carried where the camera stopped, as on_move_end did",
+    moving === center && settled === center, `${moving} / ${settled} / ${center}`);
+});
+
+await step("events: the WebGL context lost and restored", async () => {
+  await page.evaluate(() => {
+    const gl = window.HoloMap.map("events").painter.context.gl;
+    window.__loseContext = gl.getExtension("WEBGL_lose_context");
+    window.__loseContext.loseContext();
+  });
+  await page.waitForFunction(() => document.querySelector(".log").innerText.includes("context lost"), null,
+    { timeout: 10000 });
+  await page.evaluate(() => window.__loseContext.restoreContext());
+  await page.waitForFunction(() => document.querySelector(".log").innerText.includes("context restored"), null,
+    { timeout: 10000 });
+  record("events: on_webgl_context_lost, then on_webgl_context_restored",
+    (await eventsText(".log")) === "context restored\ncontext lost", await eventsText(".log"));
+});
+
 // --- teardown: navigating away must dispose the WebGL context ---------------
 await page.goto(`${BASE}/basic`, { waitUntil: "domcontentloaded" });
 await waitForMap("basic");

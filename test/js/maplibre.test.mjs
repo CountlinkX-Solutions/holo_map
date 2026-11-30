@@ -758,6 +758,27 @@ describe("the fake's popup content", () => {
   });
 });
 
+// setTerrain fires `terrain` with the terrain it was given, or null, whether
+// it puts terrain in place or takes it away, and a style that loads or a diff
+// that changes the terrain go through it (setTerrain in src/ui/map.ts, _load
+// and setState in src/style/style.ts).
+describe("the fake's terrain event", () => {
+  const DEM = { type: "raster-dem", url: "https://tiles.test/dem.json" };
+
+  test("fires for each terrain put in place or taken away, by the map or the style", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const fired = [];
+    map.on("terrain", (event) => fired.push(event.terrain));
+
+    map.loadStyle({ ...FIRST, sources: { ...FIRST.sources, dem: DEM } });
+    map.setTerrain({ source: "dem", exaggeration: 2 });
+    map.setTerrain(null);
+    map.setStyle({ ...FIRST, sources: { ...FIRST.sources, dem: DEM }, terrain: { source: "dem" } });
+
+    assert.deepEqual(fired, [null, { source: "dem", exaggeration: 2 }, null, { source: "dem" }]);
+  });
+});
+
 // The geolocate control (src/ui/control/geolocate_control.ts) asks the browser
 // whether geolocation is supported once it is added to a map, and trigger()
 // returns false, doing nothing, until the answer has come (_finishSetupUI).

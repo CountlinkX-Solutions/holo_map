@@ -93,6 +93,9 @@ defmodule HoloMap.Layer.Base do
       prop :on_mouse_up, :any, default: nil
       prop :on_touch_start, :any, default: nil
       prop :on_touch_end, :any, default: nil
+      prop :on_mouse_over, :any, default: nil
+      prop :on_mouse_out, :any, default: nil
+      prop :on_touch_cancel, :any, default: nil
 
       prop :expand_cluster_on_click, :any, default: nil
 
@@ -133,7 +136,10 @@ defmodule HoloMap.Layer.Base do
         mousedown: @on_mouse_down,
         mouseup: @on_mouse_up,
         touchstart: @on_touch_start,
-        touchend: @on_touch_end
+        touchend: @on_touch_end,
+        mouseover: @on_mouse_over,
+        mouseout: @on_mouse_out,
+        touchcancel: @on_touch_cancel
       ], @expand_cluster_on_click)}
     ></div>
     """
