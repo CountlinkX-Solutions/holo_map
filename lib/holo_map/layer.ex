@@ -31,6 +31,7 @@ defmodule HoloMap.Layer do
   | `before_id` | string | Insert beneath this layer. Ignored while that layer is absent |
   | `visible` | boolean | Convenience for `layout.visibility` |
   | `metadata` | map | Arbitrary data carried on the layer |
+  | `expand_cluster_on_click` | boolean | A click on a cluster zooms in to where it breaks apart; see below |
 
   ## Ordering
 
@@ -59,6 +60,31 @@ defmodule HoloMap.Layer do
           [] -> component
         end
       end
+
+  ## Expanding clusters
+
+  On a layer that draws the clusters of a clustered `HoloMap.Source.GeoJSON`,
+  `expand_cluster_on_click` makes a click on a cluster ease the camera to the
+  cluster's point, at the zoom where it breaks apart, as MapLibre's
+  `getClusterExpansionZoom` gives it. The browser does it all, with no
+  action and no round trip:
+
+      <HoloMap.Layer.Circle id="clusters" source="stops"
+                            filter={["has", "point_count"]}
+                            expand_cluster_on_click />
+
+    * A click whose top feature on the layer is not a cluster, one with no
+      `cluster_id` property, does nothing more, so the layer may draw single
+      points too.
+    * `on_click` still hears the click, with the features as they were
+      clicked. It is dispatched first; the camera starts to move once the
+      source's worker has worked out the zoom, a moment later.
+    * The move is MapLibre's `easeTo` with its default duration and easing,
+      and it is not configurable here. It is reported to the map's
+      `on_move_end` and the other move events, as a user's move is. For a
+      move of your own, leave this off and move the camera from `on_click`.
+    * A source that is not clustered has no expansion zoom: the camera stays
+      put, with a console warning.
   """
 
   use HoloMap.Layer.Base

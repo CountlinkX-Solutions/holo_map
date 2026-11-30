@@ -143,6 +143,11 @@ end
 reports `on_mouse_leave` without features. Match on it rather than assuming a
 head. Map events carry no `features` at all.
 
+A layer with `expand_cluster_on_click` zooms in on a clicked cluster by
+itself, without an action. Its `on_click`, if it has one, is dispatched
+first, with the click as it was; "Expanding clusters" in `HoloMap.Layer` has
+the details.
+
 ### Popup events
 
 `on_open`, `on_close`. Neither carries a payload.

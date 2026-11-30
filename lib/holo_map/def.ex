@@ -14,7 +14,7 @@ defmodule HoloMap.Def do
   | `data-hm` | The kind of definition: `map` (rendered by `HoloMap.Map` itself), `source`, `layer`, `image`, `marker`, `popup`, `control`, `terrain`, `sky` |
   | `data-hm-key` | Identity, unique among definitions of the same kind: a source and a layer may share one. Stable across re-renders; changing it is a remove plus an add |
   | `data-hm-spec` | The MapLibre specification, JSON-encoded |
-  | `data-hm-events` | Event name to action-dispatch descriptor, JSON-encoded |
+  | `data-hm-events` | Event name to action-dispatch descriptor, JSON-encoded. A layer adds `"expand_cluster_on_click": true` for its `expand_cluster_on_click` |
   | `data-hm-map` | The cid of the owning map. The reconciler acts only on definitions that name its map: during a client-side navigation Hologram patches the outgoing page's elements into the incoming page's, so containment alone does not show which map a definition belongs to |
 
   You only need this module to write a definition component of your own. See
@@ -124,13 +124,21 @@ defmodule HoloMap.Def do
   @spec events(keyword()) :: String.t()
   def events(pairs) when is_list(pairs) do
     pairs
-    |> Enum.reduce(%{}, fn {name, handler}, acc ->
+    |> handlers()
+    |> JSON.encode()
+  end
+
+  # The event-handler props `events/1` encodes, as a map from event name to
+  # dispatch descriptor, for a component that adds to it before encoding.
+  @doc false
+  @spec handlers(keyword()) :: map()
+  def handlers(pairs) when is_list(pairs) do
+    Enum.reduce(pairs, %{}, fn {name, handler}, acc ->
       case Event.normalize(handler) do
         nil -> acc
         normalized -> Map.put(acc, Atom.to_string(name), normalized)
       end
     end)
-    |> JSON.encode()
   end
 
   @doc """

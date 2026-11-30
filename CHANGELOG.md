@@ -32,6 +32,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Each checks its options and raises `ArgumentError` for one it does not
   take. The Imperative API guide's new section, Asking the map, explains the
   pattern and the bound on answers.
+- Every layer component takes `expand_cluster_on_click`: a click on a cluster
+  of a clustered GeoJSON source eases the camera to the cluster's point, at
+  the zoom where it breaks apart, as MapLibre's `getClusterExpansionZoom`
+  gives it, all in the browser, with no action. A click on a feature that is
+  not a cluster does nothing more. The layer's `on_click` still hears the
+  click and is dispatched first. The move uses `easeTo`'s defaults and is
+  reported to the map's move events as a user's move is. A source that is
+  not clustered leaves the camera where it is, with a console warning.
+  `HoloMap.Layer`'s new section, Expanding clusters, has the details.
 
 ### Fixed
 

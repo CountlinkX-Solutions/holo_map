@@ -90,7 +90,7 @@ of the library testable at all.
 | `data-hm-key` | Identity, unique among definitions of the same kind: a source and a layer may share one. Stable across re-renders; changing it is a remove plus an add |
 | `data-hm-map` | The cid of the owning map |
 | `data-hm-spec` | The MapLibre specification, JSON-encoded |
-| `data-hm-events` | Event name → dispatch descriptor, JSON-encoded |
+| `data-hm-events` | Event name → dispatch descriptor, JSON-encoded. A layer adds `"expand_cluster_on_click": true` for its `expand_cluster_on_click` |
 
 Definitions render inside `#hm--<cid>--defs`, a hidden sibling of the canvas
 container. MapLibre owns `#hm--<cid>`; Hologram owns the defs. Keeping them

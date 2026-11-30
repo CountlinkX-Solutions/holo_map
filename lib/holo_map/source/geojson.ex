@@ -53,6 +53,7 @@ defmodule HoloMap.Source.GeoJSON do
         source="stops"
         filter={["has", "point_count"]}
         paint={%{circle_color: "#51bbd6", circle_radius: 18}}
+        expand_cluster_on_click
       />
 
       <HoloMap.Layer.Circle
@@ -61,6 +62,10 @@ defmodule HoloMap.Source.GeoJSON do
         filter={["!", ["has", "point_count"]]}
         paint={%{circle_color: "#11b4da", circle_radius: 6}}
       />
+
+  `expand_cluster_on_click` zooms in to where a clicked cluster breaks apart,
+  without a round trip to Elixir (see "Expanding clusters" in
+  `HoloMap.Layer`).
 
   ## Feature state
 
