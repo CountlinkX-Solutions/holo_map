@@ -109,6 +109,12 @@ can break an application that upgrades are marked **Breaking** below.
   browser runtime skipped a key that was gone. It now lifts the limit, as
   MapLibre's setters do when given `null`, and the camera is as free as on a
   map built without it. Like setting a limit, lifting one reports no move.
+- `HoloMap.Map`'s `render_world_copies` and `pixel_ratio` were read only when
+  the map was built. A change now goes through MapLibre's
+  `setRenderWorldCopies` and `setPixelRatio`, and `nil` returns to MapLibre's
+  defaults, world copies drawn and the device's pixel ratio. A new pixel ratio
+  resizes the canvas, which MapLibre announces as a move, and that move is not
+  reported to `on_move_start` or `on_move_end`.
 - A change to `HoloMap.Map`'s `max_bounds` that left the camera outside the
   new bounds reached `on_move_start`, `on_move_end` and `on_zoom_end` as if the
   user had moved the map: since 6.18.0, MapLibre's `setMaxBounds` fires the

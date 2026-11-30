@@ -133,6 +133,12 @@ class FakeMap extends Evented {
       this.limits[name] = options[name] ?? value;
     });
     this.maxBounds = options.maxBounds ? boundsOf(options.maxBounds) : null;
+    this.renderWorldCopies = worldCopies(
+      "renderWorldCopies" in options ? options.renderWorldCopies : true,
+    );
+    // The pixel ratio the options override the device's with, if any
+    // (_overridePixelRatio).
+    this.pixelRatio = options.pixelRatio;
     this.camera = this.constrain({
       center: lngLatOf(options.center ?? [0, 0]),
       zoom: options.zoom ?? 0,
@@ -956,6 +962,39 @@ class FakeMap extends Evented {
     this.setLimit("maxPitch", maxPitch, "pitch");
   }
 
+  // Whether the world is drawn again beyond 180 degrees of longitude.
+  // MapLibre takes undefined for true and null for false (setRenderWorldCopies
+  // in src/camera/camera_updates.ts).
+  setRenderWorldCopies(renderWorldCopies) {
+    this.record("setRenderWorldCopies", renderWorldCopies);
+    this.renderWorldCopies = worldCopies(renderWorldCopies);
+  }
+
+  getRenderWorldCopies() {
+    return this.renderWorldCopies;
+  }
+
+  // A pixel ratio overrides the device's until it is set to null, and the
+  // map resizes (setPixelRatio and getPixelRatio in src/ui/map.ts). The test
+  // DOM has no devicePixelRatio; it is taken as 1.
+  setPixelRatio(pixelRatio) {
+    this.record("setPixelRatio", pixelRatio);
+    this.pixelRatio = pixelRatio;
+    this.resize();
+  }
+
+  getPixelRatio() {
+    return this.pixelRatio ?? 1;
+  }
+
+  // The canvas takes its container's size, which nothing here has, and since
+  // no move is ever in progress here, the events of one fire synchronously,
+  // `resize` among them, each carrying `eventData` (resize in src/ui/map.ts).
+  resize(eventData = {}) {
+    this.record("resize", eventData);
+    this.fireAll(["movestart", "move", "resize", "moveend"], eventData);
+  }
+
   getCenter() {
     return this.camera.center;
   }
@@ -1013,6 +1052,15 @@ function checkLimits({ minZoom, maxZoom, minPitch, maxPitch }) {
   if (maxPitch != null && maxPitch > MAX_PITCH_THRESHOLD) {
     throw new Error(`maxPitch must be less than or equal to ${MAX_PITCH_THRESHOLD}`);
   }
+}
+
+// renderWorldCopies as MapLibre resolves it: undefined is true, null false.
+function worldCopies(value) {
+  if (value === undefined) {
+    return true;
+  }
+
+  return value === null ? false : value;
 }
 
 // Half the viewport's width and height, in degrees, at `zoom`.

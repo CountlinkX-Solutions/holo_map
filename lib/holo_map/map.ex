@@ -79,6 +79,11 @@ defmodule HoloMap.Map do
   MapLibre's defaults. A camera prop set to `nil` is different: it leaves the
   camera where it is.
 
+  `render_world_copies` and `pixel_ratio` apply as they change too, and set
+  back to `nil` they return to MapLibre's defaults: world copies drawn, and the
+  device's pixel ratio. A new `pixel_ratio` resizes the canvas, which MapLibre
+  reports as a move, and that move is not reported either.
+
   ## Props
 
   | Prop | Type | Notes |
@@ -94,7 +99,9 @@ defmodule HoloMap.Map do
   | `cooperative_gestures` | boolean | Require ctrl/⌘ to scroll-zoom, so the page still scrolls |
   | `drag_rotate` / `drag_pan` / `scroll_zoom` / `double_click_zoom` / `box_zoom` / `keyboard` / `touch_zoom_rotate` | boolean | Individual interaction handlers |
   | `antialias` | boolean | Ask the WebGL context for antialiasing, which smooths the edges of `fill-extrusion` layers. Sent as MapLibre's `canvasContextAttributes` |
-  | `pixel_ratio` / `fade_duration` / `render_world_copies` / `bearing_snap` / `track_resize` / `pitch_with_rotate` / `max_tile_cache_size` / `local_ideograph_font_family` / `validate_style` / `locale` | various | Passed straight through to MapLibre |
+  | `render_world_copies` | boolean | Draw the world again beyond 180 degrees of longitude. Default true |
+  | `pixel_ratio` | number | Render at this ratio of canvas pixels to CSS pixels instead of the device's |
+  | `fade_duration` / `bearing_snap` / `track_resize` / `pitch_with_rotate` / `max_tile_cache_size` / `local_ideograph_font_family` / `validate_style` / `locale` | various | Passed straight through to MapLibre |
   | `options` | map | Raw MapLibre constructor options, merged last. Keys must be MapLibre's own camelCase names: `options={%{"maxCanvasSize" => [2048, 2048]}}`. A `"canvasContextAttributes"` map given here is merged with `antialias`, and its keys win |
   | `worker_url` | string | Where the application serves `maplibre-gl-worker.mjs`. Default `"/assets/maplibre-gl-worker.mjs?v=<MapLibre version>"`. See below |
   | `class` | string | CSS classes for the wrapper element |

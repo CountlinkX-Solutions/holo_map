@@ -2427,6 +2427,39 @@ describe("map options after boot", () => {
     assert.deepEqual(handle.map.callsTo("setMaxZoom"), [[null], [7]]);
     assert.equal(handle.map.limits.maxZoom, 7);
   });
+
+  test("turns world copies off and on, back to MapLibre's default when set back to nil", async () => {
+    const handle = mountMap();
+
+    handle.setSpec("map", { style: STYLE, renderWorldCopies: false });
+    await settle();
+    assert.equal(handle.map.getRenderWorldCopies(), false);
+
+    // MapLibre takes null for false, so the default is given as true.
+    handle.setSpec("map", { style: STYLE });
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("setRenderWorldCopies"), [[false], [true]]);
+    assert.equal(handle.map.getRenderWorldCopies(), true);
+  });
+
+  // setPixelRatio resizes the map, and MapLibre's resize fires the events of
+  // a move, with no event data, when no move is in progress.
+  test("overrides the pixel ratio, and gives the device's back when set back to nil, reporting no move", async () => {
+    const handle = mountMap({ events: CAMERA_EVENTS });
+
+    handle.setSpec("map", { style: STYLE, pixelRatio: 2 });
+    await settle();
+    assert.equal(handle.map.getPixelRatio(), 2);
+
+    handle.setSpec("map", { style: STYLE });
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("setPixelRatio"), [[2], [null]]);
+    assert.equal(handle.map.getPixelRatio(), 1);
+    assert.equal(handle.map.callsTo("resize").length, 2);
+    assert.deepEqual(dispatched, []);
+  });
 });
 
 describe("teardown", () => {
