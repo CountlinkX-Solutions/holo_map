@@ -27,7 +27,8 @@ defmodule Demo.MainLayout do
        {:heatmap, "Heatmap", Demo.HeatmapPage},
        {:clustering, "Clustering", Demo.ClusteringPage}
      ]},
-    {"Overlays", [{:markers, "Markers", Demo.MarkersPage}]},
+    {"Overlays",
+     [{:markers, "Markers", Demo.MarkersPage}, {:controls, "Controls", Demo.ControlsPage}]},
     {"Elevation",
      [{:terrain, "Terrain", Demo.TerrainPage}, {:extrusion, "Extrusion", Demo.ExtrusionPage}]},
     {"Imperative", [{:camera, "Camera", Demo.CameraPage}]}
