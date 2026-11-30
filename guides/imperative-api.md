@@ -11,6 +11,7 @@ whole point. That is the category `HoloMap.API` exists for.
 | Situation | Use |
 | --------- | --- |
 | The camera reflects application state | `HoloMap.Map`'s `center` / `zoom` props |
+| The first view fits a box | `HoloMap.Map`'s `bounds` and `fit_bounds_options` props |
 | The camera should animate in response to an event | `fly_to/2`, `ease_to/2` |
 | A step of the camera from a button or a key | `zoom_in/2`, `pan_by/3`, `rotate_to/3`, `reset_north/2` |
 | A layer's paint reflects state | `HoloMap.Layer.*`'s `paint` prop |
@@ -118,6 +119,11 @@ HoloMap.API.fit_bounds("explorer", [-71.0, 19.0, -70.0, 20.0],
   absolute_padding: true
 )
 ```
+
+A map whose first view fits a box needs no call: `HoloMap.Map`'s `bounds` prop
+is fitted as MapLibre builds the map, with the options of `fit_bounds/3` given
+as `fit_bounds_options`. MapLibre reads both only then, so a box that changes
+later is this call's to fit.
 
 MapLibre's other camera methods each have a wrapper, which takes coordinates
 and pixel positions as tuples and its options as a keyword list, checked as
