@@ -276,6 +276,8 @@ async function microtaskCheckpoint() {
 
 class Document {
   constructor() {
+    // The page's URL, which the browser resolves a relative URL against.
+    this.baseURI = "https://app.test/maps/";
     this.documentElement = new Element(this, "html");
     this.body = new Element(this, "body");
     this.documentElement.appendChild(this.body);

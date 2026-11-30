@@ -219,6 +219,16 @@ As of Hologram 0.12.11, a component has `init`, `action`, `command` and
 - **Interop only runs in actions.** A map cannot be constructed during SSR, so
   the first paint is always a blank container.
 
+## A sprite that changes while it loads
+
+MapLibre loads a sprite in the background, and nothing cancels the load when
+the sprite is removed (`_loadSprite` in its `src/style/style.ts` registers
+whatever arrives). A `HoloMap.Sprite` taken out of the template before its
+icons have arrived leaves them on the map once they do, until a style is
+built from scratch, and one whose `url` changes in that time can end up with
+the icons of the URL whose load finished last. A sprite that stays as it is
+long enough for its icons to arrive, about one round trip, is not affected.
+
 ## Not implemented yet
 
 - Nested `HoloMap.Popup` inside a `HoloMap.Marker` slot; use the marker's

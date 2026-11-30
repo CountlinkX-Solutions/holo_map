@@ -1056,6 +1056,182 @@ describe("the fake's terrain event", () => {
   });
 });
 
+// The runtime adds sprites and sets glyphs and font faces with the map's
+// setters (addSprite, removeSprite, getSprite, setGlyphs, getGlyphs,
+// setFontFaces and getFontFaces in src/ui/map.ts and src/style/style.ts),
+// and relies on where MapLibre keeps them: in the stylesheet, which
+// serialize() describes, a diff replaces and a context loss snapshots. The
+// same in 6.20.0.
+describe("the fake's sprites, glyphs and font faces", () => {
+  const BRAND = "https://tiles.test/sprites/brand";
+  const GLYPHS = "https://fonts.test/{fontstack}/{range}.pbf";
+  const FACES = { "Noto Sans Arabic": "https://fonts.test/noto-arabic.woff2" };
+
+  // A map whose first style has loaded, and the errors it reports.
+  function resourcefulMap(style = FIRST) {
+    const map = new maplibre.Map({ container: document.createElement("div"), style });
+    const errors = [];
+    map.on("error", (event) => errors.push(event.error.message));
+    map.loadStyle();
+    map.requests.length = 0;
+    return { map, errors };
+  }
+
+  test("throws for each setter before the style has loaded", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+
+    for (const set of [
+      () => map.addSprite("brand", BRAND),
+      () => map.removeSprite("brand"),
+      () => map.setGlyphs(GLYPHS),
+      () => map.setFontFaces(FACES),
+    ]) {
+      assert.throws(set, /Style is not done loading/);
+    }
+  });
+
+  // A sprite given as one URL is the sprite called "default"
+  // (coerceSpriteToArray in src/util/style.ts).
+  test("adds a sprite after the style's own, loading only the one added", () => {
+    const { map } = resourcefulMap();
+
+    map.addSprite("brand", BRAND);
+
+    assert.deepEqual(map.getSprite(), [
+      { id: "default", url: FIRST.sprite },
+      { id: "brand", url: BRAND },
+    ]);
+    assert.deepEqual(map.getStyle().sprite, map.getSprite());
+    assert.deepEqual(map.requests, [["sprite", [{ id: "brand", url: BRAND }]]]);
+  });
+
+  test("reports a sprite id or URL the style holds already, adding nothing", () => {
+    const { map, errors } = resourcefulMap();
+
+    map.addSprite("default", BRAND);
+    map.addSprite("brand", FIRST.sprite);
+
+    assert.deepEqual(errors, [
+      "sprite: all the sprites' ids must be unique, but default is duplicated",
+      `sprite: all the sprites' URLs must be unique, but ${FIRST.sprite} is duplicated`,
+    ]);
+    assert.deepEqual(map.getSprite(), [{ id: "default", url: FIRST.sprite }]);
+    assert.deepEqual(map.requests, []);
+  });
+
+  test("removes a sprite, the last one leaving the style without, and reports one it lacks", () => {
+    const { map, errors } = resourcefulMap({ ...FIRST, sprite: undefined });
+    map.addSprite("brand", BRAND);
+
+    map.removeSprite("brand");
+    map.removeSprite("brand");
+
+    assert.deepEqual(map.getSprite(), []);
+    assert.equal(map.getStyle().sprite, undefined);
+    assert.deepEqual(errors, ['Sprite "brand" doesn\'t exists on this map.']);
+  });
+
+  test("sets glyphs, unsets them with null, and reports a URL without its tokens", () => {
+    const { map, errors } = resourcefulMap();
+
+    map.setGlyphs("https://fonts.test/{fontstack}.pbf");
+
+    assert.deepEqual(errors, ['glyphs: "glyphs" url must include a "{range}" token']);
+    assert.equal(map.getGlyphs(), FIRST.glyphs);
+
+    map.setGlyphs(GLYPHS);
+
+    assert.equal(map.getGlyphs(), GLYPHS);
+    assert.equal(map.getStyle().glyphs, GLYPHS);
+    assert.deepEqual(map.requests, [["glyphs", GLYPHS]]);
+
+    map.setGlyphs(null);
+
+    // serialize() leaves out only what is undefined.
+    assert.equal(map.getGlyphs(), null);
+    assert.equal(map.getStyle().glyphs, null);
+  });
+
+  // setFontFaces validates nothing.
+  test("sets font faces as given, and unsets them with null", () => {
+    const { map, errors } = resourcefulMap();
+
+    assert.equal(map.getFontFaces(), null);
+
+    map.setFontFaces(FACES);
+
+    assert.deepEqual(map.getFontFaces(), FACES);
+    assert.deepEqual(map.getStyle()["font-faces"], FACES);
+
+    map.setFontFaces({ Unifont: 42 });
+
+    assert.deepEqual(map.getFontFaces(), { Unifont: 42 });
+
+    map.setFontFaces(null);
+
+    assert.equal(map.getFontFaces(), null);
+    assert.deepEqual(errors, []);
+  });
+
+  // The diff sets the next style's sprite, glyphs and font faces in place of
+  // the ones the style holds, whatever set them.
+  test("replaces what was set with the next style's own through a diff", () => {
+    const { map } = resourcefulMap();
+    map.addSprite("brand", BRAND);
+    map.setGlyphs(GLYPHS);
+    map.setFontFaces(FACES);
+    map.requests.length = 0;
+
+    map.setStyle(SECOND);
+
+    assert.deepEqual(map.getSprite(), [{ id: "default", url: FIRST.sprite }]);
+    assert.equal(map.getGlyphs(), FIRST.glyphs);
+    assert.equal(map.getFontFaces(), null);
+    assert.deepEqual(map.requests, [
+      ["sprite", FIRST.sprite],
+      ["glyphs", FIRST.glyphs],
+    ]);
+  });
+
+  test("refuses a style whose sprite repeats an id or a URL", () => {
+    const { map, errors } = resourcefulMap();
+    const repeated = [
+      { id: "default", url: FIRST.sprite },
+      { id: "brand", url: FIRST.sprite },
+    ];
+
+    map.setStyle({ ...SECOND, sprite: repeated });
+
+    assert.deepEqual(errors, [
+      `sprite: all the sprites' URLs must be unique, but ${FIRST.sprite} is duplicated`,
+    ]);
+    assert.deepEqual(map.getLayersOrder(), ["background", "places"]);
+  });
+
+  test("builds what was set again with the style after a context loss", () => {
+    const { map } = resourcefulMap();
+    map.addSprite("brand", BRAND);
+    map.setGlyphs(GLYPHS);
+    map.setFontFaces(FACES);
+
+    map.loseContext();
+
+    assert.throws(() => map.getSprite(), TypeError);
+    assert.throws(() => map.getGlyphs(), TypeError);
+    assert.throws(() => map.getFontFaces(), TypeError);
+
+    map.restoreContext();
+    map.loadStyle();
+
+    assert.deepEqual(map.getSprite(), [
+      { id: "default", url: FIRST.sprite },
+      { id: "brand", url: BRAND },
+    ]);
+    assert.equal(map.getGlyphs(), GLYPHS);
+    assert.deepEqual(map.getFontFaces(), FACES);
+  });
+});
+
 // The geolocate control (src/ui/control/geolocate_control.ts) asks the browser
 // whether geolocation is supported once it is added to a map, and trigger()
 // returns false, doing nothing, until the answer has come (_finishSetupUI).
