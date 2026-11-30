@@ -746,6 +746,56 @@ await step("styles: the plain style to Bright, then a reload with diff: false", 
     `${state.rebuilds} built; ${state.order.slice(-4).join(", ")}`);
 });
 
+// The 404 is held back a moment, so that MapLibre can report an error of its
+// own while the change waits: a layer removed that the style does not hold.
+// The page has no on_error, so both reach the console, the runtime logging
+// what MapLibre would have logged without its listener.
+const MISSING_STYLE = "**/styles/missing.json";
+const haloColor = () =>
+  page.evaluate(() => window.HoloMap.map("styles").getPaintProperty("stations-halo", "circle-color"));
+
+await step("styles: a style that is not there", async () => {
+  const from = consoleErrors.length;
+  await page.route(MISSING_STYLE, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.fulfill({ status: 404, contentType: "text/plain", body: "not here" });
+  });
+
+  await page.getByRole("button", { name: "A style that is not there" }).click();
+  await page.waitForTimeout(400);
+  const during = await haloColor();
+  // Read in the page as the error is fired: Playwright hands the evaluation
+  // back only once the held-back 404 has been answered.
+  const stillHeld = await page.evaluate(() => {
+    const map = window.HoloMap.map("styles");
+    const before = map.getPaintProperty("stations-halo", "circle-color");
+    map.removeLayer("no-such-layer");
+    return map.getPaintProperty("stations-halo", "circle-color") === before;
+  });
+  await page.waitForTimeout(200);
+  const unrelatedLogged = consoleErrors.slice(from)
+    .filter((text) => text.includes('Cannot remove non-existing layer "no-such-layer"')).length;
+
+  await page.waitForFunction(() =>
+    window.HoloMap.map("styles").getPaintProperty("stations-halo", "circle-color") === "#16a34a",
+  null, { timeout: 10000 });
+  const after = await page.evaluate(() => {
+    const map = window.HoloMap.map("styles");
+    return { basemap: Boolean(map.getLayer("waterway_line_label")), order: map.getLayersOrder() };
+  });
+  const logged = consoleErrors.splice(from);
+  await page.unroute(MISSING_STYLE);
+
+  record("styles: a change made with a style that fails to load waits for it, then reaches the basemap the map kept",
+    during === "#f59e0b" && stillHeld && after.basemap && placed(after.order, "waterway_line_label"),
+    JSON.stringify({ during, stillHeld, basemap: after.basemap }));
+  record("styles: MapLibre's 404 for the style reached the console",
+    logged.some((text) => text.includes("AJAXError") && text.includes("404")),
+    (logged.find((text) => text.includes("AJAXError")) || logged.join(" | ")).slice(0, 120));
+  record("styles: an error unrelated to the style change was logged once while the change waited",
+    unrelatedLogged === 1, `${unrelatedLogged} logged`);
+});
+
 page.off("request", noteRequest);
 page.off("console", noteWarning);
 
