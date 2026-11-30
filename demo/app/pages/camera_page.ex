@@ -19,7 +19,10 @@ defmodule Demo.CameraPage do
       places: @places,
       last: nil,
       narrow: false,
-      panel: false
+      panel: false,
+      pivot: "pointer",
+      keyboard_rotation: false,
+      touch_rotation: false
     )
   end
 
@@ -100,6 +103,38 @@ defmodule Demo.CameraPage do
     >
       <HoloMap.Control.Navigation />
     </HoloMap.Map>
+
+    <h2>Turning the map</h2>
+    <p>
+      The interaction handlers take settings as well as <code>true</code> and <code>false</code>.
+      On the map below, a drag with the right button, or with <kbd>Ctrl</kbd> held, turns the map
+      about the point under the pointer, which keeps its place, rather than about the centre.
+      Turning with <kbd>Shift</kbd> and the arrow keys, and with two fingers, can each be switched
+      off on its own; the arrow keys still pan, and two fingers still zoom.
+    </p>
+
+    <div class="controls">
+      <button $click={:toggle_pivot}>{Demo.CameraPage.pivot_label(@pivot)}</button>
+      <button $click={:toggle_keyboard_rotation}>
+        {Demo.CameraPage.rotation_label("keyboard", @keyboard_rotation)}
+      </button>
+      <button $click={:toggle_touch_rotation}>
+        {Demo.CameraPage.rotation_label("touch", @touch_rotation)}
+      </button>
+      <span>{Demo.CameraPage.turning_of(@pivot, @keyboard_rotation, @touch_rotation)}</span>
+    </div>
+
+    <HoloMap.Map
+      cid="turntable"
+      style={@style}
+      center={{12.49, 41.89}}
+      zoom={4}
+      height="360px"
+      class="map"
+      drag_rotate={%{around: @pivot}}
+      keyboard={%{rotation: @keyboard_rotation}}
+      touch_zoom_rotate={%{rotation: @touch_rotation}}
+    />
     """
   end
 
@@ -190,6 +225,19 @@ defmodule Demo.CameraPage do
     |> put_state(:last, "fitted the Caribbean beside the panel")
   end
 
+  def action(:toggle_pivot, _params, component) do
+    pivot = if component.state.pivot == "pointer", do: "center", else: "pointer"
+    put_state(component, :pivot, pivot)
+  end
+
+  def action(:toggle_keyboard_rotation, _params, component) do
+    put_state(component, :keyboard_rotation, !component.state.keyboard_rotation)
+  end
+
+  def action(:toggle_touch_rotation, _params, component) do
+    put_state(component, :touch_rotation, !component.state.touch_rotation)
+  end
+
   def action(:toggle_width, _params, component) do
     put_state(component, :narrow, !component.state.narrow)
   end
@@ -216,6 +264,24 @@ defmodule Demo.CameraPage do
   @doc false
   def panel_padding(true), do: %{left: 320}
   def panel_padding(false), do: %{top: 0, bottom: 0, left: 0, right: 0}
+
+  @doc false
+  def pivot_label("pointer"), do: "Turn about the centre"
+  def pivot_label("center"), do: "Turn about the pointer"
+
+  @doc false
+  def rotation_label(input, true), do: "Stop #{input} turning the map"
+  def rotation_label(input, false), do: "Let #{input} turn the map"
+
+  @doc false
+  def turning_of(pivot, keyboard, touch) do
+    about = if pivot == "pointer", do: "about the pointer", else: "about the centre"
+    "drags turn #{about}; keyboard #{on_off(keyboard)}, touch #{on_off(touch)}"
+  end
+
+  @doc false
+  def on_off(true), do: "turns"
+  def on_off(false), do: "does not turn"
 
   @doc false
   def width_label(true), do: "Widen the container"

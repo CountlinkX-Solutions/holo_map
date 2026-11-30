@@ -146,6 +146,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   long flight, opens a side panel with `set_padding/2` and fits a box
   beside it with `absolute_padding`. The coverage suite reads each step
   back from MapLibre's camera.
+- The demo's camera page has a turntable map whose drag turns it about the
+  pointer or the centre, and whose keyboard and touch rotation switch off
+  and on each on its own. The components suite drags it with the right
+  button, presses Shift and the arrow keys, and turns it with two fingers
+  in a context with touch.
 
 ### Changed
 

@@ -649,6 +649,149 @@ await page.waitForTimeout(3000);
 const flew = await page.locator(".controls span").first().innerText();
 record("camera: fly_to ran and the action updated state", flew.includes("Kyoto"), flew);
 
+// --- camera page: handler settings on the turntable map ---------------------
+// drag_rotate={%{around: @pivot}}: a right-button drag turns the map about the
+// point under the pointer where the drag starts, which keeps its place on
+// screen, and about the centre, the same drag carries that point away. Each
+// drag is held still before its release, so no glide follows it.
+await page.waitForFunction(() => window.HoloMap.map("turntable")?.isStyleLoaded(), null,
+  { timeout: 30000 });
+
+const turntable = (target, fn, arg = null) => target.evaluate(({ body, arg }) =>
+  new Function("map", "arg", body)(window.HoloMap.map("turntable"), arg),
+{ body: `return (${fn})(map, arg);`, arg });
+const turnedBy = (from, to) => Math.abs(((to - from + 540) % 360) - 180);
+const level = (target) => turntable(target, (map) => map.jumpTo({ bearing: 0, pitch: 0 }));
+
+async function dragFrom(offset) {
+  await page.locator("#hm--turntable").scrollIntoViewIfNeeded();
+  await level(page);
+  const box = await page.locator("#hm--turntable").boundingBox();
+  const start = { x: box.x + offset.x, y: box.y + offset.y };
+  const pivot = await turntable(page, (map, at) => map.unproject([at.x, at.y]).toArray(), offset);
+
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down({ button: "right" });
+  for (let step = 1; step <= 12; step++) {
+    await page.mouse.move(start.x + step * 10, start.y);
+    await page.waitForTimeout(16);
+  }
+  await page.waitForTimeout(300);
+  await page.mouse.up({ button: "right" });
+  await page.waitForTimeout(800);
+
+  return turntable(page, (map, { pivot, offset }) => {
+    const now = map.project(pivot);
+    return { drift: Math.hypot(now.x - offset.x, now.y - offset.y), bearing: map.getBearing() };
+  }, { pivot, offset });
+}
+
+await step("turntable: drag_rotate around the pointer", async () => {
+  const box = await page.locator("#hm--turntable").boundingBox();
+  const offset = { x: box.width * 0.25, y: box.height / 2 };
+
+  const aboutPointer = await dragFrom(offset);
+  record("turntable: drag_rotate around the pointer turned the map about the drag's start",
+    turnedBy(0, aboutPointer.bearing) > 10 && aboutPointer.drift < 3,
+    JSON.stringify(aboutPointer));
+
+  await page.getByRole("button", { name: "Turn about the centre" }).click();
+  await page.waitForTimeout(800);
+  const aboutCentre = await dragFrom(offset);
+  record("turntable: around the centre, the same drag carried that point away",
+    turnedBy(0, aboutCentre.bearing) > 10 && aboutCentre.drift > 20,
+    JSON.stringify(aboutCentre));
+});
+
+// keyboard={%{rotation: false}}: Shift with an arrow key turns nothing, and
+// the arrow keys still pan. Rotation let back in, the same keys turn it.
+const keyboardTurn = async (target, key) => {
+  await target.locator("#hm--turntable canvas").focus();
+  const before = await turntable(target, (map) => ({
+    bearing: map.getBearing(), center: map.getCenter().toArray(),
+  }));
+  await target.keyboard.press(key);
+  await target.waitForTimeout(800);
+  const after = await turntable(target, (map) => ({
+    bearing: map.getBearing(), center: map.getCenter().toArray(),
+  }));
+  return {
+    turned: turnedBy(before.bearing, after.bearing),
+    panned: Math.abs(after.center[0] - before.center[0]),
+  };
+};
+
+await step("turntable: keyboard rotation", async () => {
+  await level(page);
+  const shifted = await keyboardTurn(page, "Shift+ArrowRight");
+  const arrow = await keyboardTurn(page, "ArrowRight");
+  record("turntable: keyboard={%{rotation: false}} kept Shift and an arrow from turning the map",
+    shifted.turned < 0.01, JSON.stringify(shifted));
+  record("turntable: the arrow keys still panned it", arrow.panned > 0.1 && arrow.turned < 0.01,
+    JSON.stringify(arrow));
+
+  await page.getByRole("button", { name: "Let keyboard turn the map" }).click();
+  await page.waitForTimeout(800);
+  const turned = await keyboardTurn(page, "Shift+ArrowRight");
+  record("turntable: with rotation let back in, Shift and an arrow turned it by MapLibre's step",
+    Math.abs(turned.turned - 15) < 0.5, JSON.stringify(turned));
+});
+
+// touch_zoom_rotate={%{rotation: false}}: two fingers turning about the
+// map's centre turn nothing, in a page that has touch, through the touch
+// events Chromium dispatches for CDP's Input.dispatchTouchEvent. Rotation
+// let back in for touch alone, the same gesture turns the map while the
+// keyboard still does not.
+await step("turntable: touch rotation", async () => {
+  const touchContext = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+    hasTouch: true,
+  });
+  const touchPage = await touchContext.newPage();
+  touchPage.on("pageerror", (e) => consoleErrors.push("pageerror: " + e.message));
+  await touchPage.goto(`${BASE}/camera`, { waitUntil: "domcontentloaded" });
+  await touchPage.waitForFunction(() => window.HoloMap?.map?.("turntable")?.isStyleLoaded(), null,
+    { timeout: 30000 });
+  await touchPage.locator("#hm--turntable").scrollIntoViewIfNeeded();
+  await touchPage.waitForTimeout(1000);
+  const cdp = await touchContext.newCDPSession(touchPage);
+
+  // Two fingers 160 pixels apart, turned 45 degrees about the map's centre.
+  const twoFingerTurn = async () => {
+    await level(touchPage);
+    const box = await touchPage.locator("#hm--turntable").boundingBox();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    const fingers = (angle) => [0, Math.PI].map((side, id) => ({
+      x: x + 80 * Math.cos(angle + side), y: y + 80 * Math.sin(angle + side), id,
+    }));
+    const before = await turntable(touchPage, (map) => map.getBearing());
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers(0) });
+    for (let step = 1; step <= 15; step++) {
+      await cdp.send("Input.dispatchTouchEvent",
+        { type: "touchMove", touchPoints: fingers((Math.PI / 4) * (step / 15)) });
+      await touchPage.waitForTimeout(16);
+    }
+    await touchPage.waitForTimeout(300);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await touchPage.waitForTimeout(800);
+    return turnedBy(before, await turntable(touchPage, (map) => map.getBearing()));
+  };
+
+  const offTurn = await twoFingerTurn();
+  record("turntable: touch_zoom_rotate={%{rotation: false}} kept two fingers from turning the map",
+    offTurn < 0.01, `${offTurn.toFixed(2)} degrees`);
+
+  await touchPage.getByRole("button", { name: "Let touch turn the map" }).click();
+  await touchPage.waitForTimeout(800);
+  const onTurn = await twoFingerTurn();
+  const keyboard = await keyboardTurn(touchPage, "Shift+ArrowRight");
+  record("turntable: touch rotation let in on its own turned the map, the keyboard still did not",
+    onTurn > 10 && keyboard.turned < 0.01,
+    `touch ${onTurn.toFixed(2)} degrees, keyboard ${keyboard.turned.toFixed(2)}`);
+
+  await touchContext.close();
+});
+
 // --- styles: a style change keeps what the components declared -------------
 // Bright and Positron share their sprite, glyphs and sources, so MapLibre
 // diffs one into the other, and the runtime carries the page's own sources
