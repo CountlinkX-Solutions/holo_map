@@ -87,6 +87,17 @@ can break an application that upgrades are marked **Breaking** below.
   `max_pitch` that moved the camera did the same, `on_pitch_end` included.
   Like a change to `center` or `zoom`, these moves are no longer reported, and
   the next move the user makes reports where the camera ended up.
+- On a browser that cannot create a WebGL2 context, a map failed with an
+  uncaught `GPUInitializationError`, which MapLibre's constructor has thrown
+  since 6.7.0, and the application never heard why the map was blank. The
+  runtime also went on listing the map as live. The failure now reaches
+  `HoloMap.Map`'s `on_error` once, with MapLibre's message and no camera keys,
+  since there is no camera to read them from, or the console when there is no
+  `on_error`. Camera limits MapLibre refuses when it builds the map, such as a
+  `min_zoom` above `max_zoom`, are reported the same way. The map is not built
+  again on that container, and the other maps on the page are unaffected. An
+  `on_error` handler that reads `center` or another camera key from every
+  payload has to allow for its absence.
 - A map that asked for another `worker_url` than the first map on the page ran
   on the first map's worker without a word, since MapLibre keeps one worker URL
   per page. The browser runtime now warns, once for each other URL, naming the

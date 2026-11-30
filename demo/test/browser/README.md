@@ -51,7 +51,10 @@ GeoJSON source and its layers reaching MapLibre; a paint change arriving as
 `setPaintProperty` without rebuilding the canvas; a filter change arriving as
 `setFilter`; markers including cloned slot markup; a popup opening from state; a
 clustered source surviving a structural rebuild with its three layers re-added;
-`HoloMap.API.fly_to/2`; and teardown releasing the WebGL context.
+`HoloMap.API.fly_to/2`; teardown releasing the WebGL context; and, in a
+Chromium started without WebGL, a map MapLibre cannot build reporting it
+through `on_error`, each of two maps on a page reporting its own failure, and
+nothing thrown uncaught.
 
 `layers.mjs` asks whether every declared layer actually draws something. It
 exists because of a bug the other suites could not see: a filter naming a

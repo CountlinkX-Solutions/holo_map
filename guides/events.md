@@ -86,6 +86,11 @@ def action(:map_failed, params, component) do
 end
 ```
 
+One `on_error` carries no camera. When MapLibre cannot build the map at all,
+because the browser cannot create a WebGL2 context or because it refuses the
+map's camera limits, the payload holds `error` alone, with MapLibre's message,
+and arrives once. See `HoloMap.Map` for how to tell it apart.
+
 ### Layer events
 
 `on_click`, `on_dbl_click`, `on_context_menu`, `on_mouse_enter`,

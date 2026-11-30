@@ -106,6 +106,7 @@ defmodule HoloMap.Map do
   `bounds`, plus `lng_lat` and `point` for pointer events, and `error` for
   `on_error`: a map with the `message`, plus the `status` and `url` of a failed
   request and the `source_id` of a source's error when MapLibre reports them.
+  The one exception is a map MapLibre could not build, below.
 
       def action(:map_moved, params, component) do
         put_state(component, :bounds, params.bounds)
@@ -113,6 +114,29 @@ defmodule HoloMap.Map do
 
   See `HoloMap.Event` for the handler syntax and the [Events
   guide](events.html) for the full payload reference.
+
+  ## A map MapLibre cannot build
+
+  MapLibre draws with WebGL2. On a browser or device that cannot create a
+  WebGL2 context, it cannot build the map at all, and the container stays
+  empty. `on_error` receives that failure once, with MapLibre's message,
+  "WebGL2 is required to display this map. ...", and its payload carries
+  `error` alone: there is no camera to read `center`, `zoom`, `bearing`,
+  `pitch` or `bounds` from. Camera limits MapLibre refuses when it builds the
+  map, such as a `min_zoom` above `max_zoom`, are reported the same way. A map
+  without `on_error` logs the error to the browser console.
+
+  The map is not built again while its container stays on the page, and the
+  other maps on the page are built as usual. Telling the failure apart from
+  the errors of a map that was built takes a match on the camera:
+
+      def action(:map_failed, %{center: _center} = params, component) do
+        put_state(component, :notice, "The map reported: " <> params.error.message)
+      end
+
+      def action(:map_failed, params, component) do
+        put_state(component, :notice, "This browser cannot show the map. " <> params.error.message)
+      end
   """
 
   use Hologram.Component

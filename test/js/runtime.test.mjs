@@ -208,6 +208,98 @@ describe("boot", () => {
     assert.match(logged.warnings[0], /map definition/);
     assert.equal(pendingFrames(), 0);
   });
+
+  // Since MapLibre 6.7.0, the Map constructor throws GPUInitializationError
+  // when the browser cannot create a WebGL2 context.
+  function bootWithoutWebGL(handle) {
+    maplibre.webgl.available = false;
+
+    try {
+      handle.boot();
+    } finally {
+      maplibre.webgl.available = true;
+    }
+  }
+
+  const FAILED = { error: { action: "failed", target: "page", params: { map: "explorer" } } };
+
+  test("reports a map MapLibre cannot build through on_error, throwing nothing", () => {
+    const handle = mountMap({ boot: false, events: FAILED });
+
+    assert.doesNotThrow(() => bootWithoutWebGL(handle));
+
+    // With no map there is no camera to read, so the error comes alone.
+    const { message } = new maplibre.GPUInitializationError({}, null);
+    assert.deepEqual(dispatched, [["failed", "page", { map: "explorer", error: { message } }]]);
+    assert.equal(handle.map, undefined);
+    assert.equal(runtime.instance(handle.cid), null);
+    assert.ok(!window.HoloMap.cids().includes(handle.cid));
+    // MapLibre took out what it had put in the container.
+    assert.equal(handle.container.children.length, 0);
+    assert.equal(pendingFrames(), 0);
+  });
+
+  test("reports camera options MapLibre refuses the same way", () => {
+    const handle = mountMap({
+      boot: false,
+      spec: { style: STYLE, minZoom: 12, maxZoom: 4 },
+      events: FAILED,
+    });
+
+    assert.doesNotThrow(() => handle.boot());
+    assert.deepEqual(dispatched, [
+      [
+        "failed",
+        "page",
+        { map: "explorer", error: { message: "maxZoom must be greater than or equal to minZoom" } },
+      ],
+    ]);
+    assert.equal(runtime.instance(handle.cid), null);
+  });
+
+  test("does not build a map again on the container MapLibre failed on", () => {
+    const handle = mountMap({ boot: false, events: FAILED });
+    bootWithoutWebGL(handle);
+
+    // Hologram runs the boot action again, with WebGL there or not.
+    handle.boot();
+    bootWithoutWebGL(handle);
+
+    assert.equal(handle.map, undefined);
+    assert.equal(dispatched.length, 1);
+  });
+
+  test("builds the map once the page patched the failed container away and back", async () => {
+    const handle = mountMap({ boot: false, events: FAILED });
+    bootWithoutWebGL(handle);
+
+    handle.container.id = "page-header";
+    handle.wrapper.appendChild(document.createElement("p"));
+    await settle();
+
+    handle.container.id = `hm--${handle.cid}`;
+    handle.boot();
+
+    assert.ok(handle.map);
+    assert.equal(runtime.instance(handle.cid), handle.map);
+  });
+
+  test("logs a failure no on_error hears, and leaves the other maps on the page working", () => {
+    const failing = mountMap({ boot: false });
+    const working = mountMap({ boot: false, defs: [SOURCE, CIRCLES] });
+
+    bootWithoutWebGL(failing);
+    working.boot();
+    working.map.loadStyle();
+
+    assert.deepEqual(working.map.layerIds(), ["cities-circles"]);
+    assert.deepEqual(window.HoloMap.cids(), [working.cid]);
+
+    const errors = logged.errors.splice(0);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], new RegExp(`\\[HoloMap:${failing.cid}\\]`));
+    assert.match(errors[0], /WebGL2 is required to display this map/);
+  });
 });
 
 describe("add", () => {
