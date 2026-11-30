@@ -57,43 +57,86 @@ defmodule HoloMap.API do
   alias HoloMap.Runtime
   alias HoloMap.Spec
 
-  @camera_keys [
-    center: "center",
-    zoom: "zoom",
-    bearing: "bearing",
-    pitch: "pitch",
+  # The options of MapLibre's AnimationOptions: what every animated move
+  # takes, and all that zoomIn, zoomOut, resetNorth, resetNorthPitch and
+  # snapToNorth take (src/ui/camera.ts).
+  @animation_keys [
     duration: "duration",
-    essential: "essential",
+    easing: "easing",
     offset: "offset",
-    padding: "padding",
     animate: "animate",
+    essential: "essential",
+    freeze_elevation: "freezeElevation"
+  ]
+
+  # flyTo's own options, which easeTo ignores.
+  @flight_keys [
     speed: "speed",
     curve: "curve",
     max_duration: "maxDuration",
     screen_speed: "screenSpeed",
-    easing: "easing"
+    min_zoom: "minZoom"
   ]
 
+  # What fly_to/2, ease_to/2 and jump_to/2 take: MapLibre's CameraOptions,
+  # the padding, easeTo's `around` and the options of the animated moves. Each
+  # ignores the ones it does not read, as MapLibre does.
+  @camera_keys [
+                 center: "center",
+                 zoom: "zoom",
+                 bearing: "bearing",
+                 pitch: "pitch",
+                 roll: "roll",
+                 elevation: "elevation",
+                 padding: "padding",
+                 around: "around"
+               ] ++ @animation_keys ++ @flight_keys
+
+  # What fitBounds and fitScreenCoordinates take: the options of the fit, and
+  # those of the flyTo, or with `linear` the easeTo, that moves to it.
   @fit_keys [
-    padding: "padding",
-    max_zoom: "maxZoom",
-    linear: "linear",
-    duration: "duration",
-    offset: "offset",
-    bearing: "bearing",
-    pitch: "pitch",
-    animate: "animate",
-    essential: "essential"
-  ]
+              padding: "padding",
+              absolute_padding: "absolutePadding",
+              max_zoom: "maxZoom",
+              linear: "linear",
+              bearing: "bearing",
+              pitch: "pitch",
+              roll: "roll"
+            ] ++ @animation_keys ++ @flight_keys
 
   @doc """
   Animates the camera along a curved flight path.
 
-  Accepts `:center`, `:zoom`, `:bearing`, `:pitch`, `:duration`, `:easing`,
-  `:speed`, `:curve`, `:offset`, `:padding`, `:max_duration`, `:essential` and
-  `:animate`.
-
       HoloMap.API.fly_to("explorer", center: {-70.66, 19.45}, zoom: 14, duration: 1_200)
+
+  ## Options
+
+  `fly_to/2`, `ease_to/2` and `jump_to/2` take the same options. Each ignores
+  the ones MapLibre's method does not read, as the third column says.
+
+  | Option | Value | Read by |
+  | ------ | ----- | ------- |
+  | `:center` | a coordinate, in any shape `HoloMap.Spec.lng_lat/1` accepts | all three |
+  | `:zoom` / `:bearing` / `:pitch` | a number | all three |
+  | `:roll` | a number of degrees, the camera's turn about the line it looks along | all three |
+  | `:elevation` | the centre's elevation, in metres above sea level | `jump_to/2` only: MapLibre's `flyTo` and `easeTo` ignore it |
+  | `:padding` | pixels kept clear on each side of the viewport, a map with `:top`, `:bottom`, `:left` and `:right`. Those left out keep the map's. The map keeps the new padding after the move | all three |
+  | `:around` | a coordinate that keeps its place on screen while the camera zooms about it, in place of `:center` | `ease_to/2` only |
+  | `:duration` | milliseconds | `fly_to/2`, `ease_to/2` |
+  | `:easing` | a named curve, below | `fly_to/2`, `ease_to/2` |
+  | `:offset` | an `{x, y}` pixel offset of the target centre from the map's | `fly_to/2`, `ease_to/2` |
+  | `:animate` | `false` moves without animating | `fly_to/2`, `ease_to/2` |
+  | `:essential` | `true` animates even when the user's system asks for reduced motion | `fly_to/2`, `ease_to/2` |
+  | `:freeze_elevation` | `true` keeps the camera at a constant height above sea level over terrain, and works the zoom out once the move ends | `fly_to/2`, `ease_to/2` |
+  | `:speed` / `:curve` / `:screen_speed` | the flight's speed, the height of its arc, and its speed in screenfuls per second, which wins over `:speed` | `fly_to/2` only |
+  | `:max_duration` | milliseconds; a flight that would last longer jumps instead | `fly_to/2` only |
+  | `:min_zoom` | the lowest zoom the flight's arc may reach | `fly_to/2` only |
+
+  Any other option raises `ArgumentError`, before anything is sent, and so do
+  a `:center` or `:around` that is not a coordinate, an `:offset` that is not
+  an `{x, y}` pair of numbers and an `:easing` that is not one of those
+  below. `:absolute_padding` belongs to `fit_bounds/3`: these moves always
+  replace the map's padding with the one given.
 
   ## Easing
 
@@ -123,8 +166,11 @@ defmodule HoloMap.API do
   @doc """
   Animates the camera along a straight path, without the zoom-out arc.
 
-  Takes the same options as `fly_to/2` minus the flight-specific `:speed` and
-  `:curve`, which it ignores.
+  Takes the options of `fly_to/2`, and ignores the flight's own, `:speed`,
+  `:curve`, `:screen_speed`, `:max_duration` and `:min_zoom`, and
+  `:elevation`. `:around` zooms about a coordinate:
+
+      HoloMap.API.ease_to("explorer", zoom: 15, around: {-70.69, 19.45}, duration: 600)
   """
   @spec ease_to(String.t(), keyword()) :: :ok
   def ease_to(cid, opts) do
@@ -136,7 +182,10 @@ defmodule HoloMap.API do
 
   Takes the same options as `fly_to/2`. Those that shape an animation, such as
   `:duration` and `:easing`, have no effect, though an `:easing` that is not
-  one of the documented values still raises.
+  one of the documented values still raises. It is the one of the three that
+  sets `:elevation`:
+
+      HoloMap.API.jump_to("alps", center: {7.66, 45.98}, elevation: 4_478, pitch: 60)
   """
   @spec jump_to(String.t(), keyword()) :: :ok
   def jump_to(cid, opts) do
@@ -150,11 +199,48 @@ defmodule HoloMap.API do
   corners, or a flat `[west, south, east, north]` list.
 
       HoloMap.API.fit_bounds("explorer", [-71.0, 19.0, -70.0, 20.0], padding: 48)
+
+  MapLibre works out the camera that fits the box, as `camera_for_bounds/3`
+  answers it, and flies there, as `fly_to/2` does, or with `linear: true`
+  eases there, as `ease_to/2` does.
+
+  ## Options
+
+    * `:padding` - pixels to keep clear around the box: a number, or a map
+      with `:top`, `:bottom`, `:left` and `:right`. MapLibre adds it to the
+      map's own padding.
+    * `:absolute_padding` - `true` makes `:padding` replace the map's padding
+      instead, and the map keeps it once the move ends. MapLibre 7 is to make
+      this the default.
+    * `:max_zoom` - the highest zoom the fit may reach.
+    * `:bearing` - the bearing to fit the box at. `:pitch` and `:roll` are
+      the camera's once it has moved.
+    * `:linear` - `true` eases to the box rather than flying.
+    * `:offset` - an `{x, y}` pixel offset of the box's centre from the map's.
+    * The options that shape the move, as `fly_to/2` documents them:
+      `:duration`, `:easing`, `:animate`, `:essential`, `:freeze_elevation`,
+      and for a flight `:speed`, `:curve`, `:screen_speed`, `:max_duration`
+      and `:min_zoom`.
+
+  The fit decides the centre and the zoom, so `:center` and `:zoom` raise
+  `ArgumentError`, as does any other option, and an `:easing` or `:offset`
+  `fly_to/2` refuses.
+
+      HoloMap.API.fit_bounds("explorer", [-71.0, 19.0, -70.0, 20.0],
+        padding: %{left: 360, top: 20, right: 20, bottom: 20},
+        absolute_padding: true,
+        easing: :ease_out
+      )
   """
   @spec fit_bounds(String.t(), term(), keyword()) :: :ok
   def fit_bounds(cid, bounds, opts \\ []) do
-    options = opts |> Enum.into(%{}) |> Spec.take(@fit_keys)
-    Runtime.call(cid, "fitBounds", [Spec.bounds(bounds), options])
+    Runtime.call(cid, "fitBounds", __fit_bounds__(bounds, opts))
+  end
+
+  @doc false
+  @spec __fit_bounds__(term(), keyword()) :: list()
+  def __fit_bounds__(bounds, opts) do
+    [Spec.bounds(bounds), move_options(opts, @fit_keys)]
   end
 
   @doc """
@@ -326,6 +412,7 @@ defmodule HoloMap.API do
 
   @camera_for_bounds_keys [
     padding: "padding",
+    absolute_padding: "absolutePadding",
     offset: "offset",
     max_zoom: "maxZoom",
     bearing: "bearing"
@@ -652,7 +739,12 @@ defmodule HoloMap.API do
 
     * `:reply` - required; see `request/4`.
     * `:padding` - pixels to keep clear around the box: a number, or a map
-      with `:top`, `:bottom`, `:left` and `:right`.
+      with `:top`, `:bottom`, `:left` and `:right`, on top of the map's own
+      padding.
+    * `:absolute_padding` - `true` fits the box with `:padding` in place of
+      the map's padding, and the answer carries that padding as well, as
+      `%{top: t, bottom: b, left: l, right: r}`, for `jump_to/2` or `fly_to/2`
+      to move to with the camera.
     * `:offset` - an `{x, y}` pixel offset of the box's centre from the
       map's.
     * `:max_zoom` - the highest zoom the camera may have.
@@ -668,7 +760,14 @@ defmodule HoloMap.API do
   @doc false
   @spec __camera_for_bounds__(term(), keyword()) :: map()
   def __camera_for_bounds__(bounds, opts) do
-    opts = Keyword.validate!(opts, [:padding, :offset, :max_zoom, :bearing | @reply_options])
+    opts =
+      Keyword.validate!(opts, [
+        :padding,
+        :absolute_padding,
+        :offset,
+        :max_zoom,
+        :bearing | @reply_options
+      ])
 
     offset =
       case opts[:offset] do
@@ -989,14 +1088,26 @@ defmodule HoloMap.API do
   @spec __camera_options__(keyword()) :: Spec.t()
   def __camera_options__(opts), do: camera_options(opts)
 
-  defp camera_options(opts) do
-    props = Enum.into(opts, %{})
+  defp camera_options(opts), do: move_options(opts, @camera_keys)
+
+  # The options of a camera move, checked against the keys of `table`, which
+  # each name the option MapLibre takes: an option outside it raises, as
+  # Keyword.validate!/2 does. A coordinate or a pixel position given as a
+  # tuple is sent as the list MapLibre takes, and an easing as the browser
+  # runtime builds it.
+  defp move_options(opts, table) do
+    props = opts |> Keyword.validate!(Keyword.keys(table)) |> Map.new()
 
     props
-    |> Map.put(:center, Spec.lng_lat(Map.get(props, :center)))
-    |> Map.put(:easing, easing(Map.get(props, :easing)))
-    |> Spec.take(@camera_keys)
+    |> Map.put(:center, Spec.lng_lat(props[:center]))
+    |> Map.put(:around, Spec.lng_lat(props[:around]))
+    |> Map.put(:offset, offset_point(props[:offset]))
+    |> Map.put(:easing, easing(props[:easing]))
+    |> Spec.take(table)
   end
+
+  defp offset_point(nil), do: nil
+  defp offset_point(offset), do: screen_point(offset, ":offset")
 
   # MapLibre takes `easing` as a function of time, which JSON cannot carry. The
   # browser runtime builds the function from the name of a preset, or from a

@@ -60,6 +60,126 @@ defmodule HoloMap.APITest do
         assert_raise ArgumentError, fn -> call.("explorer", zoom: 3, easing: "linear") end
       end
     end
+
+    test "send roll, elevation, around, min_zoom and freeze_elevation under MapLibre's names" do
+      assert API.__camera_options__(
+               roll: 10,
+               elevation: 120,
+               around: {-70.66, 19.45},
+               min_zoom: 3,
+               freeze_elevation: true
+             ) == %{
+               "roll" => 10,
+               "elevation" => 120,
+               "around" => [-70.66, 19.45],
+               "minZoom" => 3,
+               "freezeElevation" => true
+             }
+    end
+
+    test "send an :offset given as a tuple as the [x, y] list MapLibre takes" do
+      assert API.__camera_options__(offset: {0, -40})["offset"] == [0, -40]
+      assert API.__camera_options__(offset: [12, 8])["offset"] == [12, 8]
+    end
+
+    test "refuse an :around that is not a coordinate and an :offset that is not a pixel position" do
+      assert_raise ArgumentError, ~r/expected a \{lng, lat\} tuple/, fn ->
+        API.__camera_options__(around: "Santo Domingo")
+      end
+
+      assert_raise ArgumentError, ~r/expected :offset to be an \{x, y\} pixel position/, fn ->
+        API.__camera_options__(offset: {0})
+      end
+    end
+
+    # fitBounds and cameraForBounds read absolutePadding; flyTo, easeTo and
+    # jumpTo do not, and their padding replaces the map's already.
+    test "refuse an option none of fly_to/2, ease_to/2 and jump_to/2 takes" do
+      for option <- [absolute_padding: true, max_zoom: 12, reply: :found, zom: 3] do
+        assert_raise ArgumentError, ~r/unknown keys/, fn -> API.__camera_options__([option]) end
+      end
+
+      for call <- [&API.fly_to/2, &API.ease_to/2, &API.jump_to/2] do
+        assert_raise ArgumentError, ~r/unknown keys \[:zom\]/, fn -> call.("explorer", zom: 3) end
+      end
+    end
+  end
+
+  describe "fit_bounds/3" do
+    test "sends the bounds and the options that shape the fit" do
+      assert API.__fit_bounds__([-71.0, 19.0, -70.0, 20.0], []) ==
+               [[[-71.0, 19.0], [-70.0, 20.0]], %{}]
+
+      assert API.__fit_bounds__({{-71.0, 19.0}, {-70.0, 20.0}},
+               padding: %{left: 320},
+               absolute_padding: true,
+               max_zoom: 12,
+               offset: {0, 24},
+               bearing: 30,
+               pitch: 40,
+               roll: 5,
+               linear: true
+             ) ==
+               [
+                 [[-71.0, 19.0], [-70.0, 20.0]],
+                 %{
+                   "padding" => %{left: 320},
+                   "absolutePadding" => true,
+                   "maxZoom" => 12,
+                   "offset" => [0, 24],
+                   "bearing" => 30,
+                   "pitch" => 40,
+                   "roll" => 5,
+                   "linear" => true
+                 }
+               ]
+    end
+
+    # MapLibre moves to the fitted camera with flyTo, or easeTo when linear.
+    test "sends the options that shape the move, an easing as the browser runtime builds it" do
+      [_bounds, options] =
+        API.__fit_bounds__([0, 0, 1, 1],
+          duration: 800,
+          easing: :ease_in_out,
+          speed: 1.5,
+          curve: 1.2,
+          max_duration: 3_000,
+          screen_speed: 2,
+          min_zoom: 2,
+          freeze_elevation: true,
+          animate: true,
+          essential: true
+        )
+
+      assert options == %{
+               "duration" => 800,
+               "easing" => "ease-in-out",
+               "speed" => 1.5,
+               "curve" => 1.2,
+               "maxDuration" => 3_000,
+               "screenSpeed" => 2,
+               "minZoom" => 2,
+               "freezeElevation" => true,
+               "animate" => true,
+               "essential" => true
+             }
+    end
+
+    # The fit decides the centre and the zoom, and flyTo and easeTo ignore an
+    # elevation.
+    test "refuses the camera the fit decides, and options it does not take" do
+      for option <- [center: {0, 0}, zoom: 4, elevation: 100, around: {0, 0}, reply: :found] do
+        assert_raise ArgumentError, ~r/unknown keys/, fn ->
+          API.__fit_bounds__([0, 0, 1, 1], [option])
+        end
+      end
+
+      assert_raise ArgumentError, ~r/expected :easing/, fn ->
+        API.fit_bounds("explorer", [0, 0, 1, 1], easing: :bounce)
+      end
+
+      assert API.fit_bounds("explorer", [0, 0, 1, 1], padding: 40) == :ok
+    end
   end
 
   describe "style options" do
@@ -336,6 +456,15 @@ defmodule HoloMap.APITest do
                ]
 
       assert API.camera_for_bounds("explorer", [-71.0, 19.0, -70.0, 20.0], reply: :found) == :ok
+    end
+
+    test "camera_for_bounds/3 sends absolute_padding, which makes the padding replace the map's" do
+      assert API.__camera_for_bounds__([0, 0, 1, 1],
+               reply: :found,
+               padding: %{left: 320},
+               absolute_padding: true
+             )["args"] ==
+               [[[0, 0], [1, 1]], %{"padding" => %{left: 320}, "absolutePadding" => true}]
     end
 
     test "camera_for_bounds/3 refuses missing bounds, and options that move the camera" do

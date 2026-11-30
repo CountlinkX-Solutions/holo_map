@@ -92,8 +92,31 @@ HoloMap.API.ease_to("explorer", bearing: 90, duration: 900, easing: :ease_in_out
 HoloMap.API.fly_to("explorer", center: {-70.66, 19.45}, easing: {:cubic_bezier, 0.3, 0, 0.2, 1})
 ```
 
+The three moves share their options, and each ignores the ones MapLibre's
+method does not read: `:roll` turns the camera about the line it looks along,
+`:padding` keeps pixels clear on a side of the viewport and stays once the move
+ends, `:around` zooms `ease_to/2` about a coordinate, and `:elevation`, which
+only `jump_to/2` sets, raises or lowers the centre above sea level. The table
+in `HoloMap.API.fly_to/2` lists every option and which move reads it. An option
+none of them knows raises `ArgumentError`, so a misspelt one does not pass
+unnoticed.
+
+```elixir
+HoloMap.API.ease_to("explorer", zoom: 15, around: {-70.69, 19.45}, roll: 10)
+HoloMap.API.fly_to("explorer", center: {-70.66, 19.45}, padding: %{left: 320}, min_zoom: 6)
+```
+
 `fit_bounds/3` accepts any shape `HoloMap.Spec.bounds/1` understands: a pair of
-corners, or a flat `[west, south, east, north]` list.
+corners, or a flat `[west, south, east, north]` list. Its `:padding` is added
+to the map's own, unless `absolute_padding: true` makes it replace it, which
+suits a side panel that covers part of the map:
+
+```elixir
+HoloMap.API.fit_bounds("explorer", [-71.0, 19.0, -70.0, 20.0],
+  padding: %{left: 360, top: 20, right: 20, bottom: 20},
+  absolute_padding: true
+)
+```
 
 `resize/1` is almost never needed. MapLibre observes its own container, so a map
 whose container changes size follows along by itself and this call does nothing.

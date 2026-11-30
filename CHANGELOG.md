@@ -91,8 +91,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   not the sprite, with a new key applied from MapLibre's next request. The
   browser suites check each, and the page is in the layers, accessibility
   and navigation suites.
+- `HoloMap.API.fly_to/2`, `ease_to/2` and `jump_to/2` take `:roll`,
+  `:elevation`, `:around`, `:min_zoom` and `:freeze_elevation`, and
+  `fit_bounds/3` takes `:absolute_padding`, `:roll`, `:easing`, `:speed`,
+  `:curve`, `:screen_speed`, `:max_duration`, `:min_zoom` and
+  `:freeze_elevation`, under MapLibre's names. `:around` is a coordinate in
+  any shape `HoloMap.Spec.lng_lat/1` accepts, and `:offset` an `{x, y}`
+  tuple, each sent as the list MapLibre takes. `fly_to/2` documents which of
+  the three moves reads each option: MapLibre's `flyTo` and `easeTo` ignore
+  `:elevation`, which only `jump_to/2` sets, and only `ease_to/2` reads
+  `:around`.
+- `HoloMap.API.camera_for_bounds/3` takes `:absolute_padding`, and its
+  answer then carries the padding it fitted the box with.
 
 ### Changed
+
+- `HoloMap.API.fly_to/2`, `ease_to/2`, `jump_to/2` and `fit_bounds/3` raise
+  `ArgumentError` for an option they do not know, as the other
+  `HoloMap.API` functions do, rather than leaving it out: a misspelt option
+  used to do nothing, silently. An `:offset` that is not an `{x, y}` pair of
+  numbers raises as well. `fit_bounds/3` refuses `:center` and `:zoom`,
+  which the fit decides.
 
 - The browser runtime puts `window.HoloMap.map`, `cids` and `destroy` on
   `window` as soon as it loads, rather than once the first map boots. A page
