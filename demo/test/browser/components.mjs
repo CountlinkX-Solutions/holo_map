@@ -421,6 +421,76 @@ record("clustering: all three layers were re-added after the source rebuild",
 record("clustering: the new cluster radius reached the source", clusterState.radius === 90,
   String(clusterState.radius));
 
+// --- clustering: a click zooms in on a cluster and lists its points ---------
+// The cluster layer has expand_cluster_on_click, and an on_click that asks
+// for the cluster's leaves. What the click should do is read from MapLibre
+// first: the expansion zoom and the first ten leaves of the biggest cluster
+// drawn well inside the map. At zoom 7 the clusters hold more than ten
+// points, so the answer is cut at ten.
+await step("clustering: a click on a cluster zoomed in to where it breaks apart", async () => {
+  await page.waitForTimeout(1500);
+  const errorsBefore = consoleErrors.length;
+
+  await page.evaluate(() => new Promise((done) => {
+    const map = window.HoloMap.map("clusters");
+    map.once("idle", done);
+    map.jumpTo({ zoom: 7 });
+  }));
+
+  const target = await page.evaluate(async () => {
+    const map = window.HoloMap.map("clusters");
+    const { width, height } = map.getCanvas().getBoundingClientRect();
+    const MARGIN = 60;
+    const [cluster] = map
+      .queryRenderedFeatures({ layers: ["cluster-circles"] })
+      .map((feature) => ({ feature, at: map.project(feature.geometry.coordinates) }))
+      .filter(({ at }) =>
+        at.x > MARGIN && at.x < width - MARGIN && at.y > MARGIN && at.y < height - MARGIN)
+      .sort((a, b) => b.feature.properties.point_count - a.feature.properties.point_count);
+    const id = cluster.feature.properties.cluster_id;
+    const source = map.getSource("points");
+    const leaves = await source.getClusterLeaves(id, 10, 0);
+    const box = map.getContainer().getBoundingClientRect();
+
+    return {
+      x: box.left + cluster.at.x,
+      y: box.top + cluster.at.y,
+      center: cluster.feature.geometry.coordinates,
+      size: cluster.feature.properties.point_count,
+      zoom: await source.getClusterExpansionZoom(id),
+      leaves: leaves.map((leaf) => `Point ${leaf.properties.id}`),
+    };
+  });
+
+  await page.mouse.click(target.x, target.y);
+  await page.waitForFunction((zoom) => {
+    const map = window.HoloMap.map("clusters");
+    return !map.isMoving() && Math.abs(map.getZoom() - zoom) < 1e-6;
+  }, target.zoom, { timeout: 5000 });
+
+  const camera = await page.evaluate(() => {
+    const map = window.HoloMap.map("clusters");
+    return { center: map.getCenter().toArray(), zoom: map.getZoom() };
+  });
+  record("clustering: a click on a cluster zoomed in to where it breaks apart",
+    Math.abs(camera.zoom - target.zoom) < 1e-6 &&
+      Math.abs(camera.center[0] - target.center[0]) < 1e-6 &&
+      Math.abs(camera.center[1] - target.center[1]) < 1e-6,
+    `zoom ${target.zoom}, ${JSON.stringify(camera)}`);
+
+  await page.locator("#cluster-leaves li").first().waitFor({ timeout: 5000 });
+  const listed = await page.locator("#cluster-leaves li").allInnerTexts();
+  const size = await page.locator("#cluster-size").innerText();
+  const truncated = await page.locator("#cluster-leaves-truncated").count();
+  record("clustering: on_click listed the cluster's first ten points, as MapLibre holds them",
+    JSON.stringify(listed) === JSON.stringify(target.leaves) &&
+      size.includes(`${target.size} points`) &&
+      truncated === (target.size > 10 ? 1 : 0),
+    `${target.size} points, listed ${listed.length}, truncated note ${truncated}`);
+  record("clustering: nothing errored while expanding and listing",
+    consoleErrors.length === errorsBefore, consoleErrors.slice(errorsBefore, errorsBefore + 2).join(" | "));
+});
+
 // --- camera: the imperative API reaches MapLibre ----------------------------
 await page.goto(`${BASE}/camera`, { waitUntil: "domcontentloaded" });
 await waitForMap("camera");

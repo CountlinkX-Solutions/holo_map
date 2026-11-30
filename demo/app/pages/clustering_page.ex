@@ -10,7 +10,11 @@ defmodule Demo.ClusteringPage do
     put_state(component,
       style: @style_url,
       points: points(),
-      radius: 50
+      radius: 50,
+      cluster_size: nil,
+      leaves: nil,
+      more_leaves: false,
+      leaves_error: nil
     )
   end
 
@@ -26,6 +30,12 @@ defmodule Demo.ClusteringPage do
     <p>
       The opening zoom shows both layers at once. Zoom out and everything gathers into clusters;
       zoom in and they break apart into single points.
+    </p>
+    <p>
+      Click a cluster. The cluster layer's <code>expand_cluster_on_click</code> zooms in to where
+      it breaks apart, in the browser, with no action. Its <code>on_click</code> asks
+      <code>HoloMap.API.get_cluster_leaves/4</code> for the points the cluster held, ten at most
+      here, and they arrive in an ordinary action below the map.
     </p>
 
     <div class="controls">
@@ -54,6 +64,8 @@ defmodule Demo.ClusteringPage do
           circle_radius: ["step", ["get", "point_count"], 16, 10, 22, 25, 30],
           circle_opacity: 0.85
         }}
+        expand_cluster_on_click
+        on_click={:cluster_clicked}
       />
 
       <HoloMap.Layer.Symbol
@@ -76,11 +88,56 @@ defmodule Demo.ClusteringPage do
         }}
       />
     </HoloMap.Map>
+
+    <h2>Inside a cluster</h2>
+    {%if @leaves_error}
+      <p role="alert">{@leaves_error}</p>
+    {/if}
+    {%if @leaves}
+      <p id="cluster-size">The cluster held {@cluster_size} points.</p>
+      <ul id="cluster-leaves">
+        {%for id <- @leaves}
+          <li>Point {id}</li>
+        {/for}
+      </ul>
+      {%if @more_leaves}
+        <p id="cluster-leaves-truncated">It held more than ten, so the answer stops at ten.</p>
+      {/if}
+    {%else}
+      <p>Click a cluster to list the points it held.</p>
+    {/if}
     """
   end
 
   def action(:set_radius, params, component) do
     put_state(component, :radius, params.radius)
+  end
+
+  # The camera move is the layer's own. This action only asks for the points
+  # the clicked cluster held, which arrive as features in :leaves_loaded.
+  def action(:cluster_clicked, params, component) do
+    case params.features do
+      [%{properties: %{cluster_id: id, point_count: size}} | _rest] ->
+        HoloMap.API.get_cluster_leaves("clusters", "points", id,
+          limit: 10,
+          geometry: false,
+          reply: :leaves_loaded
+        )
+
+        put_state(component, :cluster_size, size)
+
+      _not_a_cluster ->
+        component
+    end
+  end
+
+  def action(:leaves_loaded, %{error: error}, component) do
+    put_state(component, :leaves_error, error.message)
+  end
+
+  def action(:leaves_loaded, %{result: leaves, truncated: more}, component) do
+    ids = Enum.map(leaves, fn leaf -> leaf.properties.id end)
+    put_state(component, leaves: ids, more_leaves: more, leaves_error: nil)
   end
 
   # A deterministic scatter, so the page looks the same on every render and in
