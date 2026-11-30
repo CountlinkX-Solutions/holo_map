@@ -68,6 +68,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   message that names the key and not its value. The rules are rendered into
   the page, so the Installation guide and `HoloMap.Map` say which
   credentials belong there.
+- A console warning for a source component whose `url`, `tiles` or `data`
+  names a scheme with no protocol registered for it, such as a `pmtiles://`
+  source on a page that does not load the script registering PMTiles'
+  protocol. MapLibre reports those requests as failed fetches, which do not
+  say what is missing. The warning comes once for each scheme on each map,
+  and names the source and the scheme, not the URL.
 
 ### Changed
 

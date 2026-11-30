@@ -148,6 +148,13 @@ A request MapLibre made before its protocol was registered has already failed,
 and MapLibre reported it through `on_error`. It is not made again: register
 protocols before the first map boots, as the layout script does.
 
+MapLibre's report of such a request is a failed fetch, which does not say
+that a protocol is missing. So a source component whose `url`, `tiles` or
+`data` names a scheme other than `http`, `https` or `file`, with no protocol
+registered for it when the source is added, is warned about in the browser
+console, once for each scheme on each map. The warning names the source and
+the scheme, not the URL.
+
 ## Custom layers
 
 `register.layer` takes a factory: a function that receives the component's
