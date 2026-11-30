@@ -634,6 +634,8 @@ class FakeMap extends Evented {
         source.data && typeof source.data === "object"
           ? Promise.resolve(source.data)
           : new Promise(() => {});
+
+      Object.assign(source, clusterIndex(source));
     }
 
     return source;
@@ -1754,6 +1756,52 @@ function boundsOf(value) {
         [value[2], value[3]],
       ]
     : value.map((corner) => [lngLatOf(corner).lng, lngLatOf(corner).lat]);
+}
+
+// A GeoJSON source's questions about its clusters, which MapLibre answers in
+// promises from the index its worker built (getClusterExpansionZoom,
+// getClusterChildren and getClusterLeaves in src/source/geojson_source.ts and
+// src/source/geojson_worker_source.ts). A test describes that index in the
+// source's `clusters`, cluster id -> { zoom, children, leaves }, which the
+// fake hands over as copies, as features come from the worker.
+//
+// As in ClusterTileIndex (@maplibre/geojson-vt's src/cluster-tile-index.ts),
+// the children and leaves of an id that names no cluster are refused, a
+// limit of none or zero is ten leaves, and the expansion zoom is only decoded
+// from the id: (id - number of points) % 32, a cluster or not. A source that
+// is not clustered answers null to each (TileIndex in src/tile-index.ts).
+function clusterIndex(source) {
+  const clustered = () => Boolean(source.spec.cluster);
+  const points = () => (source.data && source.data.features ? source.data.features.length : 0);
+
+  const cluster = (clusterId) => {
+    const found = (source.clusters || {})[clusterId];
+
+    if (!found) {
+      throw new Error(`No cluster with the specified id: ${clusterId}`);
+    }
+
+    return found;
+  };
+
+  const answer = (question) =>
+    new Promise((resolve) => resolve(clustered() ? structuredClone(question()) : null));
+
+  return {
+    clusters: {},
+    getClusterExpansionZoom: (clusterId) =>
+      answer(() =>
+        (source.clusters || {})[clusterId]
+          ? source.clusters[clusterId].zoom
+          : (clusterId - points()) % 32,
+      ),
+    getClusterChildren: (clusterId) => answer(() => cluster(clusterId).children),
+    getClusterLeaves: (clusterId, limit, offset) =>
+      answer(() => {
+        const start = offset || 0;
+        return cluster(clusterId).leaves.slice(start, start + (limit || 10));
+      }),
+  };
 }
 
 // A layer as the map keeps it, with paint and layout objects of its own for
