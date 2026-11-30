@@ -23,8 +23,8 @@ whole point. That is the category `HoloMap.API` exists for.
 An imperative change lasts until the reconciler sets the same thing from the
 props. A paint or layout property is set again when that property's declared
 value changes, a filter when the declared `filter` changes, and the camera when
-a declared `center`, `zoom`, `bearing` or `pitch` changes, in which case only
-the values that changed are set. A change to any other prop leaves the
+a declared `center`, `zoom`, `bearing`, `pitch`, `roll` or `elevation` changes,
+in which case only the values that changed are set. A change to any other prop leaves the
 imperative value in place, so an imperative `fill-color` survives a new
 `fill-opacity` or `filter`. A layer that is added again, because its `type`,
 `source` or `source_layer` changed or its source was rebuilt, comes back as

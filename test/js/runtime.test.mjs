@@ -1582,6 +1582,53 @@ describe("update", () => {
     assert.deepEqual(handle.map.callsTo("setStyle"), []);
   });
 
+  // roll and elevation are camera props as center, zoom, bearing and pitch
+  // are: MapLibre is built with them, and a change jumps the camera, marked
+  // as the runtime's own move, so no camera event reports it.
+  test("jumps to a new roll and elevation, reporting neither move", async () => {
+    const spec = { style: STYLE, roll: 10, elevation: 50 };
+    const handle = mountMap({
+      spec,
+      events: {
+        moveend: { action: "moved", target: "page" },
+        rollend: { action: "rolled", target: "page" },
+      },
+    });
+    assert.deepEqual([handle.map.getRoll(), handle.map.getCenterElevation()], [10, 50]);
+
+    handle.setSpec("map", { ...spec, roll: 25 });
+    await settle();
+    handle.setSpec("map", { ...spec, roll: 25, elevation: 300 });
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("jumpTo"), [
+      [{ roll: 25 }, { holoMapReconciled: true }],
+      [{ elevation: 300 }, { holoMapReconciled: true }],
+    ]);
+    assert.deepEqual([handle.map.getRoll(), handle.map.getCenterElevation()], [25, 300]);
+    assert.deepEqual(dispatched, []);
+    assert.deepEqual(logged.warnings, []);
+
+    // The user's next roll is reported.
+    handle.map.jumpTo({ roll: 5 });
+    assert.deepEqual(
+      dispatched.map(([action]) => action),
+      ["rolled", "moved"],
+    );
+  });
+
+  // Like the other camera props, one set back to nil leaves the camera
+  // where it is.
+  test("leaves the roll and the elevation as they are when their props are set back to nil", async () => {
+    const handle = mountMap({ spec: { style: STYLE, roll: 10, elevation: 50 } });
+
+    handle.setSpec("map", { style: STYLE });
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("jumpTo"), []);
+    assert.deepEqual([handle.map.getRoll(), handle.map.getCenterElevation()], [10, 50]);
+  });
+
   // Every render that changes one definition reconciles them all. The drag
   // pattern HoloMap.Marker documents writes the marker's position back on
   // every drag event, while a source's GeoJSON, however large, stays as it

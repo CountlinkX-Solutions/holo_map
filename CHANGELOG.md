@@ -114,6 +114,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   argument stands for among them. `request/4` documents the answers of
   `getRoll`, `getPadding`, `getCenterElevation`, `getVerticalFieldOfView`
   and `getCenterClampedToGround`.
+- `HoloMap.Map`'s `roll` and `elevation`, camera props as `center`, `zoom`,
+  `bearing` and `pitch` are: MapLibre builds the map with them, and a change
+  jumps the camera to the new value, without reporting the move to the
+  camera events. Set back to `nil`, they leave the camera as it is.
 
 ### Changed
 
