@@ -41,6 +41,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   reported to the map's move events as a user's move is. A source that is
   not clustered leaves the camera where it is, with a console warning.
   `HoloMap.Layer`'s new section, Expanding clusters, has the details.
+- `HoloMap.API.expand_cluster/4` makes the same move from an action, with
+  the options of `ease_to/2` other than `:zoom`, such as `:center` and
+  `:duration`. `get_cluster_leaves/4` reads the points a cluster holds and
+  `get_cluster_children/4` what it breaks into at the next zoom, and both
+  send them to the reply action as features, as queries do, each with the
+  source asked as its `source`. `get_cluster_leaves/4` pages through the
+  points: `:limit`, 100 unless given, is the most the answer holds, and is
+  MapLibre's own `limit`, `:offset` how many it skips, and `truncated: true`
+  says the cluster holds more after them. `request/4` gives the two source
+  methods the same bounded answer, and answers them with an `:error` for a
+  source that is not clustered. The Imperative API guide's new section,
+  Clusters, shows both.
 
 ### Fixed
 

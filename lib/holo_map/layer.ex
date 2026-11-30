@@ -82,7 +82,9 @@ defmodule HoloMap.Layer do
     * The move is MapLibre's `easeTo` with its default duration and easing,
       and it is not configurable here. It is reported to the map's
       `on_move_end` and the other move events, as a user's move is. For a
-      move of your own, leave this off and move the camera from `on_click`.
+      move of your own, such as a shorter one, leave this off and call
+      `HoloMap.API.expand_cluster/4` from `on_click`, which takes the
+      options of `HoloMap.API.ease_to/2`.
     * A source that is not clustered has no expansion zoom: the camera stays
       put, with a console warning.
   """

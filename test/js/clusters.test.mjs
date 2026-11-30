@@ -11,6 +11,7 @@ import { afterEach, describe, test } from "node:test";
 
 import {
   dispatched,
+  invoke,
   logged,
   mountMap,
   nextTask,
@@ -224,5 +225,234 @@ describe("expand_cluster_on_click", () => {
 
     assert.deepEqual(handle.map.callsTo("easeTo"), []);
     assert.deepEqual(logged.warnings, []);
+  });
+});
+
+// HoloMap.API.expand_cluster/4 sends, through HoloMap.Runtime.call/3, the
+// source id, the cluster id and the options of the move.
+describe("expandCluster calls", () => {
+  test("eases to a cluster's expansion zoom with the options of the move", async () => {
+    const handle = clusteredMap({});
+
+    invoke(handle.cid, "expandCluster", [
+      "stops",
+      4012,
+      { center: [-70.1, 19.2], duration: 300, easing: "linear" },
+    ]);
+    await settle();
+
+    const calls = handle.map.callsTo("easeTo");
+    assert.equal(calls.length, 1);
+
+    const [[options, eventData]] = calls;
+    const { easing, ...camera } = options;
+
+    assert.deepEqual(camera, { center: [-70.1, 19.2], duration: 300, zoom: 7 });
+    assert.equal(easing(0.25), 0.25);
+    assert.deepEqual(eventData, {});
+  });
+
+  test("zooms in about the current centre without a center", async () => {
+    const handle = clusteredMap({});
+
+    invoke(handle.cid, "expandCluster", ["stops", 4012, {}]);
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("easeTo"), [[{ zoom: 7 }, {}]]);
+  });
+
+  test("waits for the style to load, as any call does", async () => {
+    const handle = mountMap({ defs: [STOPS, clustersLayer({})] });
+
+    invoke(handle.cid, "expandCluster", ["stops", 4012, {}]);
+    await settle();
+    assert.deepEqual(handle.map.callsTo("easeTo"), []);
+
+    // The call runs as the style loads, before a test could describe the
+    // cluster, so the zoom is what the index decodes from the id.
+    handle.map.loadStyle();
+    await settle();
+    const zoom = await handle.map.getSource("stops").getClusterExpansionZoom(4012);
+
+    assert.deepEqual(handle.map.callsTo("easeTo"), [[{ zoom }, {}]]);
+  });
+
+  test("stays put, with a warning, for a source the map lacks or one that is not clustered", async () => {
+    const handle = clusteredMap({}, { ...STOPS.spec, cluster: false });
+
+    invoke(handle.cid, "expandCluster", ["missing", 4012, {}]);
+    invoke(handle.cid, "expandCluster", ["stops", 4012, {}]);
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("easeTo"), []);
+    assert.equal(logged.warnings.length, 2);
+    assert.match(logged.warnings[0], /has no GeoJSON source to expand the cluster 4012 of/);
+    assert.match(logged.warnings[0], /the source "missing"/);
+    assert.match(logged.warnings[1], /found no expansion zoom for the cluster 4012/);
+  });
+});
+
+const REPLY = { action: "answered", target: "page", params: {} };
+
+// Sends a request to the stops source as HoloMap.Runtime.request/2 does.
+function ask(cid, method, args, options = {}) {
+  runtime.request(
+    cid,
+    JSON.stringify({
+      method,
+      args,
+      reply: REPLY,
+      source: "stops",
+      limit: 100,
+      geometry: true,
+      ...options,
+    }),
+  );
+}
+
+// The params of each reply the runtime dispatched, in order.
+function answers() {
+  return dispatched.filter(([action]) => action === "answered").map(([, , params]) => params);
+}
+
+// A leaf as HoloMap's feature serialiser sends it, with the source asked.
+function serialized(id) {
+  return {
+    id,
+    source: "stops",
+    source_layer: null,
+    properties: { name: `Stop ${id}` },
+    geometry: { type: "Point", coordinates: [id, id] },
+  };
+}
+
+// Records the arguments each call to the source's `method` is given.
+function watchSource(handle, method) {
+  const calls = [];
+  const source = handle.map.getSource("stops");
+  const original = source[method];
+
+  source[method] = (...args) => {
+    calls.push(args);
+    return original(...args);
+  };
+
+  return calls;
+}
+
+// HoloMap.API.get_cluster_leaves/4 and get_cluster_children/4 send these.
+describe("cluster requests", () => {
+  test("sends a page of a cluster's leaves through the feature serialiser", async () => {
+    const handle = clusteredMap({});
+    const calls = watchSource(handle, "getClusterLeaves");
+
+    ask(handle.cid, "getClusterLeaves", [4012, 5, 0], { limit: 5 });
+    await settle();
+
+    assert.deepEqual(answers(), [{ result: [1, 2, 3, 4, 5].map(serialized), truncated: true }]);
+    // One leaf more than the answer carries tells whether it left any out.
+    assert.deepEqual(calls, [[4012, 6, 0]]);
+  });
+
+  test("pages through the leaves from the offset", async () => {
+    const handle = clusteredMap({});
+    const calls = watchSource(handle, "getClusterLeaves");
+
+    ask(handle.cid, "getClusterLeaves", [4012, 5, 10], { limit: 5 });
+    await settle();
+
+    assert.deepEqual(answers(), [{ result: [11, 12].map(serialized), truncated: false }]);
+    assert.deepEqual(calls, [[4012, 6, 10]]);
+  });
+
+  // HoloMap.API.request/4 can give getClusterLeaves a limit of its own.
+  test("takes the request's limit in place of the limit argument, and an offset of 0 for none", async () => {
+    const handle = clusteredMap({});
+    const calls = watchSource(handle, "getClusterLeaves");
+
+    ask(handle.cid, "getClusterLeaves", [4012, 2], { limit: 12 });
+    ask(handle.cid, "getClusterLeaves", [4012, 2, -3], { limit: 11 });
+    await settle();
+
+    assert.deepEqual(answers(), [
+      { result: LEAVES.map(({ id }) => serialized(id)), truncated: false },
+      { result: LEAVES.slice(0, 11).map(({ id }) => serialized(id)), truncated: true },
+    ]);
+    assert.deepEqual(calls, [
+      [4012, 13, 0],
+      [4012, 12, 0],
+    ]);
+  });
+
+  test("leaves the geometry out when asked", async () => {
+    const handle = clusteredMap({});
+
+    ask(handle.cid, "getClusterLeaves", [4012, 1, 0], { limit: 1, geometry: false });
+    await settle();
+
+    assert.deepEqual(answers(), [
+      { result: [{ ...serialized(1), geometry: null }], truncated: true },
+    ]);
+  });
+
+  test("sends a cluster's children, smaller clusters among them, as features", async () => {
+    const handle = clusteredMap({});
+    const child = clusterFeature(389, [6, 6]);
+    handle.map.getSource("stops").clusters[4012].children = [LEAVES[0], child];
+
+    ask(handle.cid, "getClusterChildren", [4012]);
+    ask(handle.cid, "getClusterChildren", [4012], { limit: 1 });
+    await settle();
+
+    const cluster = {
+      id: 389,
+      source: "stops",
+      source_layer: null,
+      properties: { cluster: true, cluster_id: 389, point_count: 12 },
+      geometry: { type: "Point", coordinates: [6, 6] },
+    };
+
+    assert.deepEqual(answers(), [
+      { result: [serialized(1), cluster], truncated: false },
+      { result: [serialized(1)], truncated: true },
+    ]);
+  });
+
+  test("answers with an error for an id that names no cluster", async () => {
+    const handle = clusteredMap({});
+
+    ask(handle.cid, "getClusterLeaves", [7, 10, 0]);
+    ask(handle.cid, "getClusterChildren", [7]);
+    await settle();
+
+    assert.deepEqual(answers(), [
+      { error: { message: "No cluster with the specified id: 7" } },
+      { error: { message: "No cluster with the specified id: 7" } },
+    ]);
+  });
+
+  // MapLibre answers null for a source that is not clustered.
+  test("answers with an error for a source that is not clustered", async () => {
+    const handle = clusteredMap({}, { ...STOPS.spec, cluster: false });
+
+    ask(handle.cid, "getClusterLeaves", [4012, 10, 0]);
+    ask(handle.cid, "getClusterChildren", [4012]);
+    await settle();
+
+    assert.deepEqual(
+      answers().map(({ error }) => error.message),
+      ["getClusterLeaves", "getClusterChildren"].map(
+        (method) => `the source "stops" is not clustered, so ${method}() found nothing`,
+      ),
+    );
+  });
+
+  test("answers a cluster's expansion zoom as the number it is", async () => {
+    const handle = clusteredMap({});
+
+    ask(handle.cid, "getClusterExpansionZoom", [4012]);
+    await settle();
+
+    assert.deepEqual(answers(), [{ result: 7 }]);
   });
 });

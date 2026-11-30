@@ -349,6 +349,141 @@ defmodule HoloMap.APITest do
     end
   end
 
+  describe "expand_cluster/4" do
+    test "sends the source, the cluster and the options that shape the move" do
+      assert API.__expand_cluster__("stops", 4012, []) == ["stops", 4012, %{}]
+
+      assert API.__expand_cluster__("stops", 4012,
+               center: {-70.1, 19.2},
+               duration: 300,
+               easing: :ease_out,
+               padding: %{top: 40}
+             ) ==
+               [
+                 "stops",
+                 4012,
+                 %{
+                   "center" => [-70.1, 19.2],
+                   "duration" => 300,
+                   "easing" => "ease-out",
+                   "padding" => %{top: 40}
+                 }
+               ]
+
+      assert API.expand_cluster("explorer", "stops", 4012) == :ok
+      assert API.expand_cluster("explorer", "stops", 4012, center: [-70.1, 19.2]) == :ok
+    end
+
+    test "refuses a zoom, which is the cluster's, and options ease_to/2 does not take" do
+      for option <- [zoom: 9, speed: 1.2, reply: :found] do
+        assert_raise ArgumentError, ~r/unknown keys/, fn ->
+          API.__expand_cluster__("stops", 4012, [option])
+        end
+      end
+
+      assert_raise ArgumentError, ~r/expected :easing/, fn ->
+        API.__expand_cluster__("stops", 4012, easing: :bounce)
+      end
+    end
+
+    test "refuses a source id that is not a string and a cluster id that is not an integer" do
+      assert_raise ArgumentError, ~r/expected the source id to be a string/, fn ->
+        API.expand_cluster("explorer", :stops, 4012)
+      end
+
+      for cluster_id <- ["4012", 4012.0, nil] do
+        assert_raise ArgumentError, ~r/expected the cluster id to be an integer/, fn ->
+          API.expand_cluster("explorer", "stops", cluster_id)
+        end
+      end
+    end
+  end
+
+  describe "get_cluster_leaves/4" do
+    test "asks the source for a page of the cluster's points, as many as :limit" do
+      assert API.__get_cluster_leaves__("stops", 4012, reply: :found) ==
+               spec("getClusterLeaves", [4012, 100, 0], @found, %{"source" => "stops"})
+
+      assert API.__get_cluster_leaves__("stops", 4012,
+               reply: :found,
+               limit: 20,
+               offset: 40,
+               geometry: false
+             ) ==
+               spec("getClusterLeaves", [4012, 20, 40], @found, %{
+                 "source" => "stops",
+                 "limit" => 20,
+                 "geometry" => false
+               })
+
+      assert API.get_cluster_leaves("explorer", "stops", 4012, reply: :found) == :ok
+    end
+
+    test "refuses an offset that is not a non-negative integer, and other options" do
+      for offset <- [-1, 1.5, "10", nil] do
+        error =
+          assert_raise ArgumentError, fn ->
+            API.__get_cluster_leaves__("stops", 4012, reply: :found, offset: offset)
+          end
+
+        assert error.message =~
+                 "expected :offset to be a non-negative integer, got: #{inspect(offset)}"
+      end
+
+      assert_raise ArgumentError, ~r/unknown keys \[:source\]/, fn ->
+        API.__get_cluster_leaves__("stops", 4012, reply: :found, source: "other")
+      end
+
+      assert_raise ArgumentError, ~r/expected :limit to be a positive integer/, fn ->
+        API.__get_cluster_leaves__("stops", 4012, reply: :found, limit: 0)
+      end
+
+      assert_raise ArgumentError, ~r/expected a :reply/, fn ->
+        API.__get_cluster_leaves__("stops", 4012, [])
+      end
+    end
+
+    test "refuses a source id that is not a string and a cluster id that is not an integer" do
+      assert_raise ArgumentError, ~r/expected the source id to be a string/, fn ->
+        API.__get_cluster_leaves__(:stops, 4012, reply: :found)
+      end
+
+      assert_raise ArgumentError, ~r/expected the cluster id to be an integer, got: "4012"/, fn ->
+        API.__get_cluster_leaves__("stops", "4012", reply: :found)
+      end
+    end
+  end
+
+  describe "get_cluster_children/4" do
+    test "asks the source for the clusters and points the cluster breaks into" do
+      assert API.__get_cluster_children__("stops", 4012, reply: :found) ==
+               spec("getClusterChildren", [4012], @found, %{"source" => "stops"})
+
+      assert API.__get_cluster_children__("stops", 4012, reply: :found, limit: 5, geometry: false) ==
+               spec("getClusterChildren", [4012], @found, %{
+                 "source" => "stops",
+                 "limit" => 5,
+                 "geometry" => false
+               })
+
+      assert API.get_cluster_children("explorer", "stops", 4012, reply: :found) == :ok
+    end
+
+    test "refuses an offset, a source id that is not a string and a cluster id that is not one" do
+      assert_raise ArgumentError, ~r/unknown keys \[:offset\]/, fn ->
+        API.__get_cluster_children__("stops", 4012, reply: :found, offset: 10)
+      end
+
+      assert_raise ArgumentError, ~r/expected the source id to be a string/, fn ->
+        API.__get_cluster_children__(nil, 4012, reply: :found)
+      end
+
+      assert_raise ArgumentError, ~r/expected the cluster id to be an integer/, fn ->
+        API.__get_cluster_children__("stops", :cluster, reply: :found)
+      end
+    end
+  end
+
   describe "get_feature_state/3" do
     test "names the feature as set_feature_state/3 does" do
       assert API.__get_feature_state__(%{source: "parcels", id: 12}, reply: :found) ==
