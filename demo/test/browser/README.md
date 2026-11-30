@@ -38,7 +38,7 @@ terrain and hillshade, a sky, fill-extrusion over both a basemap's own source
 and application-owned GeoJSON, `antialias` reaching the WebGL context, two maps on one page, an image registered with `HoloMap.Image` and resolved by
 a symbol layer's `icon_image`, every control including
 MapLibre 6's globe and terrain buttons, and each of the eleven `HoloMap.API`
-functions.
+functions, with an `:easing` preset whose curve the move is sampled against.
 
 This file exists because a unit test asserts that `min_zoom` becomes
 `"minzoom"`, the key *this library chose*. Nothing there proves MapLibre

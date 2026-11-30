@@ -77,10 +77,31 @@ defmodule HoloMap.API do
   @doc """
   Animates the camera along a curved flight path.
 
-  Accepts `:center`, `:zoom`, `:bearing`, `:pitch`, `:duration`, `:speed`,
-  `:curve`, `:offset`, `:padding`, `:max_duration`, `:essential` and `:animate`.
+  Accepts `:center`, `:zoom`, `:bearing`, `:pitch`, `:duration`, `:easing`,
+  `:speed`, `:curve`, `:offset`, `:padding`, `:max_duration`, `:essential` and
+  `:animate`.
 
       HoloMap.API.fly_to("explorer", center: {-70.66, 19.45}, zoom: 14, duration: 1_200)
+
+  ## Easing
+
+  `:easing` shapes the animation's progress over its duration. It takes one of
+  CSS's timing curves by name, or a cubic Bézier curve:
+
+  | Value | Curve |
+  | ----- | ----- |
+  | `:linear` | Constant speed |
+  | `:ease_in` | Starts slowly, CSS's `ease-in`: `cubic-bezier(0.42, 0, 1, 1)` |
+  | `:ease_out` | Ends slowly, CSS's `ease-out`: `cubic-bezier(0, 0, 0.58, 1)` |
+  | `:ease_in_out` | Starts and ends slowly, CSS's `ease-in-out`: `cubic-bezier(0.42, 0, 0.58, 1)` |
+  | `{:cubic_bezier, x1, y1, x2, y2}` | The curve CSS's `cubic-bezier(x1, y1, x2, y2)` describes. `x1` and `x2` are times and lie between 0 and 1; `y1` and `y2` may leave that range, for a move that overshoots |
+
+      HoloMap.API.ease_to("explorer", bearing: 90, duration: 900, easing: :ease_in_out)
+
+  Left out, MapLibre eases the move its own way, along
+  `cubic-bezier(0.25, 0.1, 0.25, 1)`. Any other value raises `ArgumentError`:
+  MapLibre takes the easing as a JavaScript function, which cannot be sent from
+  Elixir, so the browser runtime builds it from one of these.
   """
   @spec fly_to(String.t(), keyword()) :: :ok
   def fly_to(cid, opts) do
@@ -100,6 +121,10 @@ defmodule HoloMap.API do
 
   @doc """
   Moves the camera with no animation at all.
+
+  Takes the same options as `fly_to/2`. Those that shape an animation, such as
+  `:duration` and `:easing`, have no effect, though an `:easing` that is not
+  one of the documented values still raises.
   """
   @spec jump_to(String.t(), keyword()) :: :ok
   def jump_to(cid, opts) do
@@ -214,12 +239,44 @@ defmodule HoloMap.API do
     Runtime.call(cid, "removeFeatureState", args)
   end
 
+  @doc false
+  @spec __camera_options__(keyword()) :: Spec.t()
+  def __camera_options__(opts), do: camera_options(opts)
+
   defp camera_options(opts) do
     props = Enum.into(opts, %{})
 
     props
     |> Map.put(:center, Spec.lng_lat(Map.get(props, :center)))
+    |> Map.put(:easing, easing(Map.get(props, :easing)))
     |> Spec.take(@camera_keys)
+  end
+
+  # MapLibre takes `easing` as a function of time, which JSON cannot carry. The
+  # browser runtime builds the function from the name of a preset, or from a
+  # cubic Bézier curve's control points, as CSS's cubic-bezier() takes them.
+  defp easing(nil), do: nil
+  defp easing(:linear), do: "linear"
+  defp easing(:ease_in), do: "ease-in"
+  defp easing(:ease_out), do: "ease-out"
+  defp easing(:ease_in_out), do: "ease-in-out"
+
+  defp easing({:cubic_bezier, x1, y1, x2, y2} = curve)
+       when is_number(x1) and is_number(y1) and is_number(x2) and is_number(y2) do
+    if x1 >= 0 and x1 <= 1 and x2 >= 0 and x2 <= 1 do
+      ["cubic-bezier", x1, y1, x2, y2]
+    else
+      invalid_easing(curve)
+    end
+  end
+
+  defp easing(other), do: invalid_easing(other)
+
+  defp invalid_easing(easing) do
+    raise ArgumentError,
+          "expected :easing to be one of :linear, :ease_in, :ease_out, :ease_in_out, or " <>
+            "{:cubic_bezier, x1, y1, x2, y2} with numbers and x1 and x2 between 0 and 1, " <>
+            "got: #{inspect(easing)}"
   end
 
   defp feature_ref(feature) do

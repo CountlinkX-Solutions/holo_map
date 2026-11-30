@@ -527,6 +527,80 @@ describe("add", () => {
   });
 });
 
+// MapLibre takes a camera move's `easing` as a function of time, which JSON
+// cannot carry. HoloMap.API sends the name of a preset or a cubic Bézier
+// curve's control points, and the runtime builds the function.
+describe("camera easing", () => {
+  // The function MapLibre was handed by the last call to `method`.
+  function easingOf(method, easing) {
+    const handle = mountMap();
+    handle.map.loadStyle();
+    runtime.invoke(handle.cid, method, [{ zoom: 4, duration: 800, easing }]);
+
+    const [[options]] = handle.map.callsTo(method);
+    assert.equal(options.zoom, 4);
+    assert.equal(options.duration, 800);
+    return options.easing;
+  }
+
+  // Progress at 10%, 25%, 50%, 75% and 90% of the time: the curves of CSS's
+  // timing keywords, solved independently of the runtime.
+  const TIMES = [0.1, 0.25, 0.5, 0.75, 0.9];
+
+  function assertCurve(easing, expected) {
+    assert.equal(typeof easing, "function");
+    assert.equal(easing(0), 0);
+    assert.equal(easing(1), 1);
+    TIMES.forEach((t, index) =>
+      assert.ok(
+        Math.abs(easing(t) - expected[index]) < 1e-4,
+        `at ${t}: ${easing(t)}, not ${expected[index]}`,
+      ),
+    );
+  }
+
+  test("builds the named curves for flyTo and easeTo", () => {
+    assertCurve(easingOf("flyTo", "linear"), TIMES);
+    assertCurve(easingOf("easeTo", "ease-in"), [0.017027, 0.093465, 0.315357, 0.621862, 0.839428]);
+    assertCurve(easingOf("flyTo", "ease-out"), [0.160572, 0.378138, 0.684643, 0.906535, 0.982973]);
+    assertCurve(easingOf("easeTo", "ease-in-out"), [0.019722, 0.129162, 0.5, 0.870838, 0.980278]);
+  });
+
+  test("builds a cubic Bézier curve from its control points, overshoot included", () => {
+    assertCurve(easingOf("flyTo", ["cubic-bezier", 0.25, 0.1, 0.25, 1]), [
+      0.094796, 0.408511, 0.802403, 0.960459, 0.994316,
+    ]);
+    assertCurve(easingOf("easeTo", ["cubic-bezier", 0, -0.5, 1, 1.5]), [
+      -0.0437, 0.135472, 0.5, 0.864528, 1.0437,
+    ]);
+  });
+
+  // MapLibre would call a value that is not a function inside an animation
+  // frame, where nothing catches what it throws.
+  test("leaves MapLibre's own easing to a move whose easing it does not know, with a warning", () => {
+    for (const easing of ["bounce", ["cubic-bezier", 2, 0, 0.5, 1], ["steps", 4], 7]) {
+      logged.warnings.length = 0;
+      const handle = mountMap();
+      handle.map.loadStyle();
+      runtime.invoke(handle.cid, "easeTo", [{ zoom: 4, easing }]);
+
+      assert.deepEqual(handle.map.callsTo("easeTo"), [[{ zoom: 4 }, {}]]);
+      assert.equal(logged.warnings.length, 1);
+      assert.match(logged.warnings[0], /easeTo\(\)/);
+      assert.match(logged.warnings[0], new RegExp(JSON.stringify(easing).replace(/[[\]]/g, "\\$&")));
+    }
+  });
+
+  test("hands a call without an easing over as it is", () => {
+    const handle = mountMap();
+    handle.map.loadStyle();
+    const options = { zoom: 4, duration: 800 };
+    runtime.invoke(handle.cid, "flyTo", [options]);
+
+    assert.equal(handle.map.callsTo("flyTo")[0][0], options);
+  });
+});
+
 describe("update", () => {
   test("applies a paint change in place, resetting a dropped property to its default", async () => {
     const handle = loadedCitiesMap();
