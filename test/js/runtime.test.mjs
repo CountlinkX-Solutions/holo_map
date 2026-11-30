@@ -1060,6 +1060,75 @@ describe("update", () => {
     ]);
     assert.deepEqual(handle.map.callsTo("setStyle"), []);
   });
+
+  // Every render that changes one definition reconciles them all. The drag
+  // pattern HoloMap.Marker documents writes the marker's position back on
+  // every drag event, while a source's GeoJSON, however large, stays as it
+  // was, so only what changed is parsed.
+  describe("parsing", () => {
+    // The strings JSON.parse was handed while `change` ran and settled.
+    async function parsedWhile(change) {
+      const parse = mock.method(JSON, "parse");
+
+      try {
+        change();
+        await settle();
+        return parse.mock.calls.map((call) => call.arguments[0]);
+      } finally {
+        parse.mock.restore();
+      }
+    }
+
+    test("parses only the definitions whose attributes changed", async () => {
+      const depot = {
+        kind: "marker",
+        key: "depot",
+        spec: { lngLat: [0, 0] },
+        events: MARKER_EVENTS,
+      };
+      const handle = loadedCitiesMap([depot]);
+      const [marker] = handle.map.markers;
+
+      const parsed = await parsedWhile(() => handle.setSpec("depot", { lngLat: [1, 1] }));
+
+      assert.deepEqual(parsed, [JSON.stringify({ lngLat: [1, 1] })]);
+      assert.deepEqual(marker.getLngLat(), { lng: 1, lat: 1 });
+    });
+
+    test("parses nothing when only a definition's slot changes", async () => {
+      const handle = mountMap({
+        defs: [{ kind: "popup", key: "info", spec: { lngLat: [0, 0] }, content: "<p>One</p>" }],
+      });
+      const [popup] = handle.map.popups;
+
+      const parsed = await parsedWhile(() => {
+        handle.def("info").querySelector("[data-hm-content]").innerHTML = "<p>Two</p>";
+      });
+
+      assert.deepEqual(parsed, []);
+      assert.equal(popup.html, "<p>Two</p>");
+    });
+
+    // HoloMap.JSON writes a float the way Elixir prints it, 1.0, where
+    // JSON.stringify writes 1, so the map's events are told apart by the
+    // attribute they came in, as every other definition's are.
+    test("does not parse the map's events again while their attribute stays as it was", async () => {
+      const handle = loadedCitiesMap();
+      const events = '{"click":{"action":"picked","params":{"zoom":1.0},"target":"page"}}';
+      handle.def("map", "map").setAttribute("data-hm-events", events);
+      await settle();
+
+      const circles = { ...CIRCLES.spec, paint: { "circle-radius": 6 } };
+      const parsed = await parsedWhile(() => handle.setSpec("cities-circles", circles));
+
+      assert.deepEqual(parsed, [JSON.stringify(circles)]);
+
+      // The click is still heard, once, in the task after it.
+      handle.map.fire("click", { lngLat: { lng: 1, lat: 2 }, point: { x: 3, y: 4 } });
+      await nextTask();
+      assert.deepEqual(dispatched.map(([action]) => action), ["picked"]);
+    });
+  });
 });
 
 describe("remove", () => {

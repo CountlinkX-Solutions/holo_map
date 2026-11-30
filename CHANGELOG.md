@@ -112,6 +112,15 @@ can break an application that upgrades are marked **Breaking** below.
   `centerAltitude`, and a change made before the first style has loaded build
   the new style from scratch, as every change did before, and the runtime
   declares everything again once it has loaded.
+- A render no longer parses every component's specification again. The
+  browser runtime parsed the `data-hm-spec` and `data-hm-events` of every
+  definition on the map whenever any of them changed, so a marker dragged with
+  its position written back on every `drag` event, as `HoloMap.Marker`
+  documents, parsed the GeoJSON of every source on the map on every event. It
+  now parses only the attributes that changed, and nothing when only a
+  marker's or a popup's slot changed. A `HoloMap.Map` event handler whose
+  `params` hold a whole-number float, such as `1.0`, no longer has its
+  listener bound again on every render.
 
 ### Deprecated
 
