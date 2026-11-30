@@ -300,6 +300,75 @@ describe("boot", () => {
     assert.match(errors[0], new RegExp(`\\[HoloMap:${failing.cid}\\]`));
     assert.match(errors[0], /WebGL2 is required to display this map/);
   });
+
+  // Nothing is going to boot on the container MapLibre failed on, so a
+  // HoloMap.API call for that map has nothing to wait for.
+  test("drops at once a call for a map MapLibre could not build, naming the failure", () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+
+    try {
+      const handle = mountMap({ boot: false, events: FAILED });
+      bootWithoutWebGL(handle);
+
+      runtime.invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
+
+      assert.equal(logged.warnings.length, 1);
+      assert.match(logged.warnings[0], new RegExp(`could not build the map "${handle.cid}"`));
+      assert.match(logged.warnings[0], /WebGL2 is required to display this map/);
+      assert.match(logged.warnings[0], /jumpTo\(\)/);
+
+      // Nothing is held to be reported again later.
+      mock.timers.tick(5000);
+      assert.equal(logged.warnings.length, 1);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  test("drops the calls held for a map once MapLibre fails to build it, naming the failure", () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+
+    try {
+      const handle = mountMap({
+        boot: false,
+        spec: { style: STYLE, minZoom: 12, maxZoom: 4 },
+        events: FAILED,
+      });
+
+      runtime.invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
+      runtime.invoke(handle.cid, "setPitch", [30]);
+      handle.boot();
+
+      assert.equal(logged.warnings.length, 1);
+      assert.match(logged.warnings[0], new RegExp(`could not build the map "${handle.cid}"`));
+      assert.match(logged.warnings[0], /maxZoom must be greater than or equal to minZoom/);
+      assert.match(logged.warnings[0], /jumpTo\(\), setPitch\(\)/);
+
+      mock.timers.tick(5000);
+      assert.equal(logged.warnings.length, 1);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  // As for a map torn down with destroy/1, a page that renders the map again
+  // runs its own `init` action before the map's boot.
+  test("holds the calls for a map built once the page patched its failed container away and back", async () => {
+    const handle = mountMap({ boot: false, events: FAILED });
+    bootWithoutWebGL(handle);
+
+    handle.container.id = "page-header";
+    handle.wrapper.appendChild(document.createElement("p"));
+    await settle();
+
+    handle.container.id = `hm--${handle.cid}`;
+    runtime.invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
+    handle.boot();
+    handle.map.loadStyle();
+
+    assert.deepEqual(handle.map.callsTo("jumpTo"), [[{ zoom: 4 }, {}]]);
+    assert.deepEqual(logged.warnings, []);
+  });
 });
 
 describe("add", () => {

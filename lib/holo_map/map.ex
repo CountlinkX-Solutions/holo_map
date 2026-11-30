@@ -198,7 +198,9 @@ defmodule HoloMap.Map do
   without `on_error` logs the error to the browser console.
 
   The map is not built again while its container stays on the page, and the
-  other maps on the page are built as usual. Telling the failure apart from
+  other maps on the page are built as usual. `HoloMap.API` calls made for it
+  are dropped at once, with a console warning that names MapLibre's error,
+  the ones queued for its boot among them. Telling the failure apart from
   the errors of a map that was built takes a match on the camera:
 
       def action(:map_failed, %{center: _center} = params, component) do

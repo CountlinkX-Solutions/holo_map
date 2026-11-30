@@ -177,6 +177,11 @@ can break an application that upgrades are marked **Breaking** below.
   again on that container, and the other maps on the page are unaffected. An
   `on_error` handler that reads `center` or another camera key from every
   payload has to allow for its absence.
+- A `HoloMap.API` call for a map MapLibre could not build was queued as if
+  the map were about to boot, and dropped five seconds later with a warning
+  that no map had booted. It is now dropped at once, with a console warning
+  that names MapLibre's error, and so are the calls queued for the map before
+  it failed.
 - A map that asked for another `worker_url` than the first map on the page ran
   on the first map's worker without a word, since MapLibre keeps one worker URL
   per page. The browser runtime now warns, once for each other URL, naming the

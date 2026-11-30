@@ -50,7 +50,9 @@ defmodule HoloMap.Runtime do
   Calls made before the map has booted, or before its style finishes loading,
   are queued and replayed in order once it has, so a camera move issued from a
   mount action is not lost. Calls for a map that has not booted within five
-  seconds are dropped with a console warning.
+  seconds are dropped with a console warning. Calls for a map MapLibre could
+  not build are dropped at once, with a console warning that names MapLibre's
+  error (see "A map MapLibre cannot build" in `HoloMap.Map`).
 
   This is the general escape hatch. Prefer the named wrappers in `HoloMap.API`,
   which document their arguments and normalise option keys; reach for this only
