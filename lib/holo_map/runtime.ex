@@ -60,12 +60,45 @@ defmodule HoloMap.Runtime do
   for a MapLibre method those do not cover yet.
 
       HoloMap.Runtime.call(cid, "setRenderWorldCopies", [false])
+
+  The method and its arguments cross into JavaScript as one JSON string,
+  encoded with `HoloMap.JSON`, as requests and component specifications do.
+  So an atom among the arguments arrives as a string, whatever its name,
+  rather than being resolved by Hologram's interop as the JavaScript global it
+  may name (`:top` as `window.top`). A tuple arrives as a list, a keyword
+  list as a list of `[key, value]` pairs, and `nil` as `null`, as they did
+  through the interop. A term JSON cannot carry, such as a struct (a
+  `Hologram.JS.NativeValue` among them), a function or a pid, raises
+  `ArgumentError` here, before anything is sent: hand a JavaScript object to
+  MapLibre from your own JavaScript instead, through the instance
+  `global_api/0` describes.
   """
   @spec call(String.t(), String.t(), list()) :: :ok
   def call(cid, method, args \\ []) do
-    JS.call(:invoke, [cid, method, args])
+    JS.call(:invoke, [cid, __call__(method, args)])
     :ok
   end
+
+  # What call/3 sends to `invoke` in runtime.mjs.
+  @doc false
+  @spec __call__(String.t(), list()) :: String.t()
+  def __call__(method, args) do
+    HoloMap.JSON.encode(%{"method" => method, "args" => tuples_as_lists(args)})
+  end
+
+  # Hologram's interop sent a tuple as an array, which JSON has no word for.
+  # Doing the same here keeps working the calls that relied on it, such as a
+  # camera `offset` given as `{x, y}`. A struct is left alone, for the
+  # encoder to refuse.
+  defp tuples_as_lists(%_{} = struct), do: struct
+  defp tuples_as_lists(tuple) when is_tuple(tuple), do: tuples_as_lists(Tuple.to_list(tuple))
+  defp tuples_as_lists(list) when is_list(list), do: Enum.map(list, &tuples_as_lists/1)
+
+  defp tuples_as_lists(map) when is_map(map) do
+    Enum.into(map, %{}, fn {key, value} -> {key, tuples_as_lists(value)} end)
+  end
+
+  defp tuples_as_lists(term), do: term
 
   @doc """
   Sends a request that `HoloMap.API` built to the browser runtime, which

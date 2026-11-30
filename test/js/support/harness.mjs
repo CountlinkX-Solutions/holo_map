@@ -56,6 +56,12 @@ const describeArgs = (args) =>
 console.error = (...args) => logged.errors.push(describeArgs(args));
 console.warn = (...args) => logged.warnings.push(describeArgs(args));
 
+// Sends a call as HoloMap.Runtime.call/3 does: the method and its arguments as
+// one JSON string.
+export function invoke(cid, method, args = []) {
+  runtime.invoke(cid, JSON.stringify({ method, args }));
+}
+
 let mounted = 0;
 const live = [];
 

@@ -178,6 +178,14 @@ as an integer, and `Float.round/2` only accepts floats. Widen with `* 1.0`
 first. This is standard Elixir behaviour, but it bites more often here because
 the values come from JavaScript, where there is no distinction.
 
+**The interop reads an atom as the global it names.** An atom handed to
+`Hologram.JS.call/2` becomes the JavaScript global of that name when there is
+one, or a binding the module imports with `js_import`, and a string
+otherwise. So `:top`, `:name` and `:status` arrive as `window.top`,
+`window.name` and `window.status`. `HoloMap.Runtime` sends every call and
+request as one JSON string encoded with `HoloMap.JSON`, in which an atom is
+its name; do the same in your own interop with values you do not control.
+
 **Not all of the standard library is ported.** Hologram's
 [client runtime reference](https://hologram.page/reference/client-runtime)
 tracks what is available. Anything in a template expression or an action runs in

@@ -11,6 +11,7 @@ import { afterEach, describe, mock, test } from "node:test";
 
 import {
   dispatched,
+  invoke,
   logged,
   maplibre,
   mountMap,
@@ -449,7 +450,7 @@ describe("lifecycle", () => {
   test("answers after the calls made before it, in order", () => {
     const handle = mountMap({ defs: [SOURCE, CIRCLES] });
 
-    runtime.invoke(handle.cid, "setFeatureState", [{ source: "cities", id: 7 }, { hover: true }]);
+    invoke(handle.cid, "setFeatureState", [{ source: "cities", id: 7 }, { hover: true }]);
     ask(handle.cid, "getFeatureState", [{ source: "cities", id: 7 }]);
     assert.deepEqual(answers(), []);
 
@@ -461,7 +462,7 @@ describe("lifecycle", () => {
     const { cid, map } = loadedMap();
     const night = { version: 8, sources: {}, layers: [{ id: "night", type: "background" }] };
 
-    runtime.invoke(cid, "setStyle", [night, { diff: false }]);
+    invoke(cid, "setStyle", [night, { diff: false }]);
     ask(cid, "getLayersOrder");
     assert.deepEqual(answers(), []);
 
@@ -495,7 +496,7 @@ describe("lifecycle", () => {
 
     try {
       ask("nowhere", "getZoom");
-      runtime.invoke("nowhere", "jumpTo", [{ zoom: 4 }]);
+      invoke("nowhere", "jumpTo", [{ zoom: 4 }]);
       mock.timers.tick(5000);
 
       assert.deepEqual(answers(), []);
@@ -531,7 +532,7 @@ describe("lifecycle", () => {
       });
 
       ask(handle.cid, "getZoom");
-      runtime.invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
+      invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
       handle.boot();
 
       const message =
@@ -604,7 +605,7 @@ describe("lifecycle", () => {
     ask(handle.cid, "later");
     ask(handle.cid, "getCenter");
     // A style given by URL waits for its JSON, and the work after it with it.
-    runtime.invoke(handle.cid, "setStyle", ["https://tiles.test/night.json"]);
+    invoke(handle.cid, "setStyle", ["https://tiles.test/night.json"]);
     ask(handle.cid, "getZoom");
 
     handle.wrapper.remove();

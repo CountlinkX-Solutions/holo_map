@@ -243,9 +243,15 @@ HoloMap.Runtime.call("explorer", "setRenderWorldCopies", [false])
 ```
 
 It queues against style readiness like everything else, but it does not
-normalise its arguments. They are passed to MapLibre as given, and whatever
-the method returns is discarded. Use `HoloMap.API.request/4` for a method
-whose answer you need.
+normalise its arguments, and whatever the method returns is discarded. Use
+`HoloMap.API.request/4` for a method whose answer you need.
+
+The arguments cross into the browser as JSON, as every `HoloMap.API` call's
+do. An atom arrives as its name, so `:top` reaches MapLibre as `"top"` rather
+than as the browser's `window.top`, which Hologram's interop would make of it.
+A tuple arrives as a list and `nil` as `null`. A struct, a function or a pid
+raises `ArgumentError`: a JavaScript object, such as an image element, belongs
+in your own JavaScript, through the map `window.HoloMap.map(cid)` returns.
 
 ## From JavaScript
 
