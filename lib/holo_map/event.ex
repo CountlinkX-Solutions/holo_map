@@ -47,6 +47,13 @@ defmodule HoloMap.Event do
   An event the runtime filters out, such as a camera move it made itself,
   is neither dispatched nor counted.
 
+  `HoloMap.Map`'s camera events that MapLibre fires on every frame of a
+  move, `on_move`, `on_zoom`, `on_rotate`, `on_pitch`, `on_roll` and
+  `on_drag`, and `on_render`, which it fires on every frame it draws, are
+  throttled to 100 ms unless the handler names a `throttle` or a `debounce`
+  of its own. Every other event prop dispatches every event unless its
+  handler asks otherwise.
+
   ## Why the default target is the page
 
   Hologram defaults an event binding to the closest enclosing *stateful*

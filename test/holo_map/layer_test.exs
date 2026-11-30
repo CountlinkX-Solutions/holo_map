@@ -165,6 +165,30 @@ defmodule HoloMap.LayerTest do
       assert events["click"]["action"] == "picked"
     end
 
+    test "listens for mouseover, mouseout and touchcancel" do
+      html =
+        render_def(HoloMap.Layer.Circle,
+          id: "l",
+          source: "s",
+          on_mouse_over: :over,
+          on_mouse_out: :out,
+          on_touch_cancel: %{action: :cancelled, throttle: 50}
+        )
+
+      events = events_for(html, "l")
+
+      assert Map.keys(events) |> Enum.sort() == ["mouseout", "mouseover", "touchcancel"]
+      assert events["mouseover"]["action"] == "over"
+      assert events["mouseout"]["action"] == "out"
+
+      assert events["touchcancel"] == %{
+               "action" => "cancelled",
+               "target" => "page",
+               "params" => %{},
+               "throttle" => 50
+             }
+    end
+
     # The runtime expands a clicked cluster itself, with no round trip, so the
     # switch travels with the layer's events and a change to it rebinds them.
     test "asks the runtime to expand a clicked cluster, alongside on_click" do

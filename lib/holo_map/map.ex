@@ -267,25 +267,68 @@ defmodule HoloMap.Map do
 
   ### Event props
 
-  `on_load`, `on_click`, `on_dbl_click`, `on_context_menu`, `on_mouse_move`,
-  `on_move_start`, `on_move_end`, `on_zoom_end`, `on_rotate_end`,
-  `on_pitch_end`, `on_idle`, `on_error`, `on_projection_transition`.
+  Each listens for the MapLibre event of the same name: `on_dbl_click` for
+  `dblclick`, `on_source_data_loading` for `sourcedataloading`.
+
+  | Group | Props |
+  | ----- | ----- |
+  | Lifecycle | `on_load`, `on_idle`, `on_error`, `on_resize`, `on_webgl_context_lost`, `on_webgl_context_restored` |
+  | Loading | `on_data`, `on_data_loading`, `on_data_abort`, `on_source_data`, `on_source_data_loading`, `on_source_data_abort`, `on_style_data`, `on_style_image_missing` |
+  | Pointer | `on_click`, `on_dbl_click`, `on_context_menu`, `on_mouse_move`, `on_mouse_down`, `on_mouse_up`, `on_mouse_over`, `on_mouse_out`, `on_wheel`, `on_touch_start`, `on_touch_move`, `on_touch_end`, `on_touch_cancel`, `on_cooperative_gesture_prevented` |
+  | Camera | `on_move_start`, `on_move`, `on_move_end`, `on_zoom_start`, `on_zoom`, `on_zoom_end`, `on_rotate_start`, `on_rotate`, `on_rotate_end`, `on_pitch_start`, `on_pitch`, `on_pitch_end`, `on_roll_start`, `on_roll`, `on_roll_end`, `on_drag_start`, `on_drag`, `on_drag_end`, `on_box_zoom_start`, `on_box_zoom_end`, `on_box_zoom_cancel` |
+  | Rendering | `on_render`, `on_projection_transition`, `on_terrain` |
+
+  MapLibre fires `on_move`, `on_zoom`, `on_rotate`, `on_pitch`, `on_roll`
+  and `on_drag` on every frame of a move, and `on_render` on every frame it
+  draws. Their handlers are throttled to 100 ms unless they name a
+  `throttle` or a `debounce` of their own; the last event of a move always
+  arrives (see "Throttling and debouncing" in `HoloMap.Event`).
 
   ## Events
 
   Handlers receive a payload with `center`, `zoom`, `bearing`, `pitch` and
-  `bounds`, plus `lng_lat` and `point` for pointer events, `projection` for
-  `on_projection_transition`, and `error` for `on_error`: a map with the
-  `message`, plus the `status` and `url` of a failed request and the
-  `source_id` of a source's error when MapLibre reports them.
-  The one exception is a map MapLibre could not build, below.
+  `bounds`, plus:
+
+    * `lng_lat` and `point` for the mouse and touch events, where the
+      pointer is, or the centre of the touches.
+    * `error` for `on_error`: a map with the `message`, plus the `status`
+      and `url` of a failed request and the `source_id` of a source's error
+      when MapLibre reports them. The one exception is a map MapLibre could
+      not build, below.
+    * `projection` for `on_projection_transition`.
+    * `data_type` for the loading events, `"source"` or `"style"`, and for a
+      source's, `source_id`, `is_source_loaded`, whether the source has no
+      request left outstanding, and `source_data_type`: `"metadata"`,
+      `"content"`, `"visibility"`, `"idle"`, or `nil` for a tile.
+    * `id` for `on_style_image_missing`: the image a layer asked for that
+      neither the style's sprite nor a `HoloMap.Image` holds.
+    * `gesture_type` for `on_cooperative_gesture_prevented`: `"wheel_zoom"`
+      or `"touch_pan"`.
+    * `terrain` for `on_terrain`: `%{source: id, exaggeration: number}`, or
+      `nil` when terrain is taken away.
 
       def action(:map_moved, params, component) do
         put_state(component, :bounds, params.bounds)
       end
 
-  See `HoloMap.Event` for the handler syntax and the [Events
-  guide](events.html) for the full payload reference.
+  A loading state per source, from `on_source_data_loading` and
+  `on_source_data`:
+
+      def action(:source_loading, %{source_id: id}, component) do
+        put_state(component, :loading, Map.put(component.state.loading, id, true))
+      end
+
+      def action(:source_progress, %{source_id: id, is_source_loaded: true}, component) do
+        put_state(component, :loading, Map.delete(component.state.loading, id))
+      end
+
+      def action(:source_progress, _params, component), do: component
+
+  A camera move the runtime makes for a camera prop is not reported, by any
+  of the camera events. `on_terrain` reports every terrain MapLibre puts in
+  place, `HoloMap.Terrain`'s included, as `on_projection_transition` reports
+  the `projection` prop's. See `HoloMap.Event` for the handler syntax and the
+  [Events guide](events.html) for the full payload reference.
 
   ## A map MapLibre cannot build
 
@@ -434,6 +477,48 @@ defmodule HoloMap.Map do
   prop :on_error, :any, default: nil
   prop :on_projection_transition, :any, default: nil
 
+  prop :on_data, :any, default: nil
+  prop :on_data_loading, :any, default: nil
+  prop :on_data_abort, :any, default: nil
+  prop :on_source_data, :any, default: nil
+  prop :on_source_data_loading, :any, default: nil
+  prop :on_source_data_abort, :any, default: nil
+  prop :on_style_data, :any, default: nil
+  prop :on_style_image_missing, :any, default: nil
+  prop :on_webgl_context_lost, :any, default: nil
+  prop :on_webgl_context_restored, :any, default: nil
+  prop :on_cooperative_gesture_prevented, :any, default: nil
+  prop :on_resize, :any, default: nil
+  prop :on_terrain, :any, default: nil
+
+  prop :on_drag_start, :any, default: nil
+  prop :on_drag_end, :any, default: nil
+  prop :on_zoom_start, :any, default: nil
+  prop :on_rotate_start, :any, default: nil
+  prop :on_pitch_start, :any, default: nil
+  prop :on_roll_start, :any, default: nil
+  prop :on_roll_end, :any, default: nil
+  prop :on_box_zoom_start, :any, default: nil
+  prop :on_box_zoom_end, :any, default: nil
+  prop :on_box_zoom_cancel, :any, default: nil
+  prop :on_wheel, :any, default: nil
+  prop :on_mouse_down, :any, default: nil
+  prop :on_mouse_up, :any, default: nil
+  prop :on_mouse_over, :any, default: nil
+  prop :on_mouse_out, :any, default: nil
+  prop :on_touch_start, :any, default: nil
+  prop :on_touch_end, :any, default: nil
+  prop :on_touch_move, :any, default: nil
+  prop :on_touch_cancel, :any, default: nil
+
+  prop :on_move, :any, default: nil
+  prop :on_zoom, :any, default: nil
+  prop :on_rotate, :any, default: nil
+  prop :on_pitch, :any, default: nil
+  prop :on_roll, :any, default: nil
+  prop :on_drag, :any, default: nil
+  prop :on_render, :any, default: nil
+
   @impl Hologram.Component
   def init(props, component, server) do
     {mount(props, component), server}
@@ -509,7 +594,7 @@ defmodule HoloMap.Map do
             projection: @projection,
             options: @options
           })}
-          data-hm-events={HoloMap.Def.events(
+          data-hm-events={HoloMap.Map.__events__(
             load: @on_load,
             click: @on_click,
             dblclick: @on_dbl_click,
@@ -522,7 +607,46 @@ defmodule HoloMap.Map do
             pitchend: @on_pitch_end,
             idle: @on_idle,
             error: @on_error,
-            projectiontransition: @on_projection_transition
+            projectiontransition: @on_projection_transition,
+            data: @on_data,
+            dataloading: @on_data_loading,
+            dataabort: @on_data_abort,
+            sourcedata: @on_source_data,
+            sourcedataloading: @on_source_data_loading,
+            sourcedataabort: @on_source_data_abort,
+            styledata: @on_style_data,
+            styleimagemissing: @on_style_image_missing,
+            webglcontextlost: @on_webgl_context_lost,
+            webglcontextrestored: @on_webgl_context_restored,
+            cooperativegestureprevented: @on_cooperative_gesture_prevented,
+            resize: @on_resize,
+            terrain: @on_terrain,
+            dragstart: @on_drag_start,
+            dragend: @on_drag_end,
+            zoomstart: @on_zoom_start,
+            rotatestart: @on_rotate_start,
+            pitchstart: @on_pitch_start,
+            rollstart: @on_roll_start,
+            rollend: @on_roll_end,
+            boxzoomstart: @on_box_zoom_start,
+            boxzoomend: @on_box_zoom_end,
+            boxzoomcancel: @on_box_zoom_cancel,
+            wheel: @on_wheel,
+            mousedown: @on_mouse_down,
+            mouseup: @on_mouse_up,
+            mouseover: @on_mouse_over,
+            mouseout: @on_mouse_out,
+            touchstart: @on_touch_start,
+            touchend: @on_touch_end,
+            touchmove: @on_touch_move,
+            touchcancel: @on_touch_cancel,
+            move: @on_move,
+            zoom: @on_zoom,
+            rotate: @on_rotate,
+            pitch: @on_pitch,
+            roll: @on_roll,
+            drag: @on_drag,
+            render: @on_render
           )}
         ></div>
         <slot />
@@ -530,6 +654,31 @@ defmodule HoloMap.Map do
     </div>
     """
   end
+
+  # The events MapLibre fires on every frame of a camera move, and on every
+  # frame it renders. Their handlers are throttled to this many milliseconds
+  # unless they name a throttle or a debounce of their own.
+  @per_frame_events ~w(move zoom rotate pitch roll drag render)
+  @per_frame_throttle 100
+
+  @doc false
+  @spec __events__(keyword()) :: String.t()
+  def __events__(pairs) do
+    pairs
+    |> Def.handlers()
+    |> Map.new(fn {name, handler} -> {name, default_throttle(name, handler)} end)
+    |> HoloMap.JSON.encode()
+  end
+
+  defp default_throttle(name, handler) when name in @per_frame_events do
+    if Map.has_key?(handler, "throttle") or Map.has_key?(handler, "debounce") do
+      handler
+    else
+      Map.put(handler, "throttle", @per_frame_throttle)
+    end
+  end
+
+  defp default_throttle(_name, handler), do: handler
 
   @doc false
   @spec canvas_style(String.t() | nil, String.t() | nil) :: String.t() | nil

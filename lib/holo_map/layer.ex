@@ -47,8 +47,10 @@ defmodule HoloMap.Layer do
   ## Events
 
   `on_click`, `on_dbl_click`, `on_context_menu`, `on_mouse_enter`,
-  `on_mouse_leave`, `on_mouse_move`, `on_mouse_down`, `on_mouse_up`,
-  `on_touch_start`, `on_touch_end`.
+  `on_mouse_leave`, `on_mouse_over`, `on_mouse_out`, `on_mouse_move`,
+  `on_mouse_down`, `on_mouse_up`, `on_touch_start`, `on_touch_end`,
+  `on_touch_cancel`. In MapLibre GL JS 6, `on_mouse_over` fires as
+  `on_mouse_enter` does, and `on_mouse_out` as `on_mouse_leave`.
 
   Handlers receive `layer`, `lng_lat`, `point` and `features`, which holds the features
   under the pointer, each with `id`, `source`, `source_layer`, `properties` and

@@ -263,6 +263,93 @@ defmodule HoloMap.MapTest do
     test "emits an empty object when no handler is set" do
       assert events_for(render(HoloMap.Map, cid: "m", style: "s.json"), "map") == %{}
     end
+
+    # Each prop and the MapLibre event (MapEventType in src/ui/events.ts) it
+    # listens for.
+    @new_events [
+      on_data: "data",
+      on_data_loading: "dataloading",
+      on_data_abort: "dataabort",
+      on_source_data: "sourcedata",
+      on_source_data_loading: "sourcedataloading",
+      on_source_data_abort: "sourcedataabort",
+      on_style_data: "styledata",
+      on_style_image_missing: "styleimagemissing",
+      on_webgl_context_lost: "webglcontextlost",
+      on_webgl_context_restored: "webglcontextrestored",
+      on_cooperative_gesture_prevented: "cooperativegestureprevented",
+      on_resize: "resize",
+      on_terrain: "terrain",
+      on_drag_start: "dragstart",
+      on_drag_end: "dragend",
+      on_zoom_start: "zoomstart",
+      on_rotate_start: "rotatestart",
+      on_pitch_start: "pitchstart",
+      on_roll_start: "rollstart",
+      on_roll_end: "rollend",
+      on_box_zoom_start: "boxzoomstart",
+      on_box_zoom_end: "boxzoomend",
+      on_box_zoom_cancel: "boxzoomcancel",
+      on_wheel: "wheel",
+      on_mouse_down: "mousedown",
+      on_mouse_up: "mouseup",
+      on_mouse_over: "mouseover",
+      on_mouse_out: "mouseout",
+      on_touch_start: "touchstart",
+      on_touch_end: "touchend",
+      on_touch_move: "touchmove",
+      on_touch_cancel: "touchcancel",
+      on_move: "move",
+      on_zoom: "zoom",
+      on_rotate: "rotate",
+      on_pitch: "pitch",
+      on_roll: "roll",
+      on_drag: "drag",
+      on_render: "render"
+    ]
+
+    test "names each event prop's MapLibre event" do
+      props = for {prop, event} <- @new_events, do: {prop, String.to_atom("heard_" <> event)}
+      events = events_for(render(HoloMap.Map, [cid: "m", style: "s.json"] ++ props), "map")
+
+      for {_prop, event} <- @new_events do
+        assert events[event]["action"] == "heard_" <> event, "#{event} is not encoded"
+      end
+
+      assert map_size(events) == length(@new_events)
+    end
+
+    # MapLibre fires them on every frame of a move, or of a render.
+    test "throttles the per-frame events to 100 ms unless the handler names a limit" do
+      per_frame = ~w(move zoom rotate pitch roll drag render)
+
+      props =
+        for {prop, event} <- @new_events, event in per_frame, do: {prop, :heard}
+
+      events = events_for(render(HoloMap.Map, [cid: "m", style: "s.json"] ++ props), "map")
+
+      for event <- per_frame do
+        assert events[event]["throttle"] == 100, "#{event} is not throttled"
+      end
+
+      html =
+        render(HoloMap.Map,
+          cid: "m",
+          style: "s.json",
+          on_move: %{action: :moving, throttle: 0},
+          on_zoom: %{action: :zooming, debounce: 250},
+          on_mouse_move: :pointer,
+          on_touch_move: :touch
+        )
+
+      events = events_for(html, "map")
+
+      assert events["move"]["throttle"] == 0
+      assert events["zoom"]["debounce"] == 250
+      refute Map.has_key?(events["zoom"], "throttle")
+      refute Map.has_key?(events["mousemove"], "throttle")
+      refute Map.has_key?(events["touchmove"], "throttle")
+    end
   end
 
   describe "lifecycle" do
