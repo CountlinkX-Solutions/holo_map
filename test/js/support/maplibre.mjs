@@ -39,6 +39,13 @@ export const maps = [];
 // The source types with setTiles and setUrl.
 const TILED_SOURCES = ["vector", "raster", "raster-dem"];
 
+// The light's properties, and the transitions of those that move to a new
+// value over time (light in the style spec's src/reference/v8.json).
+const LIGHT_PROPERTIES = [
+  "anchor",
+  ...["position", "color", "intensity"].flatMap((name) => [name, `${name}-transition`]),
+];
+
 export let workerUrl = null;
 
 export function setWorkerUrl(url) {
@@ -302,6 +309,9 @@ class FakeMap extends Evented {
     // The type the style object's projection was built from, a name or an
     // expression, or null while a new style object has none.
     this.projection = null;
+    // The properties the style object's light has set, or null while a new
+    // style object has no light (light in src/style/style.ts).
+    this.light = null;
     // Whether the map has a style object, loaded or not. setStyle diffs only
     // then (setStyle in src/ui/map.ts).
     this.hasStyle = Boolean(options.style);
@@ -573,6 +583,7 @@ class FakeMap extends Evented {
 
     this.stylesheet = { ...next };
     this.styleLoaded = true;
+    this.light = withoutUndefined({ ...next.light });
     this.setGlobalState(next.state ?? null);
     this.putProjection(next.projection?.type || "mercator");
     this.sources = new Map(
@@ -652,6 +663,7 @@ class FakeMap extends Evented {
     this.globalState = {};
     this.styleInitialGlobalState = globalState ?? {};
     this.projection = null;
+    this.light = null;
   }
 
   // _lazyInitEmptyStyle in src/ui/map.ts: addSource, addLayer, addImage,
@@ -895,7 +907,13 @@ class FakeMap extends Evented {
       operations.push(() => this.useProjection(after.projection));
     }
 
-    ["font-faces", "transition", "light", "sky"].forEach((key) => {
+    // The diff hands the next style's light to setLight, which sets its
+    // properties over the light's.
+    if (!deepEqual(before.light, after.light)) {
+      operations.push(() => this.mergeLight(after.light));
+    }
+
+    ["font-faces", "transition", "sky"].forEach((key) => {
       if (!deepEqual(before[key], after[key])) {
         operations.push(() => {});
       }
@@ -1401,6 +1419,47 @@ class FakeMap extends Evented {
     return this.stylesheet ? this.stylesheet.sky : undefined;
   }
 
+  // --- light ---------------------------------------------------------------
+
+  // setLight in src/style/style.ts and src/style/light.ts: unless none of the
+  // properties given changes, the light validates them, and takes them over
+  // its own, keeping the others (setValues in src/style/properties.ts). A
+  // light it refuses changes nothing. MapLibre's light has no evented parent,
+  // so its errors reach no listener of the map, and Evented logs them. The
+  // stylesheet's `light`, which serialize() describes, stays the style's own.
+  // MapLibre then moves to the new light over the style's transition, which
+  // nothing here models.
+  setLight(light) {
+    this.record("setLight", light);
+    this.lazyInitEmptyStyle();
+    this.checkLoaded();
+    this.mergeLight(light);
+  }
+
+  getLight() {
+    this.loadedStylesheet();
+    return { ...this.light };
+  }
+
+  // What setLight does once the style has loaded, which the diff does too.
+  // An undefined light has no property to set.
+  mergeLight(light) {
+    const given = light || {};
+
+    if (Object.keys(given).every((key) => deepEqual(given[key], this.light[key]))) {
+      return;
+    }
+
+    const errors = lightErrors(given);
+
+    if (errors.length > 0) {
+      errors.forEach((message) => console.error(new Error(message)));
+      return;
+    }
+
+    this.light = { ...this.light, ...given };
+  }
+
   // --- sprites, glyphs and font faces --------------------------------------
 
   // addSprite and removeSprite in src/style/style.ts: the stylesheet's sprite
@@ -1633,6 +1692,7 @@ class FakeMap extends Evented {
     this.images = new Map();
     this.globalState = {};
     this.projection = null;
+    this.light = null;
     this.stylesheet = null;
 
     if (this.styleRequest && !this.styleRequest.diff) {
@@ -2261,6 +2321,23 @@ function sameLayer(a, b) {
   const { metadata: _a, ...left } = serializeLayer(a);
   const { metadata: _b, ...right } = serializeLayer(b);
   return deepEqual(left, right);
+}
+
+// What the style spec's validateLight (src/validate/validate_light.ts) says
+// of a light naming a property the light does not have, or an anchor that is
+// neither of the two.
+function lightErrors(light) {
+  return Object.entries(light).flatMap(([key, value]) => {
+    if (!LIGHT_PROPERTIES.includes(key)) {
+      return [`${key}: unknown property "${key}"`];
+    }
+
+    if (key === "anchor" && typeof value === "string" && !["map", "viewport"].includes(value)) {
+      return [`anchor: expected one of [map, viewport], ${JSON.stringify(value)} found`];
+    }
+
+    return [];
+  });
 }
 
 // A style's sprite as a list of {id, url} (coerceSpriteToArray in
