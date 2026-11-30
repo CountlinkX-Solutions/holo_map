@@ -14,7 +14,7 @@ import { chromium } from "playwright";
 const PAGES = [
   ["/basic", ["basic"]], ["/styles", ["styles"]], ["/state", ["state"]],
   ["/projection", ["projection"]], ["/geojson", ["cities"]],
-  ["/markers", ["markers", "symbols"]],
+  ["/markers", ["markers", "symbols"]], ["/controls", ["controls"]],
   ["/clustering", ["clusters"]], ["/vector", ["vector"]], ["/raster", ["raster"]],
   ["/heatmap", ["quakes"]], ["/terrain", ["relief", "user-relief"]],
   ["/extrusion", ["buildings", "blocks"]], ["/camera", ["camera", "stale"]],

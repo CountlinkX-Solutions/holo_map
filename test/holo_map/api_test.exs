@@ -399,6 +399,14 @@ defmodule HoloMap.APITest do
     end
   end
 
+  describe "trigger_geolocate/1" do
+    # The browser runtime finds the map's geolocate control and triggers it
+    # (see test/js/controls.test.mjs).
+    test "is a call with no arguments" do
+      assert API.trigger_geolocate("explorer") == :ok
+    end
+  end
+
   describe "get_cluster_leaves/4" do
     test "asks the source for a page of the cluster's points, as many as :limit" do
       assert API.__get_cluster_leaves__("stops", 4012, reply: :found) ==

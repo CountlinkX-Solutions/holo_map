@@ -81,7 +81,15 @@ to an expression and back to a real globe with no style reload, a click on
 `HoloMap.Control.Globe`, a diffed style declaring its own projection that the
 prop wins over, the style's own projection once the prop is taken away, and
 two styles built from scratch, with `on_projection_transition` reporting
-each projection the map ends up with exactly once;
+each projection the map ends up with exactly once; the geolocate control
+answering `HoloMap.API.trigger_geolocate/1` in a context with a mocked
+position, where `on_track_start` and `on_geolocate` must carry that
+position, the camera must move to it zoomed to its accuracy, a new position
+must be reported while following, a click on the button must report
+`on_track_end`, a `zoom_to_user_accuracy` change must rebuild the control
+with its events still arriving and the zoom kept, and in a context refused
+the permission `on_error` must carry code 1 and the browser's message; the
+fullscreen button reporting `on_enter` and `on_exit`;
 `HoloMap.API.fly_to/2`; teardown releasing the WebGL context; and, in a
 Chromium started without WebGL, a map MapLibre cannot build reporting it
 through `on_error`, each of two maps on a page reporting its own failure, and
@@ -99,7 +107,7 @@ calculation: Tailwind v4 emits `oklch()`, which a hand-written luminance
 formula parses into nonsense. Two hand-rolled attempts here produced
 contradictory numbers before axe-core gave the real answer.
 
-`navigation.mjs` runs fifteen page transitions in a row, asserting zero
+`navigation.mjs` runs sixteen page transitions in a row, asserting zero
 uncaught errors and exactly one live map and one canvas at the end.
 
 That second file exists because of two bugs that only appear when navigating.

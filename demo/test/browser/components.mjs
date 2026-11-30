@@ -869,6 +869,112 @@ await step("projection: styles built from scratch", async () => {
     `${s.rebuilds} built, ${s.type}, ${s.status}`);
 });
 
+// --- controls: geolocation and fullscreen reported as actions ---------------
+// The browser's geolocation is Playwright's: a context granted the permission
+// answers with the position it was given, and one that was not refuses. The
+// page logs each event it receives, newest first, and shows the position.
+const SANTIAGO = { longitude: -70.69, latitude: 19.45, accuracy: 25 };
+const located = await browser.newContext({
+  viewport: { width: 1280, height: 900 }, geolocation: SANTIAGO, permissions: ["geolocation"],
+});
+const controlsPage = await located.newPage();
+controlsPage.on("console", (m) => { if (m.type() === "error") consoleErrors.push("controls: " + m.text()); });
+controlsPage.on("pageerror", (e) => consoleErrors.push("controls pageerror: " + e.message));
+
+const controlsLog = () => controlsPage.locator(".log").innerText();
+const controlsCamera = () => controlsPage.evaluate(() => {
+  const map = window.HoloMap.map("controls");
+  return { lng: map.getCenter().lng, lat: map.getCenter().lat, zoom: map.getZoom(), moving: map.isMoving() };
+});
+const logReads = (pattern) => controlsPage.waitForFunction(
+  (source) => new RegExp(source).test(document.querySelector(".log").innerText), pattern.source,
+  { timeout: 15000 });
+const settled = () => controlsPage.waitForFunction(
+  () => !window.HoloMap.map("controls").isMoving(), null, { timeout: 15000 });
+const near = (camera, { longitude, latitude }) =>
+  Math.abs(camera.lng - longitude) < 0.01 && Math.abs(camera.lat - latitude) < 0.01;
+
+await step("controls: geolocation from an action", async () => {
+  await controlsPage.goto(`${BASE}/controls`, { waitUntil: "domcontentloaded" });
+  await controlsPage.waitForFunction(() => window.HoloMap?.map("controls")?.isStyleLoaded(), null,
+    { timeout: 20000 });
+
+  await controlsPage.getByRole("button", { name: "Locate me" }).click();
+  await logReads(/geolocate · -70\.69, 19\.45 ±25 m\ntrack start/);
+  await settled();
+  await controlsPage.waitForTimeout(500);
+  const camera = await controlsCamera();
+  const status = await controlsPage.locator(".controls-status").innerText();
+  record("controls: trigger_geolocate started following and on_geolocate carried the mocked position",
+    status.includes("Position: -70.69, 19.45 ±25 m") && status.includes("Following: yes"), status);
+  record("controls: the control moved the camera to the position, zoomed to its accuracy",
+    near(camera, SANTIAGO) && camera.zoom > 12, JSON.stringify(camera));
+
+  // A watch reports each new position.
+  await located.setGeolocation({ longitude: -70.7, latitude: 19.46, accuracy: 40 });
+  await logReads(/^geolocate · -70\.7, 19\.46 ±40 m/);
+  record("controls: a new position while following was reported again", true);
+});
+
+await step("controls: the button stops following", async () => {
+  await controlsPage.locator("button.maplibregl-ctrl-geolocate").click();
+  await logReads(/^track end/);
+  const status = await controlsPage.locator(".controls-status").innerText();
+  record("controls: a click on the geolocate button reported on_track_end", status.includes("Following: no"),
+    status);
+});
+
+await step("controls: a prop change rebuilds the control, and its events still arrive", async () => {
+  await controlsPage.evaluate(() => {
+    document.querySelector("button.maplibregl-ctrl-geolocate").dataset.probe = "before";
+  });
+  await controlsPage.getByRole("button", { name: "Stop zooming to the accuracy" }).click();
+  await controlsPage.waitForFunction(() => {
+    const button = document.querySelector("button.maplibregl-ctrl-geolocate");
+    return button && !button.dataset.probe && !button.disabled;
+  }, null, { timeout: 10000 });
+
+  await controlsPage.evaluate(() => window.HoloMap.map("controls").jumpTo({ zoom: 6 }));
+  const before = (await controlsLog()).split("\n").length;
+  await located.setGeolocation(SANTIAGO);
+  await controlsPage.getByRole("button", { name: "Locate me" }).click();
+  await logReads(/^geolocate · -70\.69, 19\.45 ±25 m\ntrack start/);
+  await settled();
+  await controlsPage.waitForTimeout(500);
+  const camera = await controlsCamera();
+  const after = (await controlsLog()).split("\n").length;
+  record("controls: the rebuilt control reported on_track_start and on_geolocate",
+    after === before + 2, `${before} -> ${after} entries`);
+  record("controls: zoom_to_user_accuracy={false} moved the centre and kept the zoom",
+    near(camera, SANTIAGO) && Math.abs(camera.zoom - 6) < 0.01, JSON.stringify(camera));
+});
+
+await step("controls: fullscreen", async () => {
+  await controlsPage.locator("button.maplibregl-ctrl-fullscreen").click();
+  await logReads(/^fullscreen enter/);
+  const entered = await controlsPage.evaluate(() =>
+    document.fullscreenElement === document.getElementById("hm--controls"));
+  await controlsPage.locator("button.maplibregl-ctrl-shrink").click();
+  await logReads(/^fullscreen exit/);
+  const left = await controlsPage.evaluate(() => document.fullscreenElement === null);
+  record("controls: the fullscreen button reported on_enter, then on_exit",
+    entered && left, `entered ${entered}, left ${left}`);
+});
+await located.close();
+
+await step("controls: a refused permission", async () => {
+  const refused = await browser.newContext({ viewport: { width: 1280, height: 900 }, geolocation: SANTIAGO });
+  const refusedPage = await refused.newPage();
+  await refusedPage.goto(`${BASE}/controls`, { waitUntil: "domcontentloaded" });
+  await refusedPage.waitForFunction(() => window.HoloMap?.map("controls")?.isStyleLoaded(), null,
+    { timeout: 20000 });
+  await refusedPage.getByRole("button", { name: "Locate me" }).click();
+  const notice = await refusedPage.getByRole("alert").innerText({ timeout: 15000 });
+  record("controls: a refused permission reached on_error with code 1 and the browser's message",
+    notice.includes("(code 1)") && /denied/i.test(notice), notice);
+  await refused.close();
+});
+
 // --- teardown: navigating away must dispose the WebGL context ---------------
 await page.goto(`${BASE}/basic`, { waitUntil: "domcontentloaded" });
 await waitForMap("basic");

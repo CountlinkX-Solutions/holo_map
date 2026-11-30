@@ -67,6 +67,68 @@ defmodule HoloMap.ControlTest do
     end
   end
 
+  test "geolocate carries zoom_to_user_accuracy, a bare attribute meaning true" do
+    for {value, sent} <- [{true, true}, {"", true}, {false, false}] do
+      html = render_def(HoloMap.Control.Geolocate, zoom_to_user_accuracy: value)
+
+      assert spec_for(html, "control:geolocate:top-right")["zoomToUserAccuracy"] == sent
+    end
+
+    spec = spec_for(render_def(HoloMap.Control.Geolocate, []), "control:geolocate:top-right")
+    refute Map.has_key?(spec, "zoomToUserAccuracy")
+  end
+
+  # The events go in data-hm-events, apart from the spec, so a change to a
+  # handler alone rebinds the listeners without rebuilding the control.
+  test "geolocate names each of its MapLibre events after its handler prop" do
+    html =
+      render_def(HoloMap.Control.Geolocate,
+        on_geolocate: :located,
+        on_error: :failed,
+        on_out_of_max_bounds: :outside,
+        on_track_start: :tracking,
+        on_track_end: :stopped,
+        on_user_location_focus: :focused,
+        on_user_location_lost_focus: %{action: :unfocused, target: "sidebar"}
+      )
+
+    events = events_for(html, "control:geolocate:top-right")
+
+    assert events["geolocate"] == %{"action" => "located", "target" => "page", "params" => %{}}
+    assert events["error"]["action"] == "failed"
+    assert events["outofmaxbounds"]["action"] == "outside"
+    assert events["trackuserlocationstart"]["action"] == "tracking"
+    assert events["trackuserlocationend"]["action"] == "stopped"
+    assert events["userlocationfocus"]["action"] == "focused"
+
+    assert events["userlocationlostfocus"] == %{
+             "action" => "unfocused",
+             "target" => "sidebar",
+             "params" => %{}
+           }
+
+    assert map_size(events) == 7
+    refute Map.has_key?(spec_for(html, "control:geolocate:top-right"), "geolocate")
+  end
+
+  test "fullscreen reports entering and leaving as fullscreenstart and fullscreenend" do
+    html = render_def(HoloMap.Control.Fullscreen, on_enter: :entered, on_exit: :left)
+
+    assert events_for(html, "control:fullscreen:top-right") == %{
+             "fullscreenstart" => %{"action" => "entered", "target" => "page", "params" => %{}},
+             "fullscreenend" => %{"action" => "left", "target" => "page", "params" => %{}}
+           }
+  end
+
+  test "a control without handlers renders no events" do
+    for {control, key} <- [
+          {HoloMap.Control.Geolocate, "control:geolocate:top-right"},
+          {HoloMap.Control.Fullscreen, "control:fullscreen:top-right"}
+        ] do
+      assert events_for(render_def(control, []), key) == %{}
+    end
+  end
+
   test "attribution carries compact and custom credits" do
     html =
       render_def(HoloMap.Control.Attribution,

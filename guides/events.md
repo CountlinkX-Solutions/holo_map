@@ -208,6 +208,46 @@ the cursor. Prefer `on_drag_end` when only the final position matters, since the
 no reason to re-render on every frame for a value nothing reads until the drag
 ends.
 
+### Control events
+
+`HoloMap.Control.Geolocate`: `on_geolocate`, `on_error`,
+`on_out_of_max_bounds`, `on_track_start`, `on_track_end`,
+`on_user_location_focus`, `on_user_location_lost_focus`.
+
+`on_geolocate` and `on_out_of_max_bounds` receive the browser's position:
+
+| Key | Type | Notes |
+| --- | ---- | ----- |
+| `coords` | map | `longitude`, `latitude` and `accuracy`, in degrees and metres, and `altitude`, `altitude_accuracy`, `heading` and `speed`, each `nil` when the device does not give it |
+| `timestamp` | number | When the position was taken, in milliseconds since the Unix epoch |
+
+`on_error` receives the `code` and `message` of the browser's error: `1` for
+permission denied, `2` for a position unavailable, `3` for a timeout. The
+tracking events carry no payload.
+
+```elixir
+<HoloMap.Control.Geolocate track_user_location
+  on_geolocate={:user_located}
+  on_error={:location_failed} />
+
+def action(:user_located, %{coords: %{longitude: lng, latitude: lat}}, component) do
+  put_state(component, :user, {lng, lat})
+end
+
+def action(:location_failed, %{code: 1}, component) do
+  put_state(component, :notice, "Location access was denied.")
+end
+```
+
+`HoloMap.API.trigger_geolocate/1` asks for the position from an action, as a
+click on the button does, and the answer arrives through the same events.
+
+`HoloMap.Control.Fullscreen`: `on_enter` and `on_exit`, with no payload.
+
+A change to a control's handlers alone keeps the control and moves its
+listeners. A change to any other prop rebuilds the control, and its
+listeners move to the new one.
+
 ## Hover styling
 
 The usual pattern needs feature ids, which GeoJSON features often lack. Set

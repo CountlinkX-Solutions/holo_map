@@ -37,6 +37,11 @@ defmodule HoloMap.Control do
   removes and re-adds the control, which keeps its place in its corner. That is
   invisible for the built-ins here, but it does mean a control is not the place
   to put a rapidly changing value.
+
+  An event handler is not part of that. `HoloMap.Control.Geolocate` and
+  `HoloMap.Control.Fullscreen` report their events (see each module), and a
+  change to a handler alone moves the listeners and leaves the control as it
+  is. A control rebuilt for any other prop has its listeners moved to it.
   """
 
   @positions ~w(top-left top-right bottom-left bottom-right)

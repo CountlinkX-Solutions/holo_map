@@ -79,6 +79,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   type as the prop takes it. A style the prop replaces the projection of
   reports only the prop's, so writing the payload back into state never
   echoes.
+- `HoloMap.Control.Geolocate` reports its events: `on_geolocate` with the
+  browser's position, as `coords` (`longitude`, `latitude`, `accuracy`,
+  `altitude`, `altitude_accuracy`, `heading`, `speed`) and `timestamp`,
+  `on_error` with the error's `code` and `message`, `on_out_of_max_bounds`
+  with the position outside the map's `max_bounds`, and `on_track_start`,
+  `on_track_end`, `on_user_location_focus` and `on_user_location_lost_focus`
+  with no payload. `HoloMap.Control.Fullscreen` reports `on_enter` and
+  `on_exit`. A change to a control's handlers alone keeps the control, still
+  following the user if it was, and a control rebuilt for another prop has
+  its listeners moved to it. MapLibre GL JS 6.20.0 fires the geolocate
+  control's events without the position's or the error's fields, which
+  browsers keep on the prototype; the browser runtime reads them from what
+  the control was handed, so the payloads are the same on 6.19.0 and 6.20.0.
+- `HoloMap.Control.Geolocate` takes `zoom_to_user_accuracy`: `false` keeps
+  the zoom when the camera moves to the user.
+- `HoloMap.API.trigger_geolocate/1` asks for the user's position from an
+  action, as a click on the map's geolocate button does; the answer arrives
+  through the control's events. A map with no geolocate control logs a
+  console warning, and one with several triggers the first declared, with a
+  warning.
 
 ### Fixed
 

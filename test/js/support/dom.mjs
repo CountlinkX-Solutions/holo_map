@@ -432,6 +432,40 @@ export function installDOM() {
   return document;
 }
 
+// What the browser's Geolocation API answers with: a GeolocationPosition,
+// with its GeolocationCoordinates, and a GeolocationPositionError. Each holds
+// its fields as accessors on its prototype, as Web IDL attributes are, so the
+// object has no field of its own: Object.keys finds none of them, and
+// for...in finds them all.
+export function geolocationPosition({ coords, timestamp }) {
+  const fields = {
+    latitude: null,
+    longitude: null,
+    altitude: null,
+    accuracy: null,
+    altitudeAccuracy: null,
+    heading: null,
+    speed: null,
+    ...coords,
+  };
+
+  return withAccessors({ coords: withAccessors(fields), timestamp });
+}
+
+export function geolocationPositionError(code, message) {
+  return withAccessors({ code, message });
+}
+
+function withAccessors(fields) {
+  const prototype = {};
+
+  Object.entries(fields).forEach(([name, value]) => {
+    Object.defineProperty(prototype, name, { get: () => value, enumerable: true });
+  });
+
+  return Object.create(prototype);
+}
+
 // Resolves once every pending mutation has been delivered and the work it
 // triggered has run.
 export function settle() {

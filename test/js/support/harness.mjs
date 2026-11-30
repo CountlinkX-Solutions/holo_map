@@ -10,7 +10,16 @@
 // with a dynamic import rather than a static one.
 
 import * as nodeModule from "node:module";
-import { discardFrames, installDOM, nextFrame, nextTask, pendingFrames, settle } from "./dom.mjs";
+import {
+  discardFrames,
+  geolocationPosition,
+  geolocationPositionError,
+  installDOM,
+  nextFrame,
+  nextTask,
+  pendingFrames,
+  settle,
+} from "./dom.mjs";
 
 if (typeof nodeModule.registerHooks !== "function") {
   throw new Error(
@@ -35,7 +44,14 @@ const document = installDOM();
 
 export const runtime = await import("../../../lib/holo_map/js/runtime.mjs");
 export const maplibre = await import("maplibre-gl");
-export { nextFrame, nextTask, pendingFrames, settle };
+export {
+  geolocationPosition,
+  geolocationPositionError,
+  nextFrame,
+  nextTask,
+  pendingFrames,
+  settle,
+};
 
 // Actions the runtime dispatched, as [action, target, params], newest last.
 export const dispatched = [];

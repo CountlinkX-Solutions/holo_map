@@ -30,6 +30,8 @@ defmodule Demo.HomePage do
      "A clustered source with separate cluster and single-point layers."},
     {Demo.MarkersPage, "Markers and popups",
      "Default pins, custom slot markup, dragging, and a popup driven by state."},
+    {Demo.ControlsPage, "Controls",
+     "The user's position and fullscreen reported as actions, and geolocation from an action."},
     {Demo.TerrainPage, "Terrain, hillshade and sky",
      "One elevation source driving 3D terrain, shaded relief and an atmosphere."},
     {Demo.ExtrusionPage, "3D extrusion",
