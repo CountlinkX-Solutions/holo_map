@@ -120,18 +120,20 @@ const asian = await drawn();
 record("vector: the imperative filter also narrowed rather than emptied",
   asian > 0 && asian < unfiltered, `${asian} drawn`);
 
-// A style swap wipes every source and layer; the reconciler must put back the
-// ones it owns once the new style loads.
+// MapLibre diffs the new style against the map, which on its own would take
+// off every source and layer the new style does not carry; the runtime
+// carries the ones it owns into the new style.
 await page.getByRole("button", { name: "Swap style (imperative)" }).click();
 await page.waitForTimeout(5000);
 record("vector: HoloMap.API.set_style replaced the style",
   (await inspect("vector", (map) => map.getStyle().layers.length)) > 3);
-record("vector: the reconciler re-declared its own layers after the swap",
+record("vector: the components' source and layers are on the map after the swap",
   await inspect("vector", (map) =>
     Boolean(map.getSource("demo") && map.getLayer("demo-fill") && map.getLayer("demo-outline"))));
 // The incoming style carries layers of its own. If an id collided, the
-// component would end up driving the style's layer instead of its own.
-record("vector: the re-declared layer is the component's, not the new style's",
+// component would end up driving the style's layer instead of its own. The
+// imperative amber set above is gone: the layer is back to its props.
+record("vector: the layer is the component's, back to its props, not the new style's",
   (await inspect("vector", (map) => map.getPaintProperty("demo-fill", "fill-color"))) === "#334155",
   String(await inspect("vector", (map) => map.getPaintProperty("demo-fill", "fill-color"))).slice(0, 40));
 

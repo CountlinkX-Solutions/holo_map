@@ -12,7 +12,8 @@ import { chromium } from "playwright";
 // have no queryable features, so a count says nothing about them; and a layer
 // below its own minzoom is meant to be empty.
 const PAGES = [
-  ["/basic", ["basic"]], ["/geojson", ["cities"]], ["/markers", ["markers", "symbols"]],
+  ["/basic", ["basic"]], ["/styles", ["styles"]], ["/geojson", ["cities"]],
+  ["/markers", ["markers", "symbols"]],
   ["/clustering", ["clusters"]], ["/vector", ["vector"]], ["/raster", ["raster"]],
   ["/heatmap", ["quakes"]], ["/terrain", ["relief", "user-relief"]],
   ["/extrusion", ["buildings", "blocks"]], ["/camera", ["camera", "stale"]],
