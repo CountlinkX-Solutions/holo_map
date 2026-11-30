@@ -39,7 +39,7 @@ $ sudo apt install inotify-tools     # Debian/Ubuntu
 def deps do
   [
     {:hologram, "~> 0.12.11"},
-    {:holo_map, "~> 0.1"}
+    {:holo_map, "~> 0.2"}
   ]
 end
 ```

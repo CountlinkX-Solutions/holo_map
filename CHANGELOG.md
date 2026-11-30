@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-30
+
 This release moves to Hologram 0.12 and MapLibre GL JS 6.19. The changes that
 can break an application that upgrades are marked **Breaking** below.
 
@@ -463,6 +465,7 @@ can break an application that upgrades are marked **Breaking** below.
 - Elixir 1.19+, OTP 28.1+, Hologram 0.11+
 - MapLibre GL JS 6.x, installed and served by the host application
 
-[Unreleased]: https://github.com/CountlinkX-Solutions/holo_map/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/CountlinkX-Solutions/holo_map/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/CountlinkX-Solutions/holo_map/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/CountlinkX-Solutions/holo_map/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/CountlinkX-Solutions/holo_map/releases/tag/v0.1.0

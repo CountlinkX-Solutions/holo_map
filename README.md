@@ -61,7 +61,7 @@ flickers, and there is no JavaScript in your application.
 
 ```elixir
 def deps do
-  [{:holo_map, "~> 0.1"}]
+  [{:holo_map, "~> 0.2"}]
 end
 ```
 
