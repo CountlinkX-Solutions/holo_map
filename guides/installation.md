@@ -126,6 +126,10 @@ or serve the file with headers that make browsers revalidate it, as the
 `ETag` and the `cache-control: public` without a `max-age` that `Plug.Static`
 sends by default do.
 
+MapLibre keeps one worker URL per page, so set the same `worker_url` on every
+map. A map that asks for another one runs on the page's worker, and `HoloMap`
+logs a warning in the browser console.
+
 MapLibre releases before 6.13.0 split the worker in two: it imports
 `maplibre-gl-shared.mjs` by relative path, so an application pinned to one of
 them copies that file too and serves it next to the worker. From 6.13.0 the

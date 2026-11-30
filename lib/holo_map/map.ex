@@ -50,6 +50,11 @@ defmodule HoloMap.Map do
   the file with headers that make browsers revalidate it, as `Plug.Static`'s
   default `ETag` without a `max-age` does.
 
+  MapLibre keeps one worker URL per page, and the first map to boot sets it. A
+  later map that asks for another one, its own `worker_url` or the default,
+  runs on the page's worker, and the browser runtime logs a warning once for
+  each other URL. Give every map on a page the same `worker_url`.
+
   ## Declarative camera versus animated camera
 
   `center`, `zoom`, `bearing` and `pitch` are state. Changing one jumps the

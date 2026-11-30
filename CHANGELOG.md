@@ -75,6 +75,13 @@ can break an application that upgrades are marked **Breaking** below.
   Refusing sourcemaps outside development still needs a plug placed before
   `plug Hologram.Router` in the endpoint.
 
+### Fixed
+
+- A map that asked for another `worker_url` than the first map on the page ran
+  on the first map's worker without a word, since MapLibre keeps one worker URL
+  per page. The browser runtime now warns, once for each other URL, naming the
+  map and both URLs. A map that sets no `worker_url` asks for the default.
+
 ## [0.1.1] - 2026-11-26
 
 ### Fixed
