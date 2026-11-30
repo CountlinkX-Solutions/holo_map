@@ -36,6 +36,9 @@
 // Every Map constructed, oldest first.
 export const maps = [];
 
+// The source types with setTiles and setUrl.
+const TILED_SOURCES = ["vector", "raster", "raster-dem"];
+
 export let workerUrl = null;
 
 export function setWorkerUrl(url) {
@@ -669,9 +672,17 @@ class FakeMap extends Evented {
     return this.layers.map((layer) => layer.id);
   }
 
-  // A GeoJSON source serializes with the data it has now, which setData
-  // changes (serialize in src/source/geojson_source.ts). Every other type
-  // modelled here serializes as it was given.
+  // A source keeps a copy of the spec it was given as its options (_options),
+  // which serialize() describes: a GeoJSON source with the data it has now,
+  // which setData changes (serialize in src/source/geojson_source.ts), every
+  // other type as its options are.
+  //
+  // A tiled source (vector, raster and raster-dem) has setTiles and setUrl,
+  // which change its options and keep the source and its layers; MapLibre
+  // then requests its tiles again. A GeoJSON source keeps its cluster options
+  // apart from its options, where setClusterOptions changes them and
+  // serialize() does not read them, starting from MapLibre's defaults: a
+  // radius of 50 and a maximum zoom one below the source's, 18 unless given.
   //
   // MapLibre keeps feature state with the source's tiles, so a source the
   // style builds again starts without it. A GeoJSON source hands its data
@@ -680,10 +691,11 @@ class FakeMap extends Evented {
   sourceObject(id, spec) {
     const source = {
       type: spec.type,
-      spec,
+      spec: { ...spec },
       data: spec.data,
       featureState: new Map(),
-      serialize: () => (spec.type === "geojson" ? { ...spec, data: source.data } : { ...spec }),
+      serialize: () =>
+        source.type === "geojson" ? { ...source.spec, data: source.data } : { ...source.spec },
       setData: (data) => {
         this.record("setData", id, data);
         source.data = data;
@@ -691,11 +703,51 @@ class FakeMap extends Evented {
       updateImage: (options) => this.record("updateImage", id, options),
     };
 
+    if (TILED_SOURCES.includes(spec.type)) {
+      source.setTiles = (tiles) => {
+        this.record("setTiles", id, tiles);
+        source.spec = { ...source.spec, tiles };
+        return source;
+      };
+
+      source.setUrl = (url) => {
+        this.record("setUrl", id, url);
+        source.spec = { ...source.spec, url };
+        return source;
+      };
+    }
+
     if (spec.type === "geojson") {
       source.getData = () =>
         source.data && typeof source.data === "object"
           ? Promise.resolve(source.data)
           : new Promise(() => {});
+
+      const maxzoom = spec.maxzoom ?? 18;
+      const clusterMaxZoom = (zoom) => (zoom ? Math.round(zoom) : maxzoom - 1);
+
+      source.clusterOptions = {
+        cluster: spec.cluster || false,
+        clusterRadius: spec.clusterRadius || 50,
+        clusterMaxZoom: clusterMaxZoom(spec.clusterMaxZoom),
+      };
+
+      source.getClusterOptions = () => ({ ...source.clusterOptions });
+
+      source.setClusterOptions = (options) => {
+        this.record("setClusterOptions", id, options);
+        source.clusterOptions.cluster = options.cluster;
+
+        if (options.clusterRadius !== undefined) {
+          source.clusterOptions.clusterRadius = options.clusterRadius;
+        }
+
+        if (options.clusterMaxZoom !== undefined) {
+          source.clusterOptions.clusterMaxZoom = clusterMaxZoom(options.clusterMaxZoom);
+        }
+
+        return Promise.resolve();
+      };
 
       Object.assign(source, clusterIndex(source));
     }
@@ -951,6 +1003,8 @@ class FakeMap extends Evented {
   }
 
   // A source id that is taken is thrown (addSource in src/style/style.ts).
+  // On a map built with `collectResourceTiming`, MapLibre writes it into the
+  // spec it is given before it builds the source.
   addSource(id, spec) {
     this.record("addSource", id, spec);
     this.lazyInitEmptyStyle();
@@ -958,6 +1012,10 @@ class FakeMap extends Evented {
 
     if (this.sources.has(id)) {
       throw new Error(`Source "${id}" already exists.`);
+    }
+
+    if (this.options.collectResourceTiming) {
+      spec.collectResourceTiming = true;
     }
 
     this.sources.set(id, this.sourceObject(id, spec));
@@ -2038,7 +2096,7 @@ function boundsOf(value) {
 // from the id: (id - number of points) % 32, a cluster or not. A source that
 // is not clustered answers null to each (TileIndex in src/tile-index.ts).
 function clusterIndex(source) {
-  const clustered = () => Boolean(source.spec.cluster);
+  const clustered = () => Boolean(source.clusterOptions.cluster);
   const points = () => (source.data && source.data.features ? source.data.features.length : 0);
 
   const cluster = (clusterId) => {
