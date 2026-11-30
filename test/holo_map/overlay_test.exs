@@ -73,8 +73,8 @@ defmodule HoloMap.OverlayTest do
     end
 
     test "nests popup html and options under a single key" do
-      # Passed as an expression, which is the only way raw HTML survives:
-      # Hologram escapes literal text attributes before a component sees them.
+      # Passed as an expression. Since Hologram 0.12 a literal attribute reaches
+      # the component unescaped as well.
       html =
         render_def(HoloMap.Marker,
           id: "m",
