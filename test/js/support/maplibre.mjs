@@ -6,10 +6,11 @@
 //
 // Every class records the calls the runtime makes and keeps just the state
 // those calls imply (the sources, the layer stack, images, the style's global
-// state, controls in their corners, the camera and its limits, markers and
-// popups on the map, a marker's popup and alignment, a popup's options and
-// classes), so a test can assert both on what was asked and on what a real
-// map would now hold. Nothing here renders, fetches or parses.
+// state and projection, controls in their corners, the camera and its
+// limits, markers and popups on the map, a marker's popup and alignment, a
+// popup's options and classes), so a test can assert both on what was asked
+// and on what a real map would now hold. Nothing here renders, fetches or
+// parses.
 //
 // MapLibre's events are driven by hand: `map.loadStyle()` plays a style
 // arriving, which either diffs it into the current style or loads it as a new
@@ -205,6 +206,10 @@ class Evented {
   }
 }
 
+// The projection names MapLibre builds a projection for
+// (createProjectionFromName in src/geo/projection/projection_factory.ts).
+const PROJECTIONS = ["mercator", "globe", "vertical-perspective"];
+
 // The camera limits MapLibre falls back to (src/ui/map.ts).
 const DEFAULT_LIMITS = { minZoom: -2, maxZoom: 22, minPitch: 0, maxPitch: 60 };
 const MAX_PITCH_THRESHOLD = 180;
@@ -288,6 +293,9 @@ class FakeMap extends Evented {
     // in src/style/style.ts). A new style object starts with both empty.
     this.globalState = {};
     this.styleInitialGlobalState = options.globalState ?? {};
+    // The type the style object's projection was built from, a name or an
+    // expression, or null while a new style object has none.
+    this.projection = null;
     // Whether the map has a style object, loaded or not. setStyle diffs only
     // then (setStyle in src/ui/map.ts).
     this.hasStyle = Boolean(options.style);
@@ -544,9 +552,10 @@ class FakeMap extends Evented {
 
   // _load in src/style/style.ts: the style the transform returns, if one was
   // given, is validated, and one that fails is reported and never loads.
-  // Otherwise its global state is set first, and its sources, sprite,
-  // glyphs, layers, sky and terrain replace whatever the previous style
-  // held, and `styledata` and `style.load` fire.
+  // Otherwise its global state is set first, its projection, or mercator, is
+  // put in place, which fires `projectiontransition` whatever the projection
+  // was, and its sources, sprite, glyphs, layers, sky and terrain replace
+  // whatever the previous style held, and `styledata` and `style.load` fire.
   load(json, options = {}, previous = undefined) {
     const next = options.transformStyle ? options.transformStyle(previous, json) : json;
 
@@ -559,6 +568,7 @@ class FakeMap extends Evented {
     this.stylesheet = { ...next };
     this.styleLoaded = true;
     this.setGlobalState(next.state ?? null);
+    this.putProjection(next.projection?.type || "mercator");
     this.sources = new Map(
       Object.entries(sources).map(([id, spec]) => [id, this.sourceObject(id, spec)]),
     );
@@ -719,6 +729,7 @@ class FakeMap extends Evented {
     this.images = new Map();
     this.globalState = {};
     this.styleInitialGlobalState = options.globalState ?? {};
+    this.projection = null;
     this.styleRequest = { diff: false, style, options, previous };
     this.fire("styledataloading", { dataType: "style" });
   }
@@ -763,8 +774,8 @@ class FakeMap extends Evented {
   // The operations setState runs to turn `before` into `after`, and the
   // commands of the diff it has none for. Only what the runtime can observe is
   // modelled: which sources and layers stay the same objects, the layer stack,
-  // the sprite and glyphs requested, the global state, the terrain and the
-  // sky. The diff ignores the camera keys, `name`, `metadata` and a layer's
+  // the sprite and glyphs requested, the global state, the projection, the
+  // terrain and the sky. The diff ignores the camera keys, `name`, `metadata` and a layer's
   // `metadata`. MapLibre moves a layer by removing it and adding it again,
   // and changes a layer's paint or layout on the same object; here a layer
   // stays the same object exactly when nothing about it changed.
@@ -792,7 +803,11 @@ class FakeMap extends Evented {
       operations.push(() => this.setGlobalState(after.state));
     }
 
-    ["font-faces", "transition", "light", "sky", "projection"].forEach((key) => {
+    if (!deepEqual(before.projection, after.projection)) {
+      operations.push(() => this.useProjection(after.projection));
+    }
+
+    ["font-faces", "transition", "light", "sky"].forEach((key) => {
       if (!deepEqual(before[key], after[key])) {
         operations.push(() => {});
       }
@@ -1310,6 +1325,58 @@ class FakeMap extends Evented {
         this.globalState[name] = value;
       }
     });
+  }
+
+  // --- projection ----------------------------------------------------------
+
+  // What MapLibre names the projection built from `type`
+  // (createProjectionFromName): an expression makes a globe projection, and
+  // a name it does not know makes mercator. Registered projections are not
+  // modelled.
+  projectionName(type) {
+    if (Array.isArray(type)) {
+      return "globe";
+    }
+
+    return PROJECTIONS.includes(type) ? type : "mercator";
+  }
+
+  // _applyProjection and migrateProjection: a new projection object is put
+  // in place, and the map fires `projectiontransition` with its name, at
+  // once.
+  putProjection(type) {
+    if (!Array.isArray(type) && !PROJECTIONS.includes(type)) {
+      this.warnings.push(`Unknown projection name: ${type}. Falling back to mercator projection.`);
+    }
+
+    this.projection = type;
+    this.fire("projectiontransition", { newProjection: this.projectionName(type) });
+  }
+
+  setProjection(projection) {
+    this.record("setProjection", projection);
+    this.checkLoaded();
+    this.useProjection(projection);
+  }
+
+  // setProjection in src/style/style.ts, which a diff runs for a changed
+  // `projection` as well: the style takes the projection given, undefined
+  // for mercator, and a new projection object is put in place unless the
+  // one in place has the name asked for. An expression's projection is
+  // named "globe", so asking for "globe" keeps it.
+  useProjection(projection) {
+    const resolved = projection ?? { type: "mercator" };
+    this.stylesheet = { ...this.stylesheet, projection };
+
+    if (this.projection !== null && this.projectionName(this.projection) === resolved.type) {
+      return;
+    }
+
+    this.putProjection(resolved.type);
+  }
+
+  getProjection() {
+    return this.stylesheet ? this.stylesheet.projection : undefined;
   }
 
   // --- overlays ------------------------------------------------------------
