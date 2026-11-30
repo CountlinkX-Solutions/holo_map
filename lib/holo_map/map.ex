@@ -26,17 +26,19 @@ defmodule HoloMap.Map do
 
   ## The worker URL
 
-  MapLibre parses tiles in a Web Worker that it builds by importing
+  MapLibre parses tiles in a Web Worker that it starts from
   `maplibre-gl-worker.mjs`, resolved relative to its own module URL. Hologram
   bundles MapLibre into a page bundle under `/hologram/`, so that resolution
-  lands on a file which is not there, and the failure happens inside a worker,
-  where nothing reports it. The symptom is a map that renders its background,
-  logs nothing, and never draws a single tile.
+  lands on a file which is not there. The symptom is a map that renders its
+  background and never draws a single tile. MapLibre reports the failed worker
+  through the map's `error` event, so `on_error` receives it, with the message
+  "Worker failed to load. Check that the worker URL is correct.". A map without
+  `on_error` leaves MapLibre to log it to the browser console.
 
   `HoloMap` sets the URL explicitly to avoid that. The default assumes the
-  application serves `maplibre-gl-worker.mjs` and `maplibre-gl-shared.mjs` from
-  `/assets/`; the [Installation guide](installation.html) has the copy step, and
-  `worker_url` overrides the path if they live elsewhere.
+  application serves `maplibre-gl-worker.mjs` from `/assets/`; the
+  [Installation guide](installation.html) has the copy step, and `worker_url`
+  overrides the path if the worker lives elsewhere.
 
   ## Declarative camera versus animated camera
 

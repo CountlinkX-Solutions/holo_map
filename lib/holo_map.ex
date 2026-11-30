@@ -48,13 +48,13 @@ defmodule HoloMap do
   described in the [Installation guide](installation.html).
   """
 
-  @maplibre_version "6.5.0"
+  @maplibre_version "6.19.0"
 
   @doc """
   The MapLibre GL JS version this release of `HoloMap` is written against.
 
       iex> HoloMap.maplibre_version()
-      "6.5.0"
+      "6.19.0"
 
   Consumers install their own copy of `maplibre-gl` (see the
   [Installation guide](installation.html)), so this is the version whose

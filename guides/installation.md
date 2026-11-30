@@ -60,7 +60,7 @@ path step. An application set up with Hologram 0.11's guide can remove
 ## 2. Install MapLibre
 
 ```console
-$ npm install --prefix assets maplibre-gl@^6.5.0
+$ npm install --prefix assets maplibre-gl@^6.19.0
 ```
 
 Add it to a `setup` alias so a fresh checkout does not silently skip it:
@@ -81,37 +81,43 @@ end
 
 ## 3. Serve MapLibre's worker
 
-**This step is not optional, and skipping it fails silently.**
+**This step is not optional.**
 
-MapLibre parses tiles in a Web Worker that it builds by importing
+MapLibre parses tiles in a Web Worker that it starts from
 `maplibre-gl-worker.mjs`, resolved relative to its own module URL. Hologram
 bundles MapLibre into a page bundle under `/hologram/`, so that resolution lands
-on a file which is not there, and the failure happens inside a worker, where
-nothing reports it. What you see is a map that renders its background, logs
-nothing at all, and never draws a single tile.
+on a file which is not there. What you see is a map that renders its background
+and never draws a single tile. MapLibre reports the failed worker through the
+map's `error` event: `on_error` receives it with the message "Worker failed to
+load. Check that the worker URL is correct.", and a map without `on_error` logs
+it to the browser console. The [Events guide](events.html) describes the
+payload.
 
-Copy the worker and the shared chunk it imports into your static assets:
+Copy the worker into your static assets:
 
 ```elixir
 defp copy_static_assets(_args) do
   dist = "assets/node_modules/maplibre-gl/dist"
   File.mkdir_p!("priv/static/assets")
 
-  for file <- ~w(maplibre-gl.css maplibre-gl-worker.mjs maplibre-gl-shared.mjs) do
+  for file <- ~w(maplibre-gl.css maplibre-gl-worker.mjs) do
     File.cp!(Path.join(dist, file), Path.join("priv/static/assets", file))
   end
 end
 ```
 
 `HoloMap.Map` defaults `worker_url` to `"/assets/maplibre-gl-worker.mjs"`. If
-they live elsewhere, set the prop:
+the worker lives elsewhere, set the prop:
 
 ```elixir
 <HoloMap.Map cid="explorer" style={@style} worker_url="/static/js/maplibre-gl-worker.mjs" />
 ```
 
-Both files must sit **next to each other**: the worker imports the shared chunk
-by relative path.
+MapLibre releases before 6.13.0 split the worker in two: it imports
+`maplibre-gl-shared.mjs` by relative path, so an application pinned to one of
+them copies that file too and serves it next to the worker. From 6.13.0 the
+worker is self-contained, and `maplibre-gl-shared.mjs` is an empty file that
+MapLibre keeps only so that existing copy steps do not fail.
 
 ## 4. Load the stylesheet
 
@@ -211,7 +217,7 @@ with no countries in it, step 3 is the one to revisit.
 
 | Symptom | Cause |
 | ------- | ----- |
-| Background renders, no tiles ever, clean console | The worker is not being served, see step 3 |
+| Background renders, no tiles ever, and "Worker failed to load" in `on_error` or the console | The worker is not being served at `worker_url`, see step 3 |
 | Nothing at all, container has zero height | `height` was set to `nil` without CSS taking over |
 | `boolean expected, string found` from MapLibre | A boolean prop this library does not yet coerce. Pass `={true}` explicitly and please report it |
 | `Hologram.CompileError` naming a `HoloMap` component, at build time | A template call site misses a required prop, or gives a prop such as a control's `position` a literal value the component does not accept. The Hologram compiler checks this in a production build or with `HOLOGRAM_START=1` |

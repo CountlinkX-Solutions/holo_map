@@ -154,17 +154,17 @@ defmodule Demo.MixProject do
 
     dist = "assets/node_modules/maplibre-gl/dist"
 
-    # The worker and the shared chunk it imports have to sit next to each other
-    # and be reachable at the URL HoloMap.Map's `worker_url` prop points at —
-    # MapLibre's own resolution of them breaks once the library is bundled.
+    # The worker has to be reachable at the URL HoloMap.Map's `worker_url` prop
+    # points at, because MapLibre's own resolution of it breaks once the library
+    # is bundled. Since MapLibre 6.13.0 the worker is self-contained, so the
+    # empty maplibre-gl-shared.mjs is not copied, and 6.19.0 ships no
+    # sourcemap for it.
     copies = [
       {"maplibre-gl.css", "maplibre-gl.css"},
       {"maplibre-gl-worker.mjs", "maplibre-gl-worker.mjs"},
-      {"maplibre-gl-shared.mjs", "maplibre-gl-shared.mjs"},
-      # Both .mjs files reference a sourcemap; without them devtools requests
-      # produce a stream of 404s in the server log.
-      {"maplibre-gl-worker.mjs.map", "maplibre-gl-worker.mjs.map"},
-      {"maplibre-gl-shared.mjs.map", "maplibre-gl-shared.mjs.map"}
+      # The worker references a sourcemap; without it devtools requests produce
+      # a stream of 404s in the server log.
+      {"maplibre-gl-worker.mjs.map", "maplibre-gl-worker.mjs.map"}
     ]
 
     if File.exists?(Path.join(dist, "maplibre-gl.css")) do

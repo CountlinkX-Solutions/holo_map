@@ -68,9 +68,9 @@ end
 *host application's* `assets/package.json`. Three steps, once per application, and the
 [Installation guide](guides/installation.md) walks through them:
 
-1. `npm install --prefix assets maplibre-gl@^6.5.0`
-2. Serve `maplibre-gl-worker.mjs` and `maplibre-gl-shared.mjs` from `/assets/`. MapLibre's own
-   resolution of its worker breaks once the library is bundled, and the failure is silent
+1. `npm install --prefix assets maplibre-gl@^6.19.0`
+2. Serve `maplibre-gl-worker.mjs` from `/assets/`. MapLibre's own resolution of its worker breaks
+   once the library is bundled, and the map then draws no tiles
 3. Load `maplibre-gl.css`
 
 ## How it works
