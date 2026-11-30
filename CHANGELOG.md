@@ -43,10 +43,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Window` object. `call/3` now sends the method and its arguments as one
   JSON string, encoded with `HoloMap.JSON`, as requests do, and every atom
   arrives as its name. A tuple still arrives as a list, a keyword list as a
-  list of `[key, value]` pairs, and `nil` as `null`. A term JSON cannot
-  carry, such as a struct (a `Hologram.JS.NativeValue` among them), a
-  function or a pid, now raises `ArgumentError` before anything is sent,
-  where the interop handed it over.
+  list of `[key, value]` pairs, and `nil` as `null`.
+- **Breaking:** as a result, `HoloMap.Runtime.call/3` no longer accepts a term
+  JSON cannot carry. A struct (a `Hologram.JS.NativeValue` among them), a
+  function or a pid among the arguments now raises `ArgumentError` before
+  anything is sent, where the interop handed it over to MapLibre.
 
 ## [0.2.0] - 2026-11-30
 
