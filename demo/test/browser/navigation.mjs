@@ -15,7 +15,7 @@ await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
 
 // Click through the nav the way a person does, several times, pausing long
 // enough for tiles to start and for a camera event to be in flight.
-const links = ["Basic", "GeoJSON", "Global state", "Projection", "Events", "Markers", "Controls", "Clustering", "Colour relief", "Camera", "JavaScript", "Basic", "GeoJSON", "Index", "Basic", "Camera", "GeoJSON"];
+const links = ["Basic", "GeoJSON", "Global state", "Projection", "Events", "Markers", "Controls", "Clustering", "Colour relief", "Camera", "JavaScript", "PMTiles", "Basic", "GeoJSON", "Index", "Basic", "Camera", "GeoJSON"];
 
 for (const name of links) {
   await page.getByRole("link", { name, exact: true }).click();

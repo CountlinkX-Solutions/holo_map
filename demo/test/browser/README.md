@@ -122,6 +122,14 @@ context loss, where MapLibre warns that it cannot restore it; a
 place and leaving with it; `transform_request` signing the request for the
 `demo://` source, which the registered protocol serves only signed, the
 towns it serves drawn, and `missing_image_resolver` drawing their dot;
+on the PMTiles page, the four zones of `zones.pmtiles`, the archive the demo
+writes at build time, reaching MapLibre through the `pmtiles://` protocol
+the layout's `pmtiles.js` and `holo_map_extensions.js` register, a zone's
+colour read back from the canvas, and the archive read with range requests
+the demo's `Plug.Static` answers, then a `request_rules` header on the
+towns' GeoJSON request and on no other, the sprite's and PMTiles' own reads
+of the archive among them, read from the browser context, which sees the
+requests MapLibre's worker makes, and a new key on MapLibre's next request;
 teardown releasing the WebGL context; and, in a
 Chromium started without WebGL, a map MapLibre cannot build reporting it
 through `on_error`, each of two maps on a page reporting its own failure, and
@@ -139,7 +147,7 @@ calculation: Tailwind v4 emits `oklch()`, which a hand-written luminance
 formula parses into nonsense. Two hand-rolled attempts here produced
 contradictory numbers before axe-core gave the real answer.
 
-`navigation.mjs` runs nineteen page transitions in a row, asserting zero
+`navigation.mjs` runs twenty page transitions in a row, asserting zero
 uncaught errors and exactly one live map and one canvas at the end.
 
 That second file exists because of two bugs that only appear when navigating.

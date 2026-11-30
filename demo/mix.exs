@@ -34,6 +34,7 @@ defmodule Demo.MixProject do
         "assets.copy",
         "assets.css",
         "assets.sprite",
+        "assets.data",
         "assets.gzip"
       ],
       # Hologram npm-installs its own assets/package.json, never the host
@@ -46,6 +47,7 @@ defmodule Demo.MixProject do
       "assets.copy": &copy_static_assets/1,
       "assets.css": &build_css/1,
       "assets.sprite": &build_sprite/1,
+      "assets.data": &build_data/1,
       # `mix holo` starts the server and never returns, so everything else has
       # to run before it. `assets.build` compiles with the Hologram compiler
       # enabled, so the bundles exist before the server answers its first
@@ -56,6 +58,7 @@ defmodule Demo.MixProject do
         "assets.copy",
         "assets.css",
         "assets.sprite",
+        "assets.data",
         "assets.gzip",
         "holo"
       ],
@@ -157,6 +160,14 @@ defmodule Demo.MixProject do
     end
   end
 
+  # The PMTiles archive and the GeoJSON the PMTiles page loads from the demo
+  # itself, written by Demo.Data. Not gzipped: PMTiles reads the archive with
+  # range requests, which Plug.Static answers from the file as it is.
+  defp build_data(_args) do
+    Mix.Task.run("compile")
+    Demo.Data.write!("priv/static/assets/data")
+  end
+
   # One pixel of an icon, from its offset from the icon's centre as a share of
   # its size: the icon's colour inside, a white edge around it, and nothing
   # beyond.
@@ -244,6 +255,18 @@ defmodule Demo.MixProject do
     # The JavaScript the demo registers with HoloMap, which the layout loads
     # with a <script> tag of its own (see the Registering JavaScript guide).
     File.cp!("assets/js/holo_map_extensions.js", "priv/static/assets/holo_map_extensions.js")
+
+    # PMTiles' browser build, a plain script that defines `window.pmtiles`,
+    # which the layout loads before holo_map_extensions.js registers its
+    # protocol. No bundle imports the package. Its sourcemap goes with it, as
+    # the worker's does.
+    pmtiles = "assets/node_modules/pmtiles/dist"
+
+    for file <- ~w(pmtiles.js pmtiles.js.map) do
+      File.cp!(Path.join(pmtiles, file), Path.join("priv/static/assets", file))
+    end
+
+    gzip_file("priv/static/assets/pmtiles.js")
 
     dist = "assets/node_modules/maplibre-gl/dist"
 

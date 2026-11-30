@@ -21,7 +21,7 @@ const PAGES = [
   ["/heatmap", ["quakes"]], ["/terrain", ["relief", "user-relief"]],
   ["/relief", ["colour-relief"]],
   ["/extrusion", ["buildings", "blocks"]], ["/camera", ["camera", "stale"]],
-  ["/javascript", ["javascript"]],
+  ["/javascript", ["javascript"]], ["/pmtiles", ["pmtiles"]],
 ];
 
 const BASE = process.env.HOLO_MAP_DEMO_URL || "http://localhost:4000";

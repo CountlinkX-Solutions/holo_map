@@ -82,6 +82,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   JavaScript guide shows the registration and an archive that needs a
   header. There is no `protocols` prop on `HoloMap.Map`: MapLibre's
   protocols belong to the page, and registering one covers every map.
+- The demo's PMTiles and request rules page: vector tiles from a PMTiles
+  archive the demo writes at build time and serves itself, read with range
+  requests, and a request rule whose header reaches the towns' GeoJSON and
+  not the sprite, with a new key applied from MapLibre's next request. The
+  browser suites check each, and the page is in the layers, accessibility
+  and navigation suites.
 
 ### Changed
 
