@@ -9,7 +9,7 @@ defmodule Demo.BasicPage do
   @style_url "https://demotiles.maplibre.org/style.json"
 
   def init(_params, component, _server) do
-    put_state(component, style: @style_url, zoom: 3, pitch: 0, log: [])
+    put_state(component, style: @style_url, zoom: 3, pitch: 0, log: [], notice: nil)
   end
 
   def template do
@@ -27,6 +27,10 @@ defmodule Demo.BasicPage do
       <span>zoom {@zoom} · pitch {@pitch}</span>
     </div>
 
+    {%if @notice}
+      <p role="alert">The map reported an error: {@notice}</p>
+    {/if}
+
     <HoloMap.Map
       cid="basic"
       style={@style}
@@ -36,6 +40,7 @@ defmodule Demo.BasicPage do
       height="480px"
       class="map"
       on_move_end={:camera_moved}
+      on_error={:map_failed}
     >
       <HoloMap.Control.Navigation position="top-right" visualize_pitch />
       <HoloMap.Control.Scale position="bottom-left" unit="metric" />
@@ -61,6 +66,12 @@ defmodule Demo.BasicPage do
 
   def action(:tilt, _params, component) do
     put_state(component, :pitch, if(component.state.pitch == 0, do: 60, else: 0))
+  end
+
+  # Any error MapLibre reports. On a browser that cannot create a WebGL2
+  # context MapLibre cannot build the map at all, and this is what says why.
+  def action(:map_failed, params, component) do
+    put_state(component, :notice, params.error.message)
   end
 
   def action(:camera_moved, params, component) do

@@ -237,6 +237,37 @@ await page.screenshot({ path: process.env.SHOT || "shot.png", fullPage: false })
 
 await browser.close();
 
+// --- no WebGL: a map MapLibre cannot build says why and breaks nothing ------
+// MapLibre's constructor throws GPUInitializationError on a browser that
+// cannot create a WebGL2 context. The basic page shows what its on_error
+// received; the camera page has two maps and no on_error, so each is logged.
+const noWebGL = await chromium.launch({ args: ["--disable-3d-apis", "--disable-webgl"] });
+const blank = await noWebGL.newPage();
+const uncaught = [];
+const logged = [];
+blank.on("pageerror", (e) => uncaught.push(e.message.slice(0, 120)));
+blank.on("console", (m) => { if (m.type() === "error") logged.push(m.text()); });
+
+await blank.goto(`${BASE}/basic`, { waitUntil: "domcontentloaded" });
+await step("no WebGL: the basic page shows why its map is blank", async () => {
+  const notice = await blank.getByRole("alert").innerText({ timeout: 20000 });
+  record("no WebGL: on_error reached the page with MapLibre's message",
+    notice.includes("WebGL2 is required to display this map"), notice.slice(0, 80));
+});
+record("no WebGL: the runtime holds no map for the page",
+  (await blank.evaluate(() => window.HoloMap.cids().length)) === 0);
+record("no WebGL: the container holds nothing MapLibre left behind",
+  (await blank.evaluate(() => document.getElementById("hm--basic").children.length)) === 0);
+
+await blank.goto(`${BASE}/camera`, { waitUntil: "domcontentloaded" });
+await blank.waitForTimeout(3000);
+const reported = ["camera", "stale"].filter((cid) =>
+  logged.some((text) => text.includes(`[HoloMap:${cid}]`) && text.includes("WebGL2")));
+record("no WebGL: each of two maps on a page reported its own failure",
+  reported.length === 2, reported.join(", ") || "none");
+record("no WebGL: nothing was thrown uncaught", uncaught.length === 0, uncaught.slice(0, 1).join(""));
+await noWebGL.close();
+
 console.log(results.join("\n"));
 console.log(`\n${results.length - failures}/${results.length} checks passed`);
 if (consoleErrors.length) {

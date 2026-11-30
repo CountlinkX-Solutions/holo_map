@@ -1,16 +1,22 @@
 // Stands in for maplibre-gl in the runtime unit tests.
 //
+// It models MapLibre GL JS 6.19.0, the oldest version HoloMap supports. The
+// files named below are in that version's src/, and 6.20.0 behaves the same in
+// every method modelled here.
+//
 // Every class records the calls the runtime makes and keeps just the state
 // those calls imply (the sources, the layer stack, images, controls in their
-// corners, markers and popups on the map, a marker's popup and alignment, a popup's options and
-// classes), so a test can assert both on what was asked and on what a real
-// map would now hold. Nothing here renders, fetches or parses.
+// corners, the camera and its limits, markers and popups on the map, a
+// marker's popup and alignment, a popup's options and classes), so a test can
+// assert both on what was asked and on what a real map would now hold.
+// Nothing here renders, fetches or parses.
 //
 // MapLibre's events are driven by hand: `map.loadStyle()` plays a style
 // arriving, which replaces the style-scoped state and emits `style.load`, and
 // `fire()` emits any other event. Clicks can also go through the DOM: one
 // dispatched on a marker's element bubbles to the map's canvas container,
-// which turns it into the map's `click` as MapLibre does.
+// which turns it into the map's `click` as MapLibre does. The camera methods
+// fire their own events, synchronously, as MapLibre does.
 //
 // As in MapLibre, the style methods throw "Style is not done loading." until
 // a style has loaded, and again while setStyle rebuilds the style.
@@ -30,14 +36,44 @@ export function getVersion() {
   return "6.19.0";
 }
 
+// Whether the browser can give a map a WebGL2 context. A test that sets it to
+// false makes every Map constructed until it is set back fail as MapLibre's
+// does on such a browser.
+export const webgl = { available: true };
+
+// What the Map constructor throws when it cannot create a WebGL2 context, with
+// MapLibre's message (src/util/gpu_initialization_error.ts).
+export class GPUInitializationError extends Error {
+  constructor(requestedAttributes, creationEvent) {
+    super(
+      "WebGL2 is required to display this map. We are sorry, but it seems that your browser " +
+        "does not support WebGL2, a technology for rendering 3D graphics on the web. Read more " +
+        "on https://wiki.openstreetmap.org/wiki/This_map_requires_WebGL",
+    );
+    this.name = "GPUInitializationError";
+    this.requestedAttributes = requestedAttributes;
+    this.statusMessage = creationEvent?.statusMessage ?? null;
+  }
+}
+
 class Evented {
   constructor() {
     this.handlers = [];
   }
 
+  // A listener already added for the type is not added again, and the call
+  // returns a subscription rather than the emitter (on and _addEventListener
+  // in src/util/evented.ts).
   on(type, listener) {
-    this.handlers.push({ type, listener });
-    return this;
+    const added = this.handlers.some(
+      (handler) => handler.type === type && handler.listener === listener,
+    );
+
+    if (!added) {
+      this.handlers.push({ type, listener });
+    }
+
+    return { unsubscribe: () => this.off(type, listener) };
   }
 
   off(type, listener) {
@@ -61,9 +97,19 @@ class Evented {
   }
 }
 
+// The camera limits MapLibre falls back to (src/ui/map.ts).
+const DEFAULT_LIMITS = { minZoom: -2, maxZoom: 22, minPitch: 0, maxPitch: 60 };
+const MAX_PITCH_THRESHOLD = 180;
+
 class FakeMap extends Evented {
+  // As MapLibre's constructor does: the options are checked before anything
+  // else, the camera jumps to the one they describe, and the container is set
+  // up before the WebGL2 context is asked for. Since 6.7.0 a context that
+  // cannot be created throws GPUInitializationError, once the container has
+  // been returned to its state before the constructor (_cleanupContainer).
   constructor(options) {
     super();
+    checkLimits(options);
     this.options = options;
     this.calls = [];
     this.sources = new Map();
@@ -80,8 +126,19 @@ class FakeMap extends Evented {
     this.controls = [];
     this.markers = new Set();
     this.popups = new Set();
-    this.camera = { center: { lng: 0, lat: 0 }, zoom: 0, bearing: 0, pitch: 0 };
     this.removed = false;
+
+    this.limits = {};
+    Object.entries(DEFAULT_LIMITS).forEach(([name, value]) => {
+      this.limits[name] = options[name] ?? value;
+    });
+    this.maxBounds = options.maxBounds ? boundsOf(options.maxBounds) : null;
+    this.camera = this.constrain({
+      center: lngLatOf(options.center ?? [0, 0]),
+      zoom: options.zoom ?? 0,
+      bearing: options.bearing ?? 0,
+      pitch: options.pitch ?? 0,
+    });
 
     // Features a test places under the pointer, by layer id, for the layer
     // events a click delegates.
@@ -90,15 +147,37 @@ class FakeMap extends Evented {
     // as a listener of the map in its place.
     this.delegates = [];
 
-    // MapLibre builds this inside the container and puts marker elements in
-    // it. Its own `click` comes from DOM clicks that bubble up to it, through
-    // a listener in the bubble phase.
+    this.setupContainer(options.container);
+
+    if (!webgl.available) {
+      this.cleanupContainer();
+      throw new GPUInitializationError({ alpha: true, depth: true, stencil: true }, null);
+    }
+
+    // Unless the options turn it off, a map starts with MapLibre's attribution
+    // control in its default corner. A key given as undefined turns it off, as
+    // it does in MapLibre, whose defaults the options are spread over.
+    const { attributionControl } = { attributionControl: {}, ...options };
+
+    if (attributionControl) {
+      this.placeControl(new AttributionControl(), "bottom-right");
+    }
+
+    maps.push(this);
+  }
+
+  // What _setupContainer builds inside the container. MapLibre puts marker
+  // elements in the canvas container, and makes its own `click` from DOM
+  // clicks that bubble up to it, through a listener in the bubble phase. The
+  // control container holds one element per corner, with MapLibre's class
+  // names.
+  setupContainer(container) {
+    this.container = container;
     this.canvasContainer = document.createElement("div");
     this.canvasContainer.className = "maplibregl-canvas-container";
     this.canvasContainer.addEventListener("click", (event) => this.click(event));
-    options.container.appendChild(this.canvasContainer);
+    container.appendChild(this.canvasContainer);
 
-    // One element per corner for the controls, with MapLibre's class names.
     this.controlContainer = document.createElement("div");
     this.controlContainer.className = "maplibregl-control-container";
     this.corners = {};
@@ -110,9 +189,13 @@ class FakeMap extends Evented {
       this.corners[position] = corner;
     });
 
-    options.container.appendChild(this.controlContainer);
+    container.appendChild(this.controlContainer);
+  }
 
-    maps.push(this);
+  // _cleanupContainer, which both a failed constructor and remove() run.
+  cleanupContainer() {
+    this.canvasContainer.remove();
+    this.controlContainer.remove();
   }
 
   getCanvasContainer() {
@@ -158,7 +241,9 @@ class FakeMap extends Evented {
     };
 
     this.delegates.push({ type, layer, listener, delegate });
-    return super.on(type, delegate);
+    super.on(type, delegate);
+
+    return { unsubscribe: () => this.off(type, layer, listener) };
   }
 
   off(type, ...rest) {
@@ -315,12 +400,13 @@ class FakeMap extends Evented {
     this.images = new Map();
   }
 
+  // A source id that is taken is thrown (addSource in src/style/style.ts).
   addSource(id, spec) {
     this.record("addSource", id, spec);
     this.checkLoaded();
 
     if (this.sources.has(id)) {
-      throw new Error(`There is already a source with ID "${id}".`);
+      throw new Error(`Source "${id}" already exists.`);
     }
 
     this.sources.set(id, this.sourceObject(id, spec));
@@ -330,26 +416,39 @@ class FakeMap extends Evented {
     return this.sources.get(id);
   }
 
+  // A source the style does not hold is thrown, and one a layer still draws
+  // from is reported as an error and stays (removeSource in
+  // src/style/style.ts).
   removeSource(id) {
     this.record("removeSource", id);
     this.checkLoaded();
+
+    if (!this.sources.has(id)) {
+      throw new Error(`There is no source with this ID=${id}`);
+    }
+
     const user = this.layers.find((layer) => layer.source === id);
 
     if (user) {
-      throw new Error(`Source "${id}" cannot be removed while layer "${user.id}" is using it.`);
+      this.reportError(
+        new Error(`Source "${id}" cannot be removed while layer "${user.id}" is using it.`),
+      );
+      return;
     }
 
     this.sources.delete(id);
   }
 
   // MapLibre validates a layer against the style before adding it. A layer
-  // that fails is reported as an error and left off the map, not thrown.
+  // that fails, or whose id is taken, is reported as an error and left off
+  // the map, not thrown (addLayer in src/style/style.ts).
   addLayer(layer, before) {
     this.record("addLayer", layer, before);
     this.checkLoaded();
 
     if (this.getLayer(layer.id)) {
-      throw new Error(`Layer "${layer.id}" already exists on this map.`);
+      this.reportError(new Error(`Layer "${layer.id}" already exists on this map.`));
+      return;
     }
 
     const invalid = this.layerError(layer);
@@ -408,9 +507,17 @@ class FakeMap extends Evented {
     return this.layers.find((layer) => layer.id === id);
   }
 
+  // A layer the style does not hold is reported as an error (removeLayer in
+  // src/style/style.ts).
   removeLayer(id) {
     this.record("removeLayer", id);
     this.checkLoaded();
+
+    if (!this.getLayer(id)) {
+      this.reportError(new Error(`Cannot remove non-existing layer "${id}".`));
+      return;
+    }
+
     this.layers = this.layers.filter((layer) => layer.id !== id);
   }
 
@@ -419,9 +526,10 @@ class FakeMap extends Evented {
     return this.layerIds();
   }
 
-  // MapLibre takes the layer out of its stack before looking for `before`, so
-  // a `before` naming no layer reports an error and leaves the layer out of
-  // the stack, which here means off the map.
+  // Since 6.8.0 MapLibre looks for `before` while the layer is still in its
+  // stack, so a `before` naming no layer is reported as an error and leaves
+  // the stack as it was (moveLayer in src/style/style.ts, the check at lines
+  // 1262-1265). Before 6.8.0 the layer was taken out first and left out.
   moveLayer(id, before) {
     this.record("moveLayer", id, before);
     this.checkLoaded();
@@ -438,40 +546,77 @@ class FakeMap extends Evented {
       return;
     }
 
-    this.layers = this.layers.filter((each) => each !== layer);
-    const at = before ? this.layers.findIndex((each) => each.id === before) : this.layers.length;
-
-    if (at === -1) {
+    if (before && !this.getLayer(before)) {
       this.reportError(
         new Error(`Cannot move layer "${id}" before non-existing layer "${before}".`),
       );
       return;
     }
 
+    this.layers = this.layers.filter((each) => each !== layer);
+    const at = before ? this.layers.findIndex((each) => each.id === before) : this.layers.length;
     this.layers.splice(at, 0, layer);
+  }
+
+  // The layer setters report a layer the style does not hold as an error
+  // (setPaintProperty, setLayoutProperty, setFilter and setLayerZoomRange in
+  // src/style/style.ts).
+  layerToChange(id, message) {
+    const layer = this.getLayer(id);
+
+    if (!layer) {
+      this.reportError(new Error(message));
+    }
+
+    return layer;
   }
 
   setPaintProperty(id, name, value) {
     this.record("setPaintProperty", id, name, value);
     this.checkLoaded();
-    this.getLayer(id).paint[name] = value;
+    const layer = this.layerToChange(id, `Cannot style non-existing layer "${id}".`);
+
+    if (layer) {
+      layer.paint[name] = value;
+    }
   }
 
   setLayoutProperty(id, name, value) {
     this.record("setLayoutProperty", id, name, value);
     this.checkLoaded();
-    this.getLayer(id).layout[name] = value;
+    const layer = this.layerToChange(id, `Cannot style non-existing layer "${id}".`);
+
+    if (layer) {
+      layer.layout[name] = value;
+    }
   }
 
   setFilter(id, filter) {
     this.record("setFilter", id, filter);
     this.checkLoaded();
-    this.getLayer(id).filter = filter;
+    const layer = this.layerToChange(id, `Cannot filter non-existing layer "${id}".`);
+
+    if (layer) {
+      layer.filter = filter;
+    }
   }
 
+  // A null or undefined end of the range leaves that end as it was.
   setLayerZoomRange(id, minzoom, maxzoom) {
     this.record("setLayerZoomRange", id, minzoom, maxzoom);
     this.checkLoaded();
+    const layer = this.layerToChange(
+      id,
+      `Cannot set the zoom range of non-existing layer "${id}".`,
+    );
+
+    if (layer && minzoom != null) {
+      layer.minzoom = minzoom;
+    }
+
+    if (layer && maxzoom != null) {
+      layer.maxzoom = maxzoom;
+    }
   }
 
   // MapLibre's terrain holds on to the source object it was given, so it
@@ -523,7 +668,13 @@ class FakeMap extends Evented {
     });
   }
 
+  // An empty id is reported as an error (hasImage in src/ui/map.ts).
   hasImage(id) {
+    if (!id) {
+      this.reportError(new Error("Missing required image id"));
+      return false;
+    }
+
     return this.images.has(id);
   }
 
@@ -601,8 +752,14 @@ class FakeMap extends Evented {
 
   // MapLibre appends the control's element to a top corner and puts it first
   // in a bottom one, so each control added lands farthest from the map's edge.
+  // Without a position, the control's default corner is used, or the top
+  // right (addControl in src/ui/map.ts).
   addControl(control, position) {
     this.record("addControl", control, position);
+    this.placeControl(control, position ?? control.getDefaultPosition?.() ?? "top-right");
+  }
+
+  placeControl(control, position) {
     const element = control.onAdd(this);
     this.controls.push({ control, position });
 
@@ -629,34 +786,163 @@ class FakeMap extends Evented {
   }
 
   // --- camera --------------------------------------------------------------
+  //
+  // Nothing is projected. The viewport is a box around the centre, 20 degrees
+  // wide and 10 high at zoom 0 and half that at each zoom level up, and
+  // getBounds reports it. MapLibre keeps the camera within its limits: the
+  // zoom and pitch between their minimum and maximum, and the viewport inside
+  // the max bounds, by zooming in until it fits and then moving the centre as
+  // little as that takes.
 
-  // MapLibre emits the move events of a jump synchronously, carrying the
-  // event data it was given.
-  jumpTo(camera, eventData = {}) {
-    this.record("jumpTo", camera, eventData);
-    this.camera = { ...this.camera, ...camera };
-    this.fire("movestart", { ...eventData });
-    this.fire("moveend", { ...eventData });
+  // The camera `camera` becomes within the map's limits.
+  constrain(camera) {
+    const { minZoom, maxZoom, minPitch, maxPitch } = this.limits;
+    let zoom = Math.min(Math.max(camera.zoom, minZoom), maxZoom);
+    let { lng, lat } = camera.center;
+
+    if (this.maxBounds) {
+      const [[west, south], [east, north]] = this.maxBounds;
+      zoom = Math.max(zoom, Math.log2(20 / (east - west)), Math.log2(10 / (north - south)));
+
+      const [halfWidth, halfHeight] = viewportHalf(zoom);
+      lng = Math.min(Math.max(lng, west + halfWidth), east - halfWidth);
+      lat = Math.min(Math.max(lat, south + halfHeight), north - halfHeight);
+    }
+
+    const pitch = Math.min(Math.max(camera.pitch, minPitch), maxPitch);
+    return { ...camera, center: { lng, lat }, zoom, pitch };
   }
 
+  // Fires each of `types` with an event of its own carrying `eventData`.
+  fireAll(types, eventData = {}) {
+    types.forEach((type) => this.fire(type, { type, target: this, ...eventData }));
+  }
+
+  // MapLibre fires the events of a jump synchronously, each carrying the
+  // event data it was given: a move, and the start, during and end events of
+  // each of zoom, bearing and pitch that changed (jumpTo in src/ui/camera.ts,
+  // delivered by fireAfterQueued in src/ui/camera_movement_scheduler.ts).
+  jumpTo(camera, eventData = {}) {
+    this.record("jumpTo", camera, eventData);
+    const before = this.camera;
+    const next = { ...before };
+
+    if (camera.center !== undefined) {
+      next.center = lngLatOf(camera.center);
+    }
+
+    ["zoom", "bearing", "pitch"].forEach((name) => {
+      if (camera[name] !== undefined) {
+        next[name] = +camera[name];
+      }
+    });
+
+    this.camera = this.constrain(next);
+
+    const axes = [
+      ["zoom", "zoom"],
+      ["bearing", "rotate"],
+      ["pitch", "pitch"],
+    ].filter(([name]) => this.camera[name] !== before[name]);
+
+    this.fireAll(
+      [
+        "movestart",
+        "move",
+        ...axes.flatMap(([, axis]) => [`${axis}start`, axis, `${axis}end`]),
+        "moveend",
+      ],
+      eventData,
+    );
+  }
+
+  // Since 6.18.0, new max bounds that move the camera fire its zoom events, if
+  // the zoom changed, then its move events, synchronously and with no event
+  // data (setMaxBounds in src/ui/map.ts, lines 1829-1852). Before 6.18.0 the
+  // camera moved without any event.
   setMaxBounds(bounds) {
     this.record("setMaxBounds", bounds);
+    const before = this.camera;
+    this.maxBounds = bounds ? boundsOf(bounds) : null;
+    this.camera = this.constrain(this.camera);
+
+    const zoomChanged = this.camera.zoom !== before.zoom;
+    const centerChanged =
+      this.camera.center.lng !== before.center.lng || this.camera.center.lat !== before.center.lat;
+
+    if (zoomChanged) {
+      this.fireAll(["zoomstart", "zoom", "zoomend"]);
+    }
+
+    if (zoomChanged || centerChanged) {
+      this.fireAll(["movestart", "move", "moveend"]);
+    }
+  }
+
+  // A new limit that moves the camera fires the start, during and end events
+  // of the zoom or the pitch, then those of a move, synchronously and with no
+  // event data. A limit out of range is thrown (setMinZoom, setMaxZoom,
+  // setMinPitch and setMaxPitch in src/ui/map.ts).
+  setLimit(name, value, axis) {
+    const before = this.camera;
+    this.limits[name] = value;
+    this.camera = this.constrain(this.camera);
+
+    if (this.camera[axis] !== before[axis]) {
+      this.fireAll([`${axis}start`, axis, `${axis}end`, "movestart", "move", "moveend"]);
+    }
   }
 
   setMinZoom(zoom) {
     this.record("setMinZoom", zoom);
+    const minZoom = zoom ?? DEFAULT_LIMITS.minZoom;
+
+    if (minZoom < DEFAULT_LIMITS.minZoom || minZoom > this.limits.maxZoom) {
+      throw new Error("minZoom must be between -2 and the current maxZoom, inclusive");
+    }
+
+    this.setLimit("minZoom", minZoom, "zoom");
   }
 
   setMaxZoom(zoom) {
     this.record("setMaxZoom", zoom);
+    const maxZoom = zoom ?? DEFAULT_LIMITS.maxZoom;
+
+    if (maxZoom < this.limits.minZoom) {
+      throw new Error("maxZoom must be greater than the current minZoom");
+    }
+
+    this.setLimit("maxZoom", maxZoom, "zoom");
   }
 
   setMinPitch(pitch) {
     this.record("setMinPitch", pitch);
+    const minPitch = pitch ?? DEFAULT_LIMITS.minPitch;
+
+    if (minPitch < DEFAULT_LIMITS.minPitch) {
+      throw new Error("minPitch must be greater than or equal to 0");
+    }
+
+    if (minPitch > this.limits.maxPitch) {
+      throw new Error("minPitch must be between 0 and the current maxPitch, inclusive");
+    }
+
+    this.setLimit("minPitch", minPitch, "pitch");
   }
 
   setMaxPitch(pitch) {
     this.record("setMaxPitch", pitch);
+    const maxPitch = pitch ?? DEFAULT_LIMITS.maxPitch;
+
+    if (maxPitch > MAX_PITCH_THRESHOLD) {
+      throw new Error(`maxPitch must be less than or equal to ${MAX_PITCH_THRESHOLD}`);
+    }
+
+    if (maxPitch < this.limits.minPitch) {
+      throw new Error("maxPitch must be greater than the current minPitch");
+    }
+
+    this.setLimit("maxPitch", maxPitch, "pitch");
   }
 
   getCenter() {
@@ -676,21 +962,89 @@ class FakeMap extends Evented {
   }
 
   getBounds() {
+    const { lng, lat } = this.camera.center;
+    const [halfWidth, halfHeight] = viewportHalf(this.camera.zoom);
+
     return {
-      getWest: () => -10,
-      getSouth: () => -5,
-      getEast: () => 10,
-      getNorth: () => 5,
+      getWest: () => lng - halfWidth,
+      getSouth: () => lat - halfHeight,
+      getEast: () => lng + halfWidth,
+      getNorth: () => lat + halfHeight,
     };
   }
 
+  // Every control's onRemove, then the container returned to its state
+  // before the constructor, then `remove` (remove in src/ui/map.ts).
   remove() {
     this.record("remove");
+    this.controls.forEach(({ control }) => control.onRemove(this));
+    this.controls = [];
+    this.cleanupContainer();
     this.removed = true;
+    this.fire("remove", { type: "remove", target: this });
   }
 }
 
+// The checks MapLibre's constructor makes of the options before anything else.
+function checkLimits({ minZoom, maxZoom, minPitch, maxPitch }) {
+  if (minZoom != null && maxZoom != null && minZoom > maxZoom) {
+    throw new Error("maxZoom must be greater than or equal to minZoom");
+  }
+
+  if (minPitch != null && maxPitch != null && minPitch > maxPitch) {
+    throw new Error("maxPitch must be greater than or equal to minPitch");
+  }
+
+  if (minPitch != null && minPitch < DEFAULT_LIMITS.minPitch) {
+    throw new Error("minPitch must be greater than or equal to 0");
+  }
+
+  if (maxPitch != null && maxPitch > MAX_PITCH_THRESHOLD) {
+    throw new Error(`maxPitch must be less than or equal to ${MAX_PITCH_THRESHOLD}`);
+  }
+}
+
+// Half the viewport's width and height, in degrees, at `zoom`.
+function viewportHalf(zoom) {
+  const scale = 2 ** zoom;
+  return [10 / scale, 5 / scale];
+}
+
+// A LngLatLike as LngLat.convert takes it: [lng, lat] or { lng, lat }.
+function lngLatOf(value) {
+  return Array.isArray(value)
+    ? { lng: value[0], lat: value[1] }
+    : { lng: value.lng, lat: value.lat };
+}
+
+// A LngLatBoundsLike as LngLatBounds.convert takes it: [[w, s], [e, n]] or
+// [w, s, e, n].
+function boundsOf(value) {
+  return value.length === 4
+    ? [
+        [value[0], value[1]],
+        [value[2], value[3]],
+      ]
+    : value.map((corner) => [lngLatOf(corner).lng, lngLatOf(corner).lat]);
+}
+
 export { FakeMap as Map };
+
+// The offset, by anchor, that setPopup gives the popup of a marker drawn with
+// MapLibre's default pin, so that the popup clears the pin.
+const PIN_HEIGHT = 41 - 5.8 / 2;
+const PIN_RADIUS = 13.5;
+const PIN_LINEAR = PIN_RADIUS / Math.SQRT2;
+const DEFAULT_PIN_POPUP_OFFSET = {
+  top: [0, 0],
+  "top-left": [0, 0],
+  "top-right": [0, 0],
+  bottom: [0, -PIN_HEIGHT],
+  "bottom-left": [PIN_LINEAR, (PIN_HEIGHT - PIN_RADIUS + PIN_LINEAR) * -1],
+  "bottom-right": [-PIN_LINEAR, (PIN_HEIGHT - PIN_RADIUS + PIN_LINEAR) * -1],
+  left: [PIN_RADIUS, (PIN_HEIGHT - PIN_RADIUS) * -1],
+  right: [-PIN_RADIUS, (PIN_HEIGHT - PIN_RADIUS) * -1],
+};
 
 // MapLibre resolves an unset or "auto" pitch alignment to the rotation
 // alignment, both when it builds a marker and in setPitchAlignment.
@@ -734,9 +1088,15 @@ export class Marker extends Evented {
     this.classes = new Set(names.map(classToken));
   }
 
+  // The marker's popup moves with it (setLngLat in src/ui/marker.ts).
   setLngLat(lngLat) {
     this.calls.push(["setLngLat", lngLat]);
-    this.lngLat = Array.isArray(lngLat) ? { lng: lngLat[0], lat: lngLat[1] } : lngLat;
+    this.lngLat = lngLatOf(lngLat);
+
+    if (this.popup) {
+      this.popup.setLngLat(this.lngLat);
+    }
+
     return this;
   }
 
@@ -748,9 +1108,11 @@ export class Marker extends Evented {
     return this.element;
   }
 
-  // MapLibre puts the element in the canvas container, and toggles the
-  // marker's popup from the map's own `click`, not from the element's.
+  // MapLibre takes the marker off any map first, puts the element in the
+  // canvas container, and toggles the marker's popup from the map's own
+  // `click`, not from the element's (addTo in src/ui/marker.ts).
   addTo(map) {
+    this.remove();
     this.map = map;
     map.markers.add(this);
     map.getCanvasContainer().appendChild(this.element);
@@ -783,7 +1145,10 @@ export class Marker extends Evented {
     }
   };
 
-  // Replacing or clearing the popup closes the one attached before.
+  // Replacing or clearing the popup closes the one attached before. A popup
+  // without an offset of its own is given one that clears the marker: for
+  // MapLibre's default pin, one per anchor, and otherwise the marker's own
+  // offset (setPopup in src/ui/marker.ts).
   setPopup(popup) {
     if (this.popup) {
       this.popup.remove();
@@ -791,6 +1156,10 @@ export class Marker extends Evented {
     }
 
     if (popup) {
+      if (!("offset" in popup.options)) {
+        popup.options.offset = this.options.element ? this.offset : DEFAULT_PIN_POPUP_OFFSET;
+      }
+
       this.popup = popup;
     }
 
@@ -897,11 +1266,19 @@ export class Popup extends Evented {
     this.map = map;
     map.popups.add(this);
 
-    // Of the ways MapLibre closes a popup on its own, only `closeOnClick` (on
-    // unless the options turn it off) is modelled.
+    // MapLibre closes a popup on its own on a map click unless the options
+    // turn `closeOnClick` off, on a camera move if they turn `closeOnMove` on,
+    // and when the map is removed (addTo in src/ui/popup.ts). Its close button
+    // is not modelled.
     if (!("closeOnClick" in this.options) || this.options.closeOnClick) {
       map.on("click", this.onClose);
     }
+
+    if (this.options.closeOnMove) {
+      map.on("move", this.onClose);
+    }
+
+    map.on("remove", this.onClose);
 
     // MapLibre splits `className` on single spaces when it builds the
     // container, so two spaces in a row reach classList as an empty name.
@@ -918,7 +1295,7 @@ export class Popup extends Evented {
   // `close` fires only when the popup was on a map.
   remove() {
     if (this.map) {
-      this.map.off("click", this.onClose);
+      ["click", "move", "remove"].forEach((type) => this.map.off(type, this.onClose));
       this.map.popups.delete(this);
       this.map = null;
       this.classes = null;
@@ -985,9 +1362,22 @@ class Control {
 }
 
 export class NavigationControl extends Control {}
-export class ScaleControl extends Control {}
 export class GeolocateControl extends Control {}
 export class FullscreenControl extends Control {}
-export class AttributionControl extends Control {}
 export class GlobeControl extends Control {}
 export class TerrainControl extends Control {}
+
+// The two controls the runtime builds that name a corner of their own
+// (getDefaultPosition in src/ui/control/scale_control.ts and
+// attribution_control.ts).
+export class ScaleControl extends Control {
+  getDefaultPosition() {
+    return "bottom-left";
+  }
+}
+
+export class AttributionControl extends Control {
+  getDefaultPosition() {
+    return "bottom-right";
+  }
+}

@@ -208,6 +208,98 @@ describe("boot", () => {
     assert.match(logged.warnings[0], /map definition/);
     assert.equal(pendingFrames(), 0);
   });
+
+  // Since MapLibre 6.7.0, the Map constructor throws GPUInitializationError
+  // when the browser cannot create a WebGL2 context.
+  function bootWithoutWebGL(handle) {
+    maplibre.webgl.available = false;
+
+    try {
+      handle.boot();
+    } finally {
+      maplibre.webgl.available = true;
+    }
+  }
+
+  const FAILED = { error: { action: "failed", target: "page", params: { map: "explorer" } } };
+
+  test("reports a map MapLibre cannot build through on_error, throwing nothing", () => {
+    const handle = mountMap({ boot: false, events: FAILED });
+
+    assert.doesNotThrow(() => bootWithoutWebGL(handle));
+
+    // With no map there is no camera to read, so the error comes alone.
+    const { message } = new maplibre.GPUInitializationError({}, null);
+    assert.deepEqual(dispatched, [["failed", "page", { map: "explorer", error: { message } }]]);
+    assert.equal(handle.map, undefined);
+    assert.equal(runtime.instance(handle.cid), null);
+    assert.ok(!window.HoloMap.cids().includes(handle.cid));
+    // MapLibre took out what it had put in the container.
+    assert.equal(handle.container.children.length, 0);
+    assert.equal(pendingFrames(), 0);
+  });
+
+  test("reports camera options MapLibre refuses the same way", () => {
+    const handle = mountMap({
+      boot: false,
+      spec: { style: STYLE, minZoom: 12, maxZoom: 4 },
+      events: FAILED,
+    });
+
+    assert.doesNotThrow(() => handle.boot());
+    assert.deepEqual(dispatched, [
+      [
+        "failed",
+        "page",
+        { map: "explorer", error: { message: "maxZoom must be greater than or equal to minZoom" } },
+      ],
+    ]);
+    assert.equal(runtime.instance(handle.cid), null);
+  });
+
+  test("does not build a map again on the container MapLibre failed on", () => {
+    const handle = mountMap({ boot: false, events: FAILED });
+    bootWithoutWebGL(handle);
+
+    // Hologram runs the boot action again, with WebGL there or not.
+    handle.boot();
+    bootWithoutWebGL(handle);
+
+    assert.equal(handle.map, undefined);
+    assert.equal(dispatched.length, 1);
+  });
+
+  test("builds the map once the page patched the failed container away and back", async () => {
+    const handle = mountMap({ boot: false, events: FAILED });
+    bootWithoutWebGL(handle);
+
+    handle.container.id = "page-header";
+    handle.wrapper.appendChild(document.createElement("p"));
+    await settle();
+
+    handle.container.id = `hm--${handle.cid}`;
+    handle.boot();
+
+    assert.ok(handle.map);
+    assert.equal(runtime.instance(handle.cid), handle.map);
+  });
+
+  test("logs a failure no on_error hears, and leaves the other maps on the page working", () => {
+    const failing = mountMap({ boot: false });
+    const working = mountMap({ boot: false, defs: [SOURCE, CIRCLES] });
+
+    bootWithoutWebGL(failing);
+    working.boot();
+    working.map.loadStyle();
+
+    assert.deepEqual(working.map.layerIds(), ["cities-circles"]);
+    assert.deepEqual(window.HoloMap.cids(), [working.cid]);
+
+    const errors = logged.errors.splice(0);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], new RegExp(`\\[HoloMap:${failing.cid}\\]`));
+    assert.match(errors[0], /WebGL2 is required to display this map/);
+  });
 });
 
 describe("add", () => {
@@ -252,10 +344,13 @@ describe("add", () => {
     assert.deepEqual(marker.getLngLat(), { lng: -69.9, lat: 18.5 });
     assert.deepEqual(marker.options, { color: "#e11d48" });
 
-    assert.equal(map.controls.length, 1);
-    assert.ok(map.controls[0].control instanceof maplibre.NavigationControl);
-    assert.equal(map.controls[0].position, "top-left");
-    assert.deepEqual(map.controls[0].control.options, { showCompass: false });
+    // Next to the attribution control every MapLibre map starts with.
+    const [attribution, nav] = map.controls;
+    assert.equal(map.controls.length, 2);
+    assert.ok(attribution.control instanceof maplibre.AttributionControl);
+    assert.ok(nav.control instanceof maplibre.NavigationControl);
+    assert.equal(nav.position, "top-left");
+    assert.deepEqual(nav.control.options, { showCompass: false });
   });
 
   test("gives a marker a copy of its slot markup, or the default pin for a blank slot", () => {
@@ -827,7 +922,10 @@ describe("remove", () => {
         { kind: "control", key: "scale", spec: { control: "scale" } },
       ],
     });
-    const control = handle.map.controls[0].control;
+    const controlNames = () => handle.map.controls.map(({ control }) => control.constructor.name);
+    const { control } = handle.map.controls.find(
+      (each) => each.control instanceof maplibre.ScaleControl,
+    );
 
     handle.remove("pin");
     handle.remove("info");
@@ -837,7 +935,8 @@ describe("remove", () => {
     assert.equal(handle.map.markers.size, 0);
     assert.equal(handle.map.popups.size, 0);
     assert.deepEqual(handle.map.callsTo("removeControl"), [[control]]);
-    assert.deepEqual(handle.map.controls, []);
+    // MapLibre's own attribution control is not the runtime's to remove.
+    assert.deepEqual(controlNames(), ["AttributionControl"]);
   });
 });
 
@@ -1740,6 +1839,7 @@ describe("events", () => {
 
     handle.map.fire("moveend", {});
 
+    // The camera MapLibre built from the options.
     assert.deepEqual(dispatched, [
       [
         "moved",
@@ -1747,12 +1847,12 @@ describe("events", () => {
         {
           from: "map",
           center: [0, 0],
-          zoom: 0,
+          zoom: 3,
           bearing: 0,
           pitch: 0,
           bounds: [
-            [-10, -5],
-            [10, 5],
+            [-1.25, -0.625],
+            [1.25, 0.625],
           ],
         },
       ],
@@ -1764,6 +1864,59 @@ describe("events", () => {
 
     assert.equal(handle.map.callsTo("jumpTo").length, 1);
     assert.deepEqual(dispatched, []);
+  });
+
+  const CAMERA_EVENTS = {
+    movestart: { action: "move_started", target: "page" },
+    moveend: { action: "moved", target: "page" },
+    zoomend: { action: "zoomed", target: "page" },
+    pitchend: { action: "pitched", target: "page" },
+  };
+
+  // What the application hears of the camera, as [action, center, zoom, pitch].
+  const heard = () =>
+    dispatched.map(([action, , params]) => [action, params.center, params.zoom, params.pitch]);
+
+  // Since MapLibre 6.18.0, setMaxBounds fires move and zoom events, with no
+  // event data, when the new bounds move the camera.
+  test("reports no move or zoom when a max_bounds change moves the camera", async () => {
+    const spec = { style: STYLE, center: [0, 0], zoom: 0 };
+    const handle = mountMap({ spec, events: CAMERA_EVENTS });
+    const caribbean = [
+      [-75, 15],
+      [-65, 20],
+    ];
+
+    handle.setSpec("map", { ...spec, maxBounds: caribbean });
+    await settle();
+
+    // Bounds half as wide as the viewport: MapLibre zoomed in a level and
+    // moved the centre into them.
+    assert.deepEqual(handle.map.callsTo("setMaxBounds"), [[caribbean]]);
+    assert.deepEqual(handle.map.getCenter(), { lng: -70, lat: 17.5 });
+    assert.equal(handle.map.getZoom(), 1);
+    assert.deepEqual(dispatched, []);
+
+    // The user's next move is reported, from where the bounds left the camera.
+    handle.map.fire("moveend", {});
+    assert.deepEqual(heard(), [["moved", [-70, 17.5], 1, 0]]);
+  });
+
+  // MapLibre fires the same events when a new zoom or pitch limit moves the
+  // camera.
+  test("reports no move, zoom or pitch when a zoom or pitch limit moves the camera", async () => {
+    const spec = { style: STYLE, zoom: 3, pitch: 50 };
+    const handle = mountMap({ spec, events: CAMERA_EVENTS });
+
+    handle.setSpec("map", { ...spec, minZoom: 5, maxPitch: 30 });
+    await settle();
+
+    assert.equal(handle.map.getZoom(), 5);
+    assert.equal(handle.map.getPitch(), 30);
+    assert.deepEqual(dispatched, []);
+
+    handle.map.fire("moveend", {});
+    assert.deepEqual(heard(), [["moved", [0, 0], 5, 30]]);
   });
 
   test("gives on_error what failed, as plain values, next to the camera", () => {
