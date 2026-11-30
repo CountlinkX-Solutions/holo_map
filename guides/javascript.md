@@ -42,6 +42,11 @@ first.
 Registrations last for the page: they survive Hologram's navigations, and
 nothing unregisters them.
 
+Once the runtime has loaded, `window.HoloMap` also holds `map`, `cids` and
+`destroy` (see the [Imperative API guide](imperative-api.html#from-javascript)).
+Before then it may hold `registry` alone, so code that waits for a map asks
+`window.HoloMap?.map?.(cid)`.
+
 ### A name registered twice
 
 The second registration replaces the first, and the browser console warns

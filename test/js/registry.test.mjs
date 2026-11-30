@@ -40,6 +40,17 @@ describe("window.HoloMap.registry", () => {
     assert.equal(maplibre.getProtocol("queued://tiles/1/2/3"), queuedLoad);
   });
 
+  // A page's script makes window.HoloMap to queue its registrations, so code
+  // that waits for window.HoloMap.map must find it there once the runtime
+  // has loaded, before any map boots.
+  test("puts the rest of the global API next to the registry as the runtime loads", () => {
+    assert.equal(typeof window.HoloMap.map, "function");
+    assert.equal(typeof window.HoloMap.cids, "function");
+    assert.equal(typeof window.HoloMap.destroy, "function");
+    assert.deepEqual(window.HoloMap.cids(), []);
+    assert.equal(window.HoloMap.map("not-booted"), null);
+  });
+
   test("runs a callback pushed once the runtime has loaded at once", () => {
     let ran = 0;
 

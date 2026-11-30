@@ -51,6 +51,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   control's element leaves the page with its component even if `onRemove`
   leaves it there.
 
+### Changed
+
+- The browser runtime puts `window.HoloMap.map`, `cids` and `destroy` on
+  `window` as soon as it loads, rather than once the first map boots. A page
+  that registers JavaScript makes `window.HoloMap` before the runtime loads,
+  holding `registry` alone, so code that waits for a map should ask
+  `window.HoloMap?.map?.(cid)` rather than
+  `window.HoloMap && window.HoloMap.map(cid)`.
+
 ## [0.3.0] - 2026-11-30
 
 This release lets the map answer questions and report more of what happens on
