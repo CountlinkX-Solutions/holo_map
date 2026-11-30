@@ -259,7 +259,8 @@ defmodule HoloMap.Map do
   request the `request_rules` made (see [Request rules](#module-request-rules)),
   or `{url}`. It answers the request to make instead, `{url, headers,
   credentials}`, or a promise of one, or nothing to leave `request` as it is.
-  An error it throws fails that request, which `on_error` hears.
+  An error it throws fails that request, which `on_error` hears, the style's
+  first request among them.
 
   MapLibre calls the `missing_image_resolver` function for each image a tile
   needs that neither the style's sprite nor the map holds, with the image's

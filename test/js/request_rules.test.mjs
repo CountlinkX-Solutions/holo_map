@@ -339,8 +339,8 @@ describe("request_rules with transform_request", () => {
       [["map_error", "no signing key"]],
     );
     assert.doesNotMatch(JSON.stringify(dispatched), /secret-token/);
-    assert.throws(
-      () => handle.map.transform("https://tiles.test/1/1/1.pbf", "Tile"),
+    await assert.rejects(
+      handle.map.transform("https://tiles.test/1/1/1.pbf", "Tile"),
       /no signing key/,
     );
   });

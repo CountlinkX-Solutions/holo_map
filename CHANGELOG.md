@@ -25,7 +25,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   every call, so a function registered later is used from then on. An image
   a `HoloMap.Image` declares is left to the component. What the resolver
   throws or rejects with is reported through `on_error`; what the transform
-  throws fails that request, which MapLibre reports the same way.
+  throws fails that request, which MapLibre reports the same way, the
+  style's first request among them, which MapLibre makes while it builds the
+  map: the browser runtime hands MapLibre the error as a promise that
+  rejects, so that the failure comes once `on_error` listens.
 - The demo's JavaScript page, which registers a custom WebGL layer, a
   custom control, a `demo://` protocol, a request transform and a missing
   image resolver from a script its layout loads, and the browser suites'

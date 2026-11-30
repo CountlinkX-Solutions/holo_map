@@ -84,6 +84,19 @@ export class ErrorEvent extends Event {
   }
 }
 
+// The error a request whose response is not ok fails with, or one the
+// browser could not make, with status 0 (AJAXError and makeFetchRequest in
+// src/util/ajax.ts).
+export class AJAXError extends Error {
+  constructor(status, statusText, url, body) {
+    super(`AJAXError: ${statusText} (${status}): ${url}`);
+    this.status = status;
+    this.statusText = statusText;
+    this.url = url;
+    this.body = body;
+  }
+}
+
 // The load functions addProtocol registered, by scheme (addProtocol and
 // removeProtocol in src/source/protocol_crud.ts). MapLibre keeps them in the
 // module's config (config.REGISTERED_PROTOCOLS in src/util/config.ts), for
@@ -266,6 +279,12 @@ class Evented {
   listenerCount(type) {
     return this.handlers.filter((handler) => handler.type === type).length;
   }
+
+  // Whether anything listens for `type`, a listener added with once among
+  // them (listens in src/util/evented.ts).
+  listens(type) {
+    return this.handlers.some((handler) => handler.type === type);
+  }
 }
 
 // The projection names MapLibre builds a projection for
@@ -364,6 +383,10 @@ class FakeMap extends Evented {
     // Whether the map has a style object, loaded or not. setStyle diffs only
     // then (setStyle in src/ui/map.ts).
     this.hasStyle = Boolean(options.style);
+    // The style object itself (map.style), here a token for it, or null. The
+    // errors the style object reports reach the map carrying it as `style`
+    // (setEventedParent in _updateStyle, src/ui/map.ts).
+    this.style = options.style ? {} : null;
     // The style given to the constructor is still on its way.
     this.styleLoaded = false;
     this.styleRequest = { diff: false, style: options.style, options: {} };
@@ -435,16 +458,10 @@ class FakeMap extends Evented {
     }
 
     // The constructor asks for its style last, and a style given by URL goes
-    // through the request transform before the constructor returns (loadURL
-    // in src/style/style.ts). loadURL awaits it, so a transform that throws
-    // does not throw from the constructor: the style's request fails, and
-    // MapLibre reports the error once the promise has rejected.
+    // through the request transform before the constructor returns (see
+    // requestStyle).
     if (typeof options.style === "string") {
-      try {
-        this.transform(options.style, "Style");
-      } catch (error) {
-        Promise.resolve().then(() => this.reportError(error));
-      }
+      this.requestStyle(options.style);
     }
 
     maps.push(this);
@@ -731,6 +748,62 @@ class FakeMap extends Evented {
     this.load(json, request.options || {}, request.previous);
   }
 
+  // Plays the style request in flight failing with `error` before any JSON
+  // arrives: an AJAXError for a response that is not ok, or with status 0
+  // for a request the browser could not make, or a SyntaxError for a body
+  // that is not JSON. A URL setStyle was fetching to diff fails in _diffStyle
+  // (src/ui/map.ts), which fires the error on the map, with nothing else on
+  // the event, and the style on the map stays as it was. Any other URL, the
+  // first style's among them, fails in loadURL (src/style/style.ts), which
+  // fires it on the new style object, so that it reaches the map carrying
+  // the style, and the style object stays empty and never loads.
+  failStyle(error) {
+    const request = this.styleRequest;
+
+    if (!request) {
+      throw new Error("failStyle: no style request is in flight");
+    }
+
+    this.styleRequest = null;
+    this.reportError(error, request.diff ? {} : { style: this.style });
+  }
+
+  // The style request a URL setStyle is fetching to diff, or null
+  // (_diffStyleRequest in src/ui/map.ts, the AbortController of that fetch).
+  // MapLibre sets it back to null as the fetch ends, before it diffs the JSON
+  // that arrived or reports the failure.
+  get _diffStyleRequest() {
+    return this.styleRequest && this.styleRequest.diff ? this.styleRequest : null;
+  }
+
+  // The request for a style `url`, which loadURL (src/style/style.ts) and
+  // _diffStyle (src/ui/map.ts) each make through the request transform. Each
+  // awaits the transform inside a try, so an error it throws is caught and
+  // reported, as the request's failure, before setStyle or the constructor
+  // returns; a promise it answers with that rejects is reported once it has.
+  // loadURL leaves unreported the rejection of a request that a newer one
+  // has replaced. (_diffStyle reports it all the same; that is not
+  // modelled.)
+  requestStyle(url) {
+    const request = this.styleRequest;
+    let params;
+
+    try {
+      params = this.transform(url, "Style");
+    } catch (error) {
+      this.failStyle(error);
+      return;
+    }
+
+    if (params && typeof params.then === "function") {
+      params.then(undefined, (error) => {
+        if (this.styleRequest === request) {
+          this.failStyle(error);
+        }
+      });
+    }
+  }
+
   // _load in src/style/style.ts: the style the transform returns, if one was
   // given, is validated, and one that fails is reported and never loads.
   // Otherwise its global state is set first, its projection, or mercator, is
@@ -821,6 +894,7 @@ class FakeMap extends Evented {
   // globalState it is given, to set once it loads.
   newStyleObject(globalState) {
     this.hasStyle = true;
+    this.style = {};
     this.styleLoaded = false;
     this.sources = new Map();
     this.layers = [];
@@ -937,10 +1011,11 @@ class FakeMap extends Evented {
 
   // setStyle in src/ui/map.ts: a map that has a style diffs the new one
   // against it unless the options say `diff: false`, and otherwise builds a
-  // new style (updateStyle). The URL of a style to diff is fetched first, and
-  // loadStyle() plays its JSON arriving; a new setStyle drops the request. A
-  // style object is diffed at once (_diffStyle). Options it is not given
-  // default to the map's: here only `globalState`.
+  // new style (updateStyle). The URL of a style to diff is fetched first,
+  // through the request transform (requestStyle), and loadStyle() plays its
+  // JSON arriving, failStyle() its request failing; a new setStyle drops the
+  // request. A style object is diffed at once (_diffStyle). Options it is not
+  // given default to the map's: here only `globalState`.
   setStyle(style, given = {}) {
     this.record("setStyle", style, given);
     const options = { globalState: this.initialGlobalState, ...given };
@@ -948,6 +1023,7 @@ class FakeMap extends Evented {
     if (options.diff !== false && this.hasStyle && style) {
       if (typeof style === "string") {
         this.styleRequest = { diff: true, style, options };
+        this.requestStyle(style);
       } else {
         this.styleRequest = null;
         this.updateDiff(style, options);
@@ -979,7 +1055,8 @@ class FakeMap extends Evented {
   // which holds no source, layer, image or global state and takes no work
   // until it has loaded; the terrain stays until then. The new style keeps
   // the globalState it is given, to set once it loads. Its loadURL or loadJSON fires
-  // `styledataloading` at once (src/style/style.ts). A transform is handed
+  // `styledataloading` at once (src/style/style.ts), and loadURL then makes
+  // the style's request (requestStyle). A transform is handed
   // the style as it was before the change, so with one MapLibre first waits
   // for a style that has not loaded to load. (It waits on the style object's
   // own `style.load`, which reaches the style's listeners before the map's;
@@ -997,6 +1074,10 @@ class FakeMap extends Evented {
     this.newStyleObject(options.globalState);
     this.styleRequest = { diff: false, style, options, previous };
     this.fire("styledataloading", { dataType: "style" });
+
+    if (typeof style === "string") {
+      this.requestStyle(style);
+    }
   }
 
   // setState in src/style/style.ts. The transform, if one was given, is handed
@@ -1201,7 +1282,8 @@ class FakeMap extends Evented {
   // (validateStyleAndEmit in src/style/validate_style.ts): the sprite repeats
   // no id and no URL, every layer's source is in the style, and a layer on a
   // vector source names its `source-layer`. Each failure is reported as an
-  // error, and the result says whether there was one.
+  // error by the style object, so it carries the style, and the result says
+  // whether there was one.
   reportStyleErrors(style) {
     const sources = style.sources || {};
     const spriteFailures = Array.isArray(style.sprite) ? spriteErrors(style.sprite) : [];
@@ -1224,7 +1306,7 @@ class FakeMap extends Evented {
       .filter(Boolean);
     const errors = [...spriteFailures, ...layerFailures];
 
-    errors.forEach((message) => this.reportError(new Error(message)));
+    errors.forEach((message) => this.reportError(new Error(message), { style: this.style }));
     return errors.length > 0;
   }
 
@@ -1374,14 +1456,12 @@ class FakeMap extends Evented {
     return null;
   }
 
-  // MapLibre fires an `error` event rather than throwing, and logs the error
-  // with console.error when nothing listens for it.
-  reportError(error) {
-    if (this.listenerCount("error") > 0) {
-      this.fire("error", { error });
-    } else {
-      console.error(error);
-    }
+  // MapLibre fires an ErrorEvent rather than throwing, and logs the error
+  // with console.error when nothing listens for it (see fire). `data` is what
+  // the event carries besides the error: what the style object reports
+  // carries the style object as `style`.
+  reportError(error, data = {}) {
+    this.fire(new ErrorEvent(error, data));
   }
 
   getLayer(id) {
@@ -1957,6 +2037,7 @@ class FakeMap extends Evented {
     });
 
     this.hasStyle = false;
+    this.style = null;
     this.styleLoaded = false;
     this.sources = new Map();
     this.layers = [];
