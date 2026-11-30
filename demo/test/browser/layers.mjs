@@ -13,7 +13,7 @@ import { chromium } from "playwright";
 // below its own minzoom is meant to be empty.
 const PAGES = [
   ["/basic", ["basic"]], ["/styles", ["styles"]], ["/state", ["state"]],
-  ["/projection", ["projection"]], ["/geojson", ["cities"]],
+  ["/projection", ["projection"]], ["/events", ["events"]], ["/geojson", ["cities"]],
   ["/markers", ["markers", "symbols"]], ["/controls", ["controls"]],
   ["/clustering", ["clusters"]], ["/vector", ["vector"]], ["/raster", ["raster"]],
   ["/heatmap", ["quakes"]], ["/terrain", ["relief", "user-relief"]],

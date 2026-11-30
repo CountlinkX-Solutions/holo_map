@@ -89,7 +89,13 @@ must be reported while following, a click on the button must report
 `on_track_end`, a `zoom_to_user_accuracy` change must rebuild the control
 with its events still arriving and the zoom kept, and in a context refused
 the permission `on_error` must carry code 1 and the browser's message; the
-fullscreen button reporting `on_enter` and `on_exit`;
+fullscreen button reporting `on_enter` and `on_exit`; on the events page,
+`on_source_data_loading` and `on_source_data` leaving every source, the
+page's own among them, loaded, `on_style_image_missing` naming the icon no
+image provides, a drag where `on_move` with `throttle: 250` must dispatch at
+most one action per 250 ms of MapLibre's own `move` events and the last must
+carry where the camera stopped, as `on_move_end` does, and the WebGL context
+lost and restored through `WEBGL_lose_context`, each reported;
 `HoloMap.API.fly_to/2`; teardown releasing the WebGL context; and, in a
 Chromium started without WebGL, a map MapLibre cannot build reporting it
 through `on_error`, each of two maps on a page reporting its own failure, and
@@ -107,7 +113,7 @@ calculation: Tailwind v4 emits `oklch()`, which a hand-written luminance
 formula parses into nonsense. Two hand-rolled attempts here produced
 contradictory numbers before axe-core gave the real answer.
 
-`navigation.mjs` runs sixteen page transitions in a row, asserting zero
+`navigation.mjs` runs seventeen page transitions in a row, asserting zero
 uncaught errors and exactly one live map and one canvas at the end.
 
 That second file exists because of two bugs that only appear when navigating.

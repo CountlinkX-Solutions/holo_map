@@ -18,6 +18,8 @@ defmodule Demo.HomePage do
      "A theme and a threshold that restyle several layers through one state value each."},
     {Demo.ProjectionPage, "Projection",
      "Mercator, a globe or an expression from state, alongside the globe button, each reported."},
+    {Demo.EventsPage, "Events",
+     "A throttled on_move, a loading state per source, a missing icon and a lost WebGL context."},
     {Demo.GeoJSONPage, "GeoJSON layers",
      "One source feeding several layers, with live paint changes, filters and click events."},
     {Demo.VectorPage, "Vector tiles",

@@ -17,7 +17,8 @@ defmodule Demo.MainLayout do
        {:basic, "Basic", Demo.BasicPage},
        {:styles, "Styles", Demo.StylesPage},
        {:state, "Global state", Demo.GlobalStatePage},
-       {:projection, "Projection", Demo.ProjectionPage}
+       {:projection, "Projection", Demo.ProjectionPage},
+       {:events, "Events", Demo.EventsPage}
      ]},
     {"Data",
      [
