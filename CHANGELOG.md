@@ -112,6 +112,15 @@ can break an application that upgrades are marked **Breaking** below.
   `centerAltitude`, and a change made before the first style has loaded build
   the new style from scratch, as every change did before, and the runtime
   declares everything again once it has loaded.
+- A render no longer parses every component's specification again. The
+  browser runtime parsed the `data-hm-spec` and `data-hm-events` of every
+  definition on the map whenever any of them changed, so a marker dragged with
+  its position written back on every `drag` event, as `HoloMap.Marker`
+  documents, parsed the GeoJSON of every source on the map on every event. It
+  now parses only the attributes that changed, and nothing when only a
+  marker's or a popup's slot changed. A `HoloMap.Map` event handler whose
+  `params` hold a whole-number float, such as `1.0`, no longer has its
+  listener bound again on every render.
 
 ### Deprecated
 
@@ -177,10 +186,24 @@ can break an application that upgrades are marked **Breaking** below.
   again on that container, and the other maps on the page are unaffected. An
   `on_error` handler that reads `center` or another camera key from every
   payload has to allow for its absence.
+- A `HoloMap.API` call for a map MapLibre could not build was queued as if
+  the map were about to boot, and dropped five seconds later with a warning
+  that no map had booted. It is now dropped at once, with a console warning
+  that names MapLibre's error, and so are the calls queued for the map before
+  it failed.
 - A map that asked for another `worker_url` than the first map on the page ran
   on the first map's worker without a word, since MapLibre keeps one worker URL
   per page. The browser runtime now warns, once for each other URL, naming the
   map and both URLs. A map that sets no `worker_url` asks for the default.
+- A render that changed both ends of a `HoloMap.Map` zoom or pitch range
+  could leave the map with a range the application did not ask for. The
+  runtime set the minimum first, and MapLibre refuses a minimum above the
+  maximum in force, so `min_zoom` and `max_zoom` going from 2 and 4 to 8 and
+  12, or `min_zoom` raised past `max_zoom` while `max_zoom` was set back to
+  `nil`, applied the new maximum and kept the old minimum, with the refusal
+  logged to the console. A range that moves up past its old maximum now takes
+  its new maximum first, so any valid pair of limits applies whatever the
+  previous pair was.
 
 ## [0.1.1] - 2026-11-26
 

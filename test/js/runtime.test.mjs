@@ -300,6 +300,75 @@ describe("boot", () => {
     assert.match(errors[0], new RegExp(`\\[HoloMap:${failing.cid}\\]`));
     assert.match(errors[0], /WebGL2 is required to display this map/);
   });
+
+  // Nothing is going to boot on the container MapLibre failed on, so a
+  // HoloMap.API call for that map has nothing to wait for.
+  test("drops at once a call for a map MapLibre could not build, naming the failure", () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+
+    try {
+      const handle = mountMap({ boot: false, events: FAILED });
+      bootWithoutWebGL(handle);
+
+      runtime.invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
+
+      assert.equal(logged.warnings.length, 1);
+      assert.match(logged.warnings[0], new RegExp(`could not build the map "${handle.cid}"`));
+      assert.match(logged.warnings[0], /WebGL2 is required to display this map/);
+      assert.match(logged.warnings[0], /jumpTo\(\)/);
+
+      // Nothing is held to be reported again later.
+      mock.timers.tick(5000);
+      assert.equal(logged.warnings.length, 1);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  test("drops the calls held for a map once MapLibre fails to build it, naming the failure", () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+
+    try {
+      const handle = mountMap({
+        boot: false,
+        spec: { style: STYLE, minZoom: 12, maxZoom: 4 },
+        events: FAILED,
+      });
+
+      runtime.invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
+      runtime.invoke(handle.cid, "setPitch", [30]);
+      handle.boot();
+
+      assert.equal(logged.warnings.length, 1);
+      assert.match(logged.warnings[0], new RegExp(`could not build the map "${handle.cid}"`));
+      assert.match(logged.warnings[0], /maxZoom must be greater than or equal to minZoom/);
+      assert.match(logged.warnings[0], /jumpTo\(\), setPitch\(\)/);
+
+      mock.timers.tick(5000);
+      assert.equal(logged.warnings.length, 1);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  // As for a map torn down with destroy/1, a page that renders the map again
+  // runs its own `init` action before the map's boot.
+  test("holds the calls for a map built once the page patched its failed container away and back", async () => {
+    const handle = mountMap({ boot: false, events: FAILED });
+    bootWithoutWebGL(handle);
+
+    handle.container.id = "page-header";
+    handle.wrapper.appendChild(document.createElement("p"));
+    await settle();
+
+    handle.container.id = `hm--${handle.cid}`;
+    runtime.invoke(handle.cid, "jumpTo", [{ zoom: 4 }]);
+    handle.boot();
+    handle.map.loadStyle();
+
+    assert.deepEqual(handle.map.callsTo("jumpTo"), [[{ zoom: 4 }, {}]]);
+    assert.deepEqual(logged.warnings, []);
+  });
 });
 
 describe("add", () => {
@@ -990,6 +1059,75 @@ describe("update", () => {
       [{ center: [10, 20] }, { holoMapReconciled: true }],
     ]);
     assert.deepEqual(handle.map.callsTo("setStyle"), []);
+  });
+
+  // Every render that changes one definition reconciles them all. The drag
+  // pattern HoloMap.Marker documents writes the marker's position back on
+  // every drag event, while a source's GeoJSON, however large, stays as it
+  // was, so only what changed is parsed.
+  describe("parsing", () => {
+    // The strings JSON.parse was handed while `change` ran and settled.
+    async function parsedWhile(change) {
+      const parse = mock.method(JSON, "parse");
+
+      try {
+        change();
+        await settle();
+        return parse.mock.calls.map((call) => call.arguments[0]);
+      } finally {
+        parse.mock.restore();
+      }
+    }
+
+    test("parses only the definitions whose attributes changed", async () => {
+      const depot = {
+        kind: "marker",
+        key: "depot",
+        spec: { lngLat: [0, 0] },
+        events: MARKER_EVENTS,
+      };
+      const handle = loadedCitiesMap([depot]);
+      const [marker] = handle.map.markers;
+
+      const parsed = await parsedWhile(() => handle.setSpec("depot", { lngLat: [1, 1] }));
+
+      assert.deepEqual(parsed, [JSON.stringify({ lngLat: [1, 1] })]);
+      assert.deepEqual(marker.getLngLat(), { lng: 1, lat: 1 });
+    });
+
+    test("parses nothing when only a definition's slot changes", async () => {
+      const handle = mountMap({
+        defs: [{ kind: "popup", key: "info", spec: { lngLat: [0, 0] }, content: "<p>One</p>" }],
+      });
+      const [popup] = handle.map.popups;
+
+      const parsed = await parsedWhile(() => {
+        handle.def("info").querySelector("[data-hm-content]").innerHTML = "<p>Two</p>";
+      });
+
+      assert.deepEqual(parsed, []);
+      assert.equal(popup.html, "<p>Two</p>");
+    });
+
+    // HoloMap.JSON writes a float the way Elixir prints it, 1.0, where
+    // JSON.stringify writes 1, so the map's events are told apart by the
+    // attribute they came in, as every other definition's are.
+    test("does not parse the map's events again while their attribute stays as it was", async () => {
+      const handle = loadedCitiesMap();
+      const events = '{"click":{"action":"picked","params":{"zoom":1.0},"target":"page"}}';
+      handle.def("map", "map").setAttribute("data-hm-events", events);
+      await settle();
+
+      const circles = { ...CIRCLES.spec, paint: { "circle-radius": 6 } };
+      const parsed = await parsedWhile(() => handle.setSpec("cities-circles", circles));
+
+      assert.deepEqual(parsed, [JSON.stringify(circles)]);
+
+      // The click is still heard, once, in the task after it.
+      handle.map.fire("click", { lngLat: { lng: 1, lat: 2 }, point: { x: 3, y: 4 } });
+      await nextTask();
+      assert.deepEqual(dispatched.map(([action]) => action), ["picked"]);
+    });
   });
 });
 
@@ -2697,6 +2835,58 @@ describe("map options after boot", () => {
 
     assert.deepEqual(handle.map.callsTo("setMaxZoom"), [[null], [7]]);
     assert.equal(handle.map.limits.maxZoom, 7);
+  });
+
+  // MapLibre refuses a minimum above the maximum in force and a maximum below
+  // the minimum, so when both ends of a range change in one render, the order
+  // they are set in decides whether the new range is the one the map ends
+  // with.
+  describe("both ends of a zoom and a pitch range changed in one render", () => {
+    const spec = { style: STYLE, zoom: 3, pitch: 15 };
+
+    async function changeLimits(from, to) {
+      const handle = mountMap({ spec: { ...spec, ...from } });
+      handle.setSpec("map", { ...spec, ...to });
+      await settle();
+      return handle;
+    }
+
+    test("apply a range moved up past its old maximum", async () => {
+      const handle = await changeLimits(
+        { minZoom: 2, maxZoom: 4, minPitch: 10, maxPitch: 20 },
+        { minZoom: 8, maxZoom: 12, minPitch: 40, maxPitch: 50 },
+      );
+
+      assert.deepEqual(handle.map.limits, { minZoom: 8, maxZoom: 12, minPitch: 40, maxPitch: 50 });
+    });
+
+    test("apply a range moved down below its old minimum", async () => {
+      const handle = await changeLimits(
+        { minZoom: 8, maxZoom: 12, minPitch: 40, maxPitch: 50 },
+        { minZoom: 2, maxZoom: 4, minPitch: 10, maxPitch: 20 },
+      );
+
+      assert.deepEqual(handle.map.limits, { minZoom: 2, maxZoom: 4, minPitch: 10, maxPitch: 20 });
+    });
+
+    test("apply a minimum raised past the old maximum while that maximum is cleared", async () => {
+      const handle = await changeLimits(
+        { minZoom: 2, maxZoom: 4, minPitch: 10, maxPitch: 20 },
+        { minZoom: 8, minPitch: 50 },
+      );
+
+      // MapLibre's own maxima, 22 and 60, stand for the cleared ones.
+      assert.deepEqual(handle.map.limits, { minZoom: 8, maxZoom: 22, minPitch: 50, maxPitch: 60 });
+    });
+
+    test("apply a maximum lowered past the old minimum while that minimum is cleared", async () => {
+      const handle = await changeLimits(
+        { minZoom: 8, maxZoom: 12, minPitch: 40, maxPitch: 50 },
+        { maxZoom: 4, maxPitch: 20 },
+      );
+
+      assert.deepEqual(handle.map.limits, { minZoom: -2, maxZoom: 4, minPitch: 0, maxPitch: 20 });
+    });
   });
 
   test("turns world copies off and on, back to MapLibre's default when set back to nil", async () => {

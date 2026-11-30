@@ -58,7 +58,10 @@ queued and replayed in order, so an action scheduled from `init` is not lost,
 even when it runs before the map's own boot action. Calls for a map that has not
 booted within five seconds are dropped with a console warning. A call for a map
 torn down with `HoloMap.Runtime.destroy/1` while its container stays on the page
-is dropped at once, with a warning, until the map boots again.
+is dropped at once, with a warning, until the map boots again. So is a call for
+a map MapLibre could not build, such as one on a browser without WebGL2, while
+its container stays on the page: the warning names MapLibre's error, and the
+calls queued for the map are dropped with it as soon as the map fails.
 
 ## Camera
 

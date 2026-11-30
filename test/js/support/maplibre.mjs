@@ -1267,7 +1267,10 @@ class FakeMap extends Evented {
   // A new limit that moves the camera fires the start, during and end events
   // of the zoom or the pitch, then those of a move, synchronously and with no
   // event data. A limit out of range is thrown (setMinZoom, setMaxZoom,
-  // setMinPitch and setMaxPitch in src/ui/map.ts).
+  // setMinPitch and setMaxPitch in src/ui/map.ts): a minimum above the
+  // maximum in force, or a maximum below the minimum. getMaxZoom and
+  // getMaxPitch report the maximum in force, MapLibre's default for one
+  // cleared.
   setLimit(name, value, axis) {
     const before = this.camera;
     this.limits[name] = value;
@@ -1300,6 +1303,10 @@ class FakeMap extends Evented {
     this.setLimit("maxZoom", maxZoom, "zoom");
   }
 
+  getMaxZoom() {
+    return this.limits.maxZoom;
+  }
+
   setMinPitch(pitch) {
     this.record("setMinPitch", pitch);
     const minPitch = pitch ?? DEFAULT_LIMITS.minPitch;
@@ -1328,6 +1335,10 @@ class FakeMap extends Evented {
     }
 
     this.setLimit("maxPitch", maxPitch, "pitch");
+  }
+
+  getMaxPitch() {
+    return this.limits.maxPitch;
   }
 
   // Whether the world is drawn again beyond 180 degrees of longitude.
