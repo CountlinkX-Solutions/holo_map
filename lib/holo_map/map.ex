@@ -240,6 +240,40 @@ defmodule HoloMap.Map do
   without its two tokens, is reported through `on_error`, and the map keeps
   the glyphs it had. Neither fires a map event.
 
+  ## Request transform and missing images
+
+  `transform_request` and `missing_image_resolver` each name a function the
+  application registered in JavaScript with `register.function` (see the
+  [Registering JavaScript guide](javascript.html)), since a prop cannot carry
+  a function:
+
+      <HoloMap.Map cid="explorer" style={@style}
+                   transform_request="signedRequests"
+                   missing_image_resolver="drawIcons" />
+
+  MapLibre calls the `transform_request` function just before each request it
+  makes, the style's first, with the URL, the kind of resource (`"Style"`,
+  `"Source"`, `"Tile"`, `"Glyphs"`, `"SpriteImage"`, `"SpriteJSON"`,
+  `"Image"`) and `%{map, cid}`, in which `map` is `null` for the style's
+  request, made while MapLibre builds the map. It answers the request to make
+  instead, `{url, headers, credentials}`, or nothing to leave it as it is. An
+  error it throws fails that request, which `on_error` hears.
+
+  MapLibre calls the `missing_image_resolver` function for each image a tile
+  needs that neither the style's sprite nor the map holds, with the image's
+  id and `%{map, cid}`, and waits for the promise it returns before it reports
+  the image as missing. The function adds the image with the map's
+  `addImage`. `on_style_image_missing` fires only for an image that is still
+  missing afterwards. An image a `HoloMap.Image` declares is left to the
+  component, even while it loads, and the function is not asked for it. An
+  error the function throws, or a promise of its that rejects, is reported
+  through `on_error`, and the image stays missing.
+
+  Both apply as they change, without rebuilding the map. A name nothing has
+  registered yet is warned about once in the browser console, and MapLibre
+  goes on as it would without the prop until a function is registered under
+  it: the name is looked up each time MapLibre calls.
+
   ## Changing the style
 
   `style` applies as it changes, compared by value, so an inline style rendered
@@ -325,6 +359,8 @@ defmodule HoloMap.Map do
   | `global_state` | map | Applies | Values the style's `global-state` expressions read, by name. A name set to `nil` or taken out goes back to the style's default. See [Global state](#module-global-state) |
   | `glyphs` | string | Applies | Glyph server URL, with `{fontstack}` and `{range}`. Replaces the style's glyphs. `nil` returns to them. See [Glyphs and font faces](#module-glyphs-and-font-faces) |
   | `font_faces` | map | Applies | Font files by font name, a URL or a list of `%{url: url, unicode_range: ranges}`. Replaces the style's font faces. `nil` returns to them. See [Glyphs and font faces](#module-glyphs-and-font-faces) |
+  | `transform_request` | string | Applies | The name of a function registered in JavaScript that MapLibre calls before each request. See [Request transform and missing images](#module-request-transform-and-missing-images) |
+  | `missing_image_resolver` | string | Applies | The name of a function registered in JavaScript that adds an image a layer asks for and the map lacks. See [Request transform and missing images](#module-request-transform-and-missing-images) |
   | `fade_duration` / `bearing_snap` / `track_resize` / `pitch_with_rotate` / `max_tile_cache_size` / `local_ideograph_font_family` / `validate_style` / `locale` | various | Build only | Passed straight through to MapLibre |
   | `options` | map | Build only, but see above | Raw MapLibre constructor options, merged last. Keys must be MapLibre's own camelCase names: `options={%{"maxCanvasSize" => [2048, 2048]}}`. A `"canvasContextAttributes"` map given here is merged with `antialias`, and its keys win |
   | `worker_url` | string | Build only | Where the application serves `maplibre-gl-worker.mjs`. Default `"/assets/maplibre-gl-worker.mjs?v=<MapLibre version>"`. See [The worker URL](#module-the-worker-url) |
@@ -367,7 +403,8 @@ defmodule HoloMap.Map do
       request left outstanding, and `source_data_type`: `"metadata"`,
       `"content"`, `"visibility"`, `"idle"`, or `nil` for a tile.
     * `id` for `on_style_image_missing`: the image a layer asked for that
-      neither the style's sprite nor a `HoloMap.Image` holds.
+      neither the style's sprite nor a `HoloMap.Image` holds, and that the
+      `missing_image_resolver`, if any, did not add.
     * `gesture_type` for `on_cooperative_gesture_prevented`: `"wheel_zoom"`
       or `"touch_pan"`.
     * `terrain` for `on_terrain`: `%{source: id, exaggeration: number}`, or
@@ -483,7 +520,9 @@ defmodule HoloMap.Map do
     global_state: "globalState",
     projection: "projection",
     glyphs: "glyphs",
-    font_faces: "fontFaces"
+    font_faces: "fontFaces",
+    transform_request: "transformRequest",
+    missing_image_resolver: "missingImageResolver"
   ]
 
   prop :style, :any, required: true
@@ -527,6 +566,8 @@ defmodule HoloMap.Map do
   prop :projection, :any, default: nil
   prop :glyphs, :string, default: nil
   prop :font_faces, :map, default: nil
+  prop :transform_request, :string, default: nil
+  prop :missing_image_resolver, :string, default: nil
 
   prop :options, :map, default: %{}
   prop :class, :string, default: nil
@@ -664,6 +705,8 @@ defmodule HoloMap.Map do
             projection: @projection,
             glyphs: @glyphs,
             font_faces: @font_faces,
+            transform_request: @transform_request,
+            missing_image_resolver: @missing_image_resolver,
             options: @options
           })}
           data-hm-events={HoloMap.Map.__events__(

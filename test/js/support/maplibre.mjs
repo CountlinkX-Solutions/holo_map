@@ -28,6 +28,12 @@
 // browser taking the WebGL context away and giving it back, and what MapLibre
 // does to the style then (see the WebGL context section below).
 //
+// `map.transform()` plays a request going through the map's request
+// transform, and `map.requestImages()` a tile asking for its images, which
+// reach the missing image resolver (see the requests and images section).
+// `addProtocol` keeps a load function per scheme for the whole module, as
+// MapLibre's does.
+//
 // The queries and the camera math answer with MapLibre's own types (LngLat,
 // LngLatBounds, Point) over a fixed viewport, and find the features a test
 // sets in `renderedFeatures` or puts in a GeoJSON source's data (see the
@@ -56,6 +62,22 @@ export function setWorkerUrl(url) {
 // src/index.ts reads it from package.json).
 export function getVersion() {
   return "6.19.0";
+}
+
+// MapLibre's Event and ErrorEvent (src/util/evented.ts): an event of a type,
+// with the data it is built from as fields of its own, and an `error` event
+// carrying the error.
+export class Event {
+  constructor(type, data = {}) {
+    Object.assign(this, data);
+    this.type = type;
+  }
+}
+
+export class ErrorEvent extends Event {
+  constructor(error, data = {}) {
+    super("error", { error, ...data });
+  }
 }
 
 // The load functions addProtocol registered, by scheme (addProtocol and
@@ -349,6 +371,11 @@ class FakeMap extends Evented {
     // The warnings MapLibre logs with warnOnce, once per page, kept here so a
     // test can read them.
     this.warnings = [];
+    // The request transform (_requestManager), and every request it saw (see
+    // transform).
+    this.transformRequestFn = options.transformRequest ?? null;
+    this.transformed = [];
+    this.missingImageResolver = null;
     this.controls = [];
     this.markers = new Set();
     this.popups = new Set();
@@ -403,6 +430,19 @@ class FakeMap extends Evented {
       this.placeControl(new AttributionControl(), "bottom-right");
     }
 
+    // The constructor asks for its style last, and a style given by URL goes
+    // through the request transform before the constructor returns (loadURL
+    // in src/style/style.ts). loadURL awaits it, so a transform that throws
+    // does not throw from the constructor: the style's request fails, and
+    // MapLibre reports the error once the promise has rejected.
+    if (typeof options.style === "string") {
+      try {
+        this.transform(options.style, "Style");
+      } catch (error) {
+        Promise.resolve().then(() => this.reportError(error));
+      }
+    }
+
     maps.push(this);
   }
 
@@ -444,6 +484,57 @@ class FakeMap extends Evented {
   cleanupContainer() {
     this.canvasContainer.remove();
     this.controlContainer.remove();
+  }
+
+  // --- requests and images ---------------------------------------------------
+
+  // transformRequest in src/util/request_manager.ts: what the map's request
+  // transform answers for a request, or {url} when there is none or it
+  // answers nothing. MapLibre calls it just before each request it makes; a
+  // test plays one by calling this, and reads every call in `transformed`.
+  transform(url, resourceType) {
+    const params = (this.transformRequestFn && this.transformRequestFn(url, resourceType)) || {
+      url,
+    };
+    this.transformed.push([url, resourceType, params]);
+    return params;
+  }
+
+  setTransformRequest(transformRequest) {
+    this.record("setTransformRequest", transformRequest);
+    this.transformRequestFn = transformRequest;
+    return this;
+  }
+
+  getTransformRequest() {
+    return this.transformRequestFn;
+  }
+
+  // The map keeps the resolver, and hands it to every style it builds
+  // (setMissingStyleImageResolver in src/ui/map.ts).
+  setMissingStyleImageResolver(resolver) {
+    this.record("setMissingStyleImageResolver", resolver);
+    this.missingImageResolver = resolver;
+    return this;
+  }
+
+  // _getImagesForIds in src/render/image_manager.ts, for a tile that needs
+  // the images `ids`: the resolver is handed each one the style lacks, inside
+  // Array.from, and awaited with Promise.allSettled, and each still missing
+  // then fires `styleimagemissing`. Answers the ids the style holds.
+  async requestImages(ids) {
+    const resolver = this.missingImageResolver;
+    const unresolved = ids.filter((id) => !this.images.has(id));
+
+    if (resolver) {
+      await Promise.allSettled(Array.from(unresolved, (id) => resolver(id)));
+    }
+
+    ids
+      .filter((id) => !this.images.has(id))
+      .forEach((id) => this.fire("styleimagemissing", { type: "styleimagemissing", id }));
+
+    return ids.filter((id) => this.images.has(id));
   }
 
   getCanvasContainer() {
@@ -535,7 +626,23 @@ class FakeMap extends Evented {
 
   // Emits `type`, or with `layer`, hands `event` straight to that layer's
   // listeners, as though the features it carries were under the pointer.
+  // Given an event object, as MapLibre's fire is, emits it under its own
+  // type, and logs an ErrorEvent nobody listens to with console.error
+  // (fire in src/util/evented.ts).
   fire(type, event = {}, layer = null) {
+    if (typeof type === "object") {
+      const fired = type;
+      fired.target = this;
+
+      if (this.handlers.some((handler) => handler.type === fired.type)) {
+        super.fire(fired.type, fired);
+      } else if (fired instanceof ErrorEvent) {
+        console.error(fired.error);
+      }
+
+      return;
+    }
+
     if (layer === null) {
       super.fire(type, event);
       return;

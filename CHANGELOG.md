@@ -16,6 +16,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   copy of MapLibre each page bundle carries. A name registered again replaces the
   first, with a console warning. The new guide, Registering JavaScript,
   explains how to load the script with Hologram.
+- `HoloMap.Map`'s `transform_request` and `missing_image_resolver` name
+  functions registered with `register.function(name, fn)`. MapLibre calls the
+  first before each request it makes, the style's first, and the second for
+  each image a tile needs that the map lacks, before it reports the image
+  missing. Each function also receives `%{map, cid}`. Both apply as they
+  change. A name not registered yet warns once and is looked up again on
+  every call, so a function registered later is used from then on. An image
+  a `HoloMap.Image` declares is left to the component. What the resolver
+  throws or rejects with is reported through `on_error`; what the transform
+  throws fails that request, which MapLibre reports the same way.
 
 ## [0.3.0] - 2026-11-30
 

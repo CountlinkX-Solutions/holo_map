@@ -1529,3 +1529,137 @@ describe("the fake's protocols", () => {
     assert.equal(maplibre.getProtocol("fake-tiles://a/1/2/3"), undefined);
   });
 });
+
+// The request manager (src/util/request_manager.ts) calls the map's request
+// transform, the `transformRequest` option or the one setTransformRequest put
+// in its place, just before each request, and takes what it returns, or
+// {url} for nothing. The constructor builds it before it asks for the style
+// (src/ui/map.ts), so a style given by URL is the first request it sees.
+describe("the fake's request transform", () => {
+  test("hands each request to the transform the map was built with, the style's first", () => {
+    const calls = [];
+    const transformRequest = (url, resourceType) => {
+      calls.push([url, resourceType]);
+      return url.startsWith("https://tiles.test/") ? { url: `${url}?key=1` } : undefined;
+    };
+    const map = new maplibre.Map({
+      container: document.createElement("div"),
+      style: "https://tiles.test/style.json",
+      transformRequest,
+    });
+
+    assert.deepEqual(calls, [["https://tiles.test/style.json", "Style"]]);
+    assert.deepEqual(map.transformed, [
+      ["https://tiles.test/style.json", "Style", { url: "https://tiles.test/style.json?key=1" }],
+    ]);
+    assert.equal(map.getTransformRequest(), transformRequest);
+    assert.deepEqual(map.transform("https://other.test/a.png", "Image"), {
+      url: "https://other.test/a.png",
+    });
+  });
+
+  test("uses the transform setTransformRequest gives, and none after null", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const transformRequest = (url) => ({ url, headers: { Authorization: "Bearer 1" } });
+
+    assert.equal(map.getTransformRequest(), null);
+    map.setTransformRequest(transformRequest);
+    assert.deepEqual(map.transform("https://tiles.test/1/2/3.pbf", "Tile"), {
+      url: "https://tiles.test/1/2/3.pbf",
+      headers: { Authorization: "Bearer 1" },
+    });
+
+    map.setTransformRequest(null);
+    assert.equal(map.getTransformRequest(), null);
+    assert.deepEqual(map.transform("https://tiles.test/1/2/3.pbf", "Tile"), {
+      url: "https://tiles.test/1/2/3.pbf",
+    });
+    assert.deepEqual(map.callsTo("setTransformRequest"), [[transformRequest], [null]]);
+  });
+});
+
+// The image manager (_getImagesForIds in src/render/image_manager.ts) hands
+// every id a tile needs that the style lacks to the map's missing image
+// resolver (setMissingStyleImageResolver in src/ui/map.ts), one call per id
+// inside Array.from, and waits for all of them with Promise.allSettled. An id
+// still missing afterwards fires `styleimagemissing`. A promise that rejects
+// is settled like one that resolves; a resolver that throws as it is called
+// throws inside the async function, so the whole request rejects.
+describe("the fake's missing image resolver", () => {
+  test("awaits the resolver before it reports an image as missing", async () => {
+    const { map } = loadedMap();
+    const missing = [];
+    map.on("styleimagemissing", (event) => missing.push(event.id));
+    map.setMissingStyleImageResolver(async (id) => {
+      if (id === "dot") {
+        map.addImage("dot", { width: 2, height: 2 });
+      }
+    });
+
+    const found = await map.requestImages(["pin", "dot", "cross"]);
+
+    assert.deepEqual(found, ["pin", "dot"]);
+    assert.deepEqual(missing, ["cross"]);
+    assert.deepEqual(map.callsTo("setMissingStyleImageResolver").length, 1);
+  });
+
+  test("settles a rejected promise like any other, and rejects for a resolver that throws", async () => {
+    const { map } = loadedMap();
+    const missing = [];
+    map.on("styleimagemissing", (event) => missing.push(event.id));
+
+    map.setMissingStyleImageResolver(() => Promise.reject(new Error("no icon")));
+    assert.deepEqual(await map.requestImages(["cross"]), []);
+    assert.deepEqual(missing, ["cross"]);
+
+    map.setMissingStyleImageResolver(() => {
+      throw new Error("broken");
+    });
+    await assert.rejects(map.requestImages(["cross"]), /broken/);
+
+    map.setMissingStyleImageResolver(null);
+    assert.deepEqual(await map.requestImages(["pin", "cross"]), ["pin"]);
+  });
+});
+
+// MapLibre's Evented.fire (src/util/evented.ts) hands an event object to the
+// listeners of its type, and logs an ErrorEvent nobody listens to with
+// console.error, so that no error is dropped.
+describe("the fake's error events", () => {
+  test("reaches the error listeners with the error, or the console without one", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const error = new Error("from the application");
+
+    map.fire(new maplibre.ErrorEvent(error));
+    assert.equal(logged.errors.length, 1);
+    assert.match(logged.errors[0], /from the application/);
+    logged.errors.length = 0;
+
+    const heard = [];
+    map.on("error", (event) => heard.push(event));
+    map.fire(new maplibre.ErrorEvent(error));
+
+    assert.equal(heard.length, 1);
+    assert.equal(heard[0].type, "error");
+    assert.equal(heard[0].error, error);
+    assert.deepEqual(logged.errors, []);
+  });
+});
+
+describe("the fake's request transform that throws", () => {
+  test("fails the style's request, reported once the constructor has returned", async () => {
+    const map = new maplibre.Map({
+      container: document.createElement("div"),
+      style: "https://tiles.test/style.json",
+      transformRequest: () => {
+        throw new Error("no token");
+      },
+    });
+    const errors = [];
+    map.on("error", (event) => errors.push(event.error.message));
+
+    await Promise.resolve();
+
+    assert.deepEqual(errors, ["no token"]);
+  });
+});
