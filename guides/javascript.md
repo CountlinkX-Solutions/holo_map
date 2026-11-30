@@ -392,12 +392,19 @@ well.
 
 ## Request transform
 
+A header or a cookie on the requests to a tile server needs no JavaScript:
+`HoloMap.Map`'s `request_rules` adds them by the start of the URL (see
+"Request rules" in `HoloMap.Map`). A transform is for what rules cannot
+say, such as a signature computed for each URL, or a token the browser
+fetches and renews itself.
+
 `HoloMap.Map`'s `transform_request` names a function MapLibre calls just
 before each request it makes. It receives MapLibre's two arguments, the URL
 and the kind of resource (`"Style"`, `"Source"`, `"Tile"`, `"Glyphs"`,
-`"SpriteImage"`, `"SpriteJSON"`, `"Image"`), and a third, `{map, cid}`. It
-answers the request to make instead, with `url`, `headers` and
-`credentials`, or nothing to leave the request as it is:
+`"SpriteImage"`, `"SpriteJSON"`, `"Image"`), and a third, `{map, cid,
+request}`. It answers the request to make instead, with `url`, `headers` and
+`credentials`, or a promise of one, which MapLibre awaits, or nothing to
+leave the request as it is:
 
 ```javascript
 (window.HoloMap.registry ||= []).push((register) => {
@@ -421,6 +428,35 @@ takes the transform away.
 An error the function throws fails the request MapLibre was making, which
 MapLibre reports through the map's `error` event, and so `on_error`: a
 request the function was to sign does not go out unsigned.
+
+### With request rules
+
+A map can have both. The rules apply first, and `request` is the request
+they made: the URL with the headers and credentials of the rule that
+matched, or `{url}` alone when none did. The function signs it, or answers
+another, and what it answers is the request MapLibre makes. Nothing, or a
+promise of nothing, leaves the rules' request as it is:
+
+```javascript
+(window.HoloMap.registry ||= []).push((register) => {
+  register.function("signTiles", async (url, resourceType, { request }) => {
+    if (!url.startsWith("https://tiles.example.com/")) return;
+
+    const signature = await window.signUrl(url, request.headers);
+    return { ...request, headers: { ...request.headers, "X-Signature": signature } };
+  });
+});
+```
+
+```elixir
+<HoloMap.Map cid="explorer" style={@style} transform_request="signTiles"
+             request_rules={[%{url_prefix: "https://tiles.example.com/", headers: %{"X-Client" => "web"}}]} />
+```
+
+`request` is the function's own copy, which it may change. While no function
+is registered under the name, the rules' requests go out as they made them.
+An error the function throws still fails the request, whatever the rules
+added.
 
 ## Missing images
 

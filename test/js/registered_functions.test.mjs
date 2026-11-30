@@ -61,12 +61,20 @@ describe("transform_request", () => {
     // MapLibre asks for the style while it builds the map, before the
     // runtime has the map to hand over.
     assert.deepEqual(map.transformed, [[STYLE, "Style", { url: `${STYLE}?token=1` }]]);
-    assert.deepEqual(signed.calls[0], [STYLE, "Style", { map: null, cid: handle.cid }]);
+    assert.deepEqual(signed.calls[0], [
+      STYLE,
+      "Style",
+      { map: null, cid: handle.cid, request: { url: STYLE } },
+    ]);
     assert.equal(map.options.transformRequest, map.getTransformRequest());
 
     const tile = "https://tiles.test/3/4/5.pbf";
     assert.deepEqual(map.transform(tile, "Tile"), { url: `${tile}?token=1` });
-    assert.deepEqual(signed.calls[1], [tile, "Tile", { map, cid: handle.cid }]);
+    assert.deepEqual(signed.calls[1], [
+      tile,
+      "Tile",
+      { map, cid: handle.cid, request: { url: tile } },
+    ]);
     assert.equal(typeof map.options.transformRequest, "function");
   });
 

@@ -154,6 +154,38 @@ Or, if your application has a CSS pipeline, import it there instead:
 @import "maplibre-gl/dist/maplibre-gl.css";
 ```
 
+## Tile servers that want a header or a cookie
+
+A tile server behind authentication needs nothing installed:
+`HoloMap.Map`'s `request_rules` adds headers and credentials to the requests
+MapLibre makes, by the start of their URL.
+
+```elixir
+<HoloMap.Map cid="private" style={@style} request_rules={[
+  %{url_prefix: "https://tiles.example.com/", headers: %{"Authorization" => "Bearer " <> @tile_token}},
+  %{url_prefix: "https://cdn.example.com/", credentials: "include"}
+]} />
+```
+
+The first rule whose `url_prefix` a request's URL starts with applies. The
+style's own request goes through the rules, and a change to them applies
+from MapLibre's next request. "Request rules" in `HoloMap.Map` has the
+details, and the [Registering JavaScript guide](javascript.html#request-transform)
+covers what rules cannot say, such as a signature computed for each URL.
+
+> #### The rules are rendered into the page {: .warning}
+>
+> Every value in `request_rules`, `@tile_token` above among them, is written
+> into the page's HTML, where anyone who can open the page can read it. Put
+> there only what the browser may hold: a token scoped to reading those
+> tiles, short-lived, or tied to the user who sees the page. A key that must
+> stay secret belongs in a proxy on your server that adds it to the
+> requests, and the map then requests the proxy.
+
+A header on a request to another origin makes the browser send a CORS
+preflight first, so the tile server must allow the header in its
+`Access-Control-Allow-Headers`, and allow credentials for `"include"`.
+
 ## Serving the bundles
 
 MapLibre is a big library, and Hologram builds **one bundle per page**. A page

@@ -55,6 +55,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `update` or `onRemove` throws is reported through `on_error`, and the
   control's element leaves the page with its component even if `onRemove`
   leaves it there.
+- `HoloMap.Map`'s `request_rules`: a list of rules, each a `url_prefix` with
+  `headers` or `credentials` to add to the requests MapLibre makes whose URL
+  starts with it, the style's first. The first rule that matches applies.
+  Prefixes and URLs are compared resolved against the page, so a relative
+  prefix matches either way, and a prefix that names a host ends there. The
+  rules apply as they change, from MapLibre's next request, and before
+  `transform_request`, whose function receives the request they made as
+  `request` in its third argument, to sign it or answer another; what it
+  answers wins, and nothing, or a promise of nothing, keeps the rules'
+  request. A rule MapLibre cannot take raises `ArgumentError`, with a
+  message that names the key and not its value. The rules are rendered into
+  the page, so the Installation guide and `HoloMap.Map` say which
+  credentials belong there.
 
 ### Changed
 
