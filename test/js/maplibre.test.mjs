@@ -222,3 +222,30 @@ describe("the fake's zoom and pitch limits", () => {
     assert.deepEqual(map.limits, { minZoom: 2, maxZoom: 4, minPitch: 10, maxPitch: 20 });
   });
 });
+
+// MapLibre's setHTML parses its string as markup, and setText puts its string
+// in a text node. Either replaces whatever the popup showed (setHTML,
+// setText and setDOMContent in src/ui/popup.ts), so the fake keeps the one
+// set last.
+describe("the fake's popup content", () => {
+  test("keeps the text or the markup set last", () => {
+    const popup = new maplibre.Popup();
+
+    assert.equal(popup.setText("<b>One</b>"), popup);
+    assert.equal(popup.text, "<b>One</b>");
+    assert.equal(popup.html, null);
+
+    popup.setHTML("<b>Two</b>");
+    assert.equal(popup.html, "<b>Two</b>");
+    assert.equal(popup.text, null);
+
+    popup.setText("Three");
+    assert.equal(popup.text, "Three");
+    assert.equal(popup.html, null);
+    assert.deepEqual(popup.calls, [
+      ["setText", "<b>One</b>"],
+      ["setHTML", "<b>Two</b>"],
+      ["setText", "Three"],
+    ]);
+  });
+});

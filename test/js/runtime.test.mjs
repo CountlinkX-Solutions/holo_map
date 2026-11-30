@@ -877,6 +877,85 @@ describe("update", () => {
     assert.deepEqual([...handle.map.markers], [marker]);
   });
 
+  // MapLibre's setText puts the string in a text node, so nothing in it is
+  // markup (setText in src/ui/popup.ts).
+  test("shows a popup's text as text, and updates it in place as it changes", async () => {
+    const text = '<img src=x onerror="alert(1)"> <b>Santo Domingo</b>';
+    const handle = mountMap({
+      defs: [{ kind: "popup", key: "note", spec: { lngLat: [0, 0], text }, content: "<p>Slot</p>" }],
+    });
+    const [popup] = handle.map.popups;
+
+    assert.deepEqual(popup.calls, [["setText", text]]);
+    assert.equal(popup.html, null);
+
+    handle.setSpec("note", { lngLat: [0, 0], text: "<i>Santiago</i>" });
+    await settle();
+
+    assert.deepEqual([...handle.map.popups], [popup]);
+    assert.equal(popup.text, "<i>Santiago</i>");
+
+    // Without its text, the popup shows its slot, as markup, and with it
+    // again, the text.
+    handle.setSpec("note", { lngLat: [0, 0] });
+    await settle();
+    assert.equal(popup.html, "<p>Slot</p>");
+
+    handle.setSpec("note", { lngLat: [0, 0], text: "Back" });
+    await settle();
+    assert.equal(popup.text, "Back");
+    assert.deepEqual(
+      popup.calls.map(([name]) => name),
+      ["setText", "setText", "setHTML", "setText"],
+    );
+  });
+
+  // A popup cannot show both. Showing the html would drop the choice of text,
+  // the one that keeps markup out, so the text wins, with a warning.
+  test("shows a popup's text over its html, warning once", async () => {
+    const spec = { lngLat: [0, 0], html: "<b>Hi</b>", text: "Hi" };
+    const handle = mountMap({ defs: [{ kind: "popup", key: "note", spec }] });
+    const [popup] = handle.map.popups;
+
+    assert.deepEqual(popup.calls, [["setText", "Hi"]]);
+    assert.equal(logged.warnings.length, 1);
+    assert.match(logged.warnings[0], /the popup "note" .* both text and html/);
+    assert.match(logged.warnings[0], /shows the text/);
+
+    handle.setSpec("note", { ...spec, text: "Hello" });
+    await settle();
+
+    assert.equal(popup.text, "Hello");
+    assert.equal(logged.warnings.length, 1);
+  });
+
+  test("shows a marker's popup text as text, over its html, updating it in place", async () => {
+    const pin = (popup) => ({ lngLat: [0, 0], popup: { ...popup, options: {} } });
+    const handle = mountMap({
+      defs: [{ kind: "marker", key: "pin", spec: pin({ text: "<b>One</b>" }) }],
+    });
+    const [marker] = handle.map.markers;
+    const popup = marker.getPopup();
+
+    assert.equal(popup.text, "<b>One</b>");
+    assert.equal(popup.html, null);
+
+    handle.setSpec("pin", pin({ html: "<b>Two</b>", text: "Two" }));
+    await settle();
+
+    assert.equal(marker.getPopup(), popup);
+    assert.equal(popup.text, "Two");
+    assert.equal(logged.warnings.length, 1);
+    assert.match(logged.warnings[0], /the marker "pin" .* both popup_text and popup_html/);
+
+    handle.setSpec("pin", pin({ html: "<b>Three</b>" }));
+    await settle();
+
+    assert.equal(marker.getPopup(), popup);
+    assert.equal(popup.html, "<b>Three</b>");
+    assert.equal(popup.text, null);
+  });
+
   test("replaces a marker's popup whose options change, keeping it open", async () => {
     const popup = (options) => ({ html: "<p>Depot</p>", options });
     const handle = mountMap({

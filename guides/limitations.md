@@ -32,7 +32,35 @@ The markup still renders and restyles normally on re-render. Only the bindings
 are inert. For genuinely interactive content, put it outside the map and drive
 it from state.
 
-## `html` and `popup_html` are inserted as markup
+## Untrusted content in popups
+
+A popup shows one of three things, and only one of them keeps markup out
+whatever the value holds:
+
+| Content | Reaches MapLibre through | A value the application does not control |
+| ------- | ------------------------ | ---------------------------------------- |
+| `HoloMap.Popup`'s `text`, `HoloMap.Marker`'s `popup_text` | `setText`, which puts it in a text node | Shows as it is, markup and all, as characters |
+| `HoloMap.Popup`'s `html`, `HoloMap.Marker`'s `popup_html` | `setHTML`, which inserts it as markup | Must be escaped before it is interpolated |
+| `HoloMap.Popup`'s slot content | `setHTML`, with the markup Hologram rendered in the slot | Safe where Hologram rendered it as text, such as `{@name}` |
+
+For a value that only needs showing, such as a place name, a review or a
+feature property, reach for `text`:
+
+```elixir
+<HoloMap.Popup id="review" lng_lat={@coords} text={@review.body} />
+<HoloMap.Marker id="shop" lng_lat={@coords} popup_text={@shop.name} />
+```
+
+A `@review.body` of `<img src=x onerror=alert(1)>` shows those characters,
+and no `img` element is created.
+
+`text` wins over `html`, and `html` over slot content. A popup given both
+`text` and `html`, or a marker given both `popup_text` and `popup_html`, shows
+the text and logs a console warning naming the two props: showing the html
+instead would silently drop the choice of text, the one that keeps markup out
+of the page. Each updates the popup in place when it changes.
+
+### `html` and `popup_html` are inserted as markup
 
 `HoloMap.Popup`'s `html` and `HoloMap.Marker`'s `popup_html` reach MapLibre's
 `setHTML`, which inserts them as markup. Hologram escapes none of the three ways
@@ -66,15 +94,27 @@ def init(_params, component, _server) do
 end
 ```
 
-`HoloMap.Popup`'s slot content needs none of this, since Hologram renders
-`{@name}` there as text:
+`text` and `popup_text` arrive the same three ways, literal text decoded and
+inserted values joined unescaped, and whatever arrives shows as text.
+
+Hologram 0.11 escaped both the literal text and the inserted value, so there
+`html="<b>hi</b>"` rendered the characters `<b>hi</b>`.
+
+### Slot content
+
+Slot content goes through `setHTML` as well: the runtime reads the markup
+Hologram rendered in the slot and hands MapLibre that string. The tags written
+in the template are markup, which is what a slot is for, and a value Hologram
+rendered as text arrives escaped, so it shows as text:
 
 ```elixir
 <HoloMap.Popup id="p" lng_lat={@coords}><b>{@name}</b></HoloMap.Popup>
 ```
 
-Hologram 0.11 escaped both the literal text and the inserted value, so there
-`html="<b>hi</b>"` rendered the characters `<b>hi</b>`.
+A value in an attribute is as safe as it is anywhere else on the page: an
+`href={@url}` holding a `javascript:` URL runs when the link is clicked, in a
+popup or out of one. `HoloMap.Marker`'s slot content is cloned the same way
+into the marker's element.
 
 ## Bare boolean attributes
 

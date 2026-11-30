@@ -17,6 +17,17 @@ can break an application that upgrades are marked **Breaking** below.
   sources, layers, images, terrain and sky again once it has loaded.
   `set_style/2` lets MapLibre diff the new style, as the `style` prop does. An
   unknown option, or a `:diff` that is not a boolean, raises `ArgumentError`.
+- `HoloMap.Popup` takes `text` and `HoloMap.Marker` takes `popup_text`: a
+  popup's content as plain text, which MapLibre's `setText` puts in a text
+  node, so a value the application does not control, such as a place name or
+  a review, shows as it is and is never read as markup. `text` wins over
+  `html` and slot content, and `popup_text` over `popup_html`. A popup or
+  marker given both shows the text and logs a console warning, since showing
+  the html instead would silently drop the choice of text. A change updates
+  the popup in place. The Limitations guide's new section on untrusted content
+  in popups compares the three kinds of content, and says that slot content
+  reaches MapLibre's `setHTML` as the markup Hologram rendered, in which a
+  value Hologram rendered as text stays escaped.
 
 ### Changed
 

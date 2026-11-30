@@ -1733,7 +1733,10 @@ export class Popup extends Evented {
     // copy.
     this.options = { ...options };
     this.lngLat = null;
+    // What the popup shows: the markup setHTML was given, or the text
+    // setText was given, whichever came last.
     this.html = null;
+    this.text = null;
     this.map = null;
     this.calls = [];
     // The classes on the popup's container, which exists only while the
@@ -1748,10 +1751,20 @@ export class Popup extends Evented {
 
   // MapLibre replaces the content node's children, which loses whatever the
   // user had scrolled or selected in it, and with `focusAfterOpen` moves
-  // focus to its first focusable element.
+  // focus to its first focusable element. setHTML parses its string as
+  // markup; setText puts its string in a text node (setHTML, setText and
+  // setDOMContent in src/ui/popup.ts).
   setHTML(html) {
     this.calls.push(["setHTML", html]);
     this.html = html;
+    this.text = null;
+    return this;
+  }
+
+  setText(text) {
+    this.calls.push(["setText", text]);
+    this.text = text;
+    this.html = null;
     return this;
   }
 

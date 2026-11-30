@@ -206,7 +206,7 @@ await page.goto(`${BASE}/markers`, { waitUntil: "domcontentloaded" });
 await waitForMap("markers");
 await page.waitForTimeout(1500);
 r = await mapReport("markers");
-record("markers: three markers on the map", r.markers === 3, `found ${r.markers}`);
+record("markers: four markers on the map", r.markers === 4, `found ${r.markers}`);
 record("markers: custom slot markup was cloned into a marker",
   await page.locator(".maplibregl-marker .chip").count() === 1);
 
@@ -285,6 +285,63 @@ record("markers: the marker tracked the cursor exactly while state was rewritten
   Math.max(...dragGaps) === 0, `max gap ${Math.max(...dragGaps)}px`);
 record("markers: the dragged position reached component state",
   !dragText.includes("-69.93, 18.48"), dragText);
+
+// --- markers page: popup text shows as text, never as markup ----------------
+// The visitor's note holds a <b> and an img whose onerror would set
+// window.holoMapInjected. Through MapLibre's setText both stay characters:
+// the popup holds no element of the note's, and the handler never runs.
+const FIRST_NOTE = '<img src=x onerror="window.holoMapInjected = true"> <b>Best beach</b> on the island';
+const SECOND_NOTE = '<b>Changed:</b> the reef <img src=x onerror="window.holoMapInjected = true">';
+
+const popupNote = (popupClass) => page.evaluate((popupClass) => {
+  const popups = document.querySelectorAll(`.maplibregl-popup.${popupClass}`);
+  const content = popups[0] && popups[0].querySelector(".maplibregl-popup-content");
+  return content && {
+    popups: popups.length,
+    text: content.textContent,
+    elements: content.querySelectorAll("img, b").length,
+    injected: window.holoMapInjected === true,
+  };
+}, popupClass);
+
+const recordNote = (name, note, expected) =>
+  record(name,
+    Boolean(note) && note.popups === 1 && note.text.includes(expected) &&
+      note.elements === 0 && !note.injected,
+    JSON.stringify(note));
+
+await page.evaluate(() => { window.holoMapInjected = false; });
+
+await step("popup text: a marker's popup_text shows its markup as characters", async () => {
+  await page.locator(".maplibregl-marker.note-pin").click({ timeout: 5000 });
+  await page.waitForTimeout(900);
+  recordNote("popup text: a marker's popup_text shows its markup as characters",
+    await popupNote("note-pin-popup"), FIRST_NOTE);
+});
+
+await step("popup text: a new popup_text replaces the text of the open popup", async () => {
+  await page.getByRole("button", { name: "Change the note" }).click();
+  await page.waitForTimeout(900);
+  recordNote("popup text: a new popup_text replaces the text of the open popup",
+    await popupNote("note-pin-popup"), SECOND_NOTE);
+});
+
+await step("popup text: HoloMap.Popup's text shows its markup as characters", async () => {
+  await page.getByRole("button", { name: "Note in a popup" }).click();
+  await page.waitForTimeout(900);
+  recordNote("popup text: HoloMap.Popup's text shows its markup as characters",
+    await popupNote("note-popup"), SECOND_NOTE);
+});
+
+await step("popup text: a new text replaces the text of the open HoloMap.Popup", async () => {
+  await page.getByRole("button", { name: "Change the note" }).click();
+  await page.waitForTimeout(900);
+  recordNote("popup text: a new text replaces the text of the open HoloMap.Popup",
+    await popupNote("note-popup"), FIRST_NOTE);
+});
+
+record("popup text: nothing errored on the markers page", consoleErrors.length === 0,
+  consoleErrors.slice(0, 2).join(" | "));
 
 // --- clustering: a structural source change survives ------------------------
 await page.goto(`${BASE}/clustering`, { waitUntil: "domcontentloaded" });
