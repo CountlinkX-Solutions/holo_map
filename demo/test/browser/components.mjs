@@ -643,6 +643,117 @@ await step("styles: the plain style to Bright, then a reload with diff: false", 
 page.off("request", noteRequest);
 page.off("console", noteWarning);
 
+// --- global state: one value restyles every layer that reads it -------------
+// The circles and labels read `theme` and `min_population` with the
+// `global-state` expression, and their paint and filter never change. So a
+// state change has to reach MapLibre as one setGlobalStateProperty call and
+// nothing else, and MapLibre has to draw the result: the circles' colour as a
+// queried feature reports it, and the cities its filter lets through. Each
+// basemap declares its own default for `min_population`, 0 and 10 million.
+const LIGHT = [29, 78, 216];
+const DARK = [251, 191, 36];
+
+// Counts the calls that change the map's style, from here on.
+const watchStateCalls = () => page.evaluate(() => {
+  const map = window.HoloMap.map("state");
+  window.__stateCalls = [];
+  for (const name of ["setGlobalStateProperty", "setPaintProperty", "setLayoutProperty", "setFilter"]) {
+    const original = map[name].bind(map);
+    map[name] = (...args) => { window.__stateCalls.push([name, ...args]); return original(...args); };
+  }
+  window.__stateRebuilds = 0;
+  map.on("styledataloading", () => { window.__stateRebuilds += 1; });
+});
+
+const globalState = () => page.evaluate(() => {
+  const map = window.HoloMap.map("state");
+  const features = map.queryRenderedFeatures({ layers: ["cities-circles"] });
+  const color = features[0]?.layer.paint["circle-color"];
+  return {
+    state: { ...map.getGlobalState() },
+    cities: new Set(features.map((feature) => feature.properties.name)).size,
+    color: color ? [color.r, color.g, color.b].map((c) => Math.round(c * 255)) : null,
+    paint: map.getPaintProperty("cities-circles", "circle-color"),
+    filter: map.getFilter("cities-circles"),
+    calls: window.__stateCalls,
+    rebuilds: window.__stateRebuilds,
+    slate: map.getPaintProperty("borders", "line-width") === 1.5,
+  };
+});
+
+// Waits until the map draws `cities` cities in `color`, with `state` held.
+const drawn = (state, cities, color) => page.waitForFunction(({ state, cities, color }) => {
+  const map = window.HoloMap.map("state");
+  const features = map.queryRenderedFeatures({ layers: ["cities-circles"] });
+  const painted = features[0]?.layer.paint["circle-color"];
+  const held = map.getGlobalState();
+  return Object.entries(state).every(([name, value]) => held[name] === value) &&
+    new Set(features.map((feature) => feature.properties.name)).size === cities &&
+    painted && [painted.r, painted.g, painted.b].every((c, i) => Math.round(c * 255) === color[i]);
+}, { state, cities, color }, { timeout: 15000 });
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+await step("global state: the page draws with its global state on first render", async () => {
+  await page.goto(`${BASE}/state`, { waitUntil: "domcontentloaded" });
+  await waitForMap("state");
+  await drawn({ theme: "light", min_population: 5_000_000 }, 14, LIGHT);
+  const s = await globalState();
+  record("global state: the first render filtered the cities over 5 million and drew them light",
+    s.cities === 14 && same(s.color, LIGHT), `${s.cities} cities, ${JSON.stringify(s.color)}`);
+  await watchStateCalls();
+});
+
+await step("global state: a theme change", async () => {
+  const paint = (await globalState()).paint;
+  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await drawn({ theme: "dark" }, 14, DARK);
+  const s = await globalState();
+  record("global state: Dark reached MapLibre as one setGlobalStateProperty and nothing else",
+    same(s.calls, [["setGlobalStateProperty", "theme", "dark"]]), JSON.stringify(s.calls));
+  record("global state: the circles were drawn dark with their paint left as it was",
+    same(s.color, DARK) && same(s.paint, paint), JSON.stringify([s.color, s.paint]));
+});
+
+await step("global state: a threshold change, then the style's default", async () => {
+  await page.getByRole("button", { name: "Over 20 million" }).click();
+  await drawn({ min_population: 20_000_000 }, 6, DARK);
+  let s = await globalState();
+  record("global state: Over 20 million filtered the cities without a setFilter",
+    s.cities === 6 && same(s.calls.slice(1), [["setGlobalStateProperty", "min_population", 20_000_000]]),
+    `${s.cities} cities, ${JSON.stringify(s.calls.slice(1))}`);
+
+  await page.getByRole("button", { name: "Style default" }).click();
+  await drawn({ min_population: 0 }, 17, DARK);
+  s = await globalState();
+  record("global state: taking min_population out set it back to the basemap's default of 0",
+    s.cities === 17 && same(s.calls.slice(2), [["setGlobalStateProperty", "min_population", null]]),
+    `${s.cities} cities, ${JSON.stringify(s.calls.slice(2))}`);
+});
+
+await step("global state: through a style change", async () => {
+  await page.getByRole("button", { name: "Slate basemap" }).click();
+  await page.waitForFunction(() => window.HoloMap.map("state").getPaintProperty("borders", "line-width") === 1.5,
+    null, { timeout: 15000 });
+  await drawn({ theme: "dark", min_population: 10_000_000 }, 10, DARK);
+  let s = await globalState();
+  record("global state: MapLibre diffed Slate in, which kept the theme and took its own default threshold",
+    s.rebuilds === 0 && s.slate && s.cities === 10 && same(s.color, DARK),
+    `${s.rebuilds} built, ${s.cities} cities, ${JSON.stringify(s.state)}`);
+
+  await page.getByRole("button", { name: "Over 5 million" }).click();
+  await drawn({ min_population: 5_000_000 }, 14, DARK);
+  await page.getByRole("button", { name: "Paper basemap" }).click();
+  await page.waitForFunction(() => window.HoloMap.map("state").getPaintProperty("borders", "line-width") === undefined,
+    null, { timeout: 15000 });
+  await drawn({ theme: "dark", min_population: 5_000_000 }, 14, DARK);
+  s = await globalState();
+  record("global state: back on Paper, the theme and the threshold the page set held",
+    !s.slate && s.cities === 14 && same(s.color, DARK), `${s.cities} cities, ${JSON.stringify(s.state)}`);
+  record("global state: no paint, layout or filter was sent through it all",
+    s.calls.every(([name]) => name === "setGlobalStateProperty"), JSON.stringify(s.calls.map(([name]) => name)));
+});
+
 // --- teardown: navigating away must dispose the WebGL context ---------------
 await page.goto(`${BASE}/basic`, { waitUntil: "domcontentloaded" });
 await waitForMap("basic");
