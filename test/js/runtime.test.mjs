@@ -2467,6 +2467,212 @@ describe("ids the style already holds", () => {
   });
 });
 
+// When the browser takes the WebGL context away, MapLibre destroys the style,
+// and once the context is back it builds the style again from a snapshot that
+// holds what the runtime had added (see the fake's loseContext and
+// restoreContext). The rebuilt style is the one the map had, not a new one.
+describe("WebGL context restore", () => {
+  const DARK = "https://tiles.test/dark.json";
+  const BASEMAP = { layers: [{ id: "background", type: "background" }] };
+  const PIN = { kind: "image", key: "pin", spec: { url: "https://tiles.test/pin.png" } };
+  const DEM = {
+    kind: "source",
+    key: "dem",
+    spec: { type: "raster-dem", tiles: ["https://dem.test/{z}/{x}/{y}.png"] },
+  };
+  const TERRAIN = { kind: "terrain", key: "terrain", spec: { source: "dem", exaggeration: 1.4 } };
+  const SKY = { kind: "sky", key: "sky", spec: { "sky-color": "#199EF3" } };
+  const HALO = { kind: "layer", key: "cities-halo", spec: { type: "circle", source: "cities" } };
+  const TOWNS = { kind: "source", key: "towns", spec: { type: "geojson", data: POINTS } };
+
+  const STYLE_WORK = [
+    "addSource",
+    "removeSource",
+    "addLayer",
+    "removeLayer",
+    "setPaintProperty",
+    "setData",
+    "addImage",
+    "updateImage",
+    "setTerrain",
+    "setSky",
+  ];
+
+  // Takes the WebGL context away, runs `meanwhile`, and gives the context
+  // back, the style MapLibre builds again loaded.
+  async function loseAndRestore(handle, meanwhile = async () => {}) {
+    handle.map.loseContext();
+    await meanwhile();
+    handle.map.restoreContext();
+    handle.map.loadStyle();
+    await settle();
+  }
+
+  const radius = (value) => ({ ...CIRCLES.spec, paint: { ...CIRCLES.spec.paint, "circle-radius": value } });
+
+  test("keeps its sources and layers, warning about none, and applies the changes made after", async () => {
+    const handle = loadedCitiesMap();
+
+    await loseAndRestore(handle);
+
+    assert.deepEqual(logged.warnings, []);
+    assert.deepEqual(handle.map.layerIds(), ["cities-circles", "cities-labels"]);
+
+    handle.map.calls.length = 0;
+    handle.setSpec("cities-circles", radius(8));
+    handle.setSpec("cities", { type: "geojson", data: MORE_POINTS }, "source");
+    handle.remove("cities-labels");
+    await settle();
+
+    assert.deepEqual(sequence(handle.map, STYLE_WORK), [
+      ["setData", "cities"],
+      ["setPaintProperty", "cities-circles"],
+      ["removeLayer", "cities-labels"],
+    ]);
+    assert.equal(handle.map.getLayer("cities-circles").paint["circle-radius"], 8);
+    assert.deepEqual(handle.map.getSource("cities").data, MORE_POINTS);
+    assert.deepEqual(handle.map.layerIds(), ["cities-circles"]);
+  });
+
+  test("holds the changes and calls made while the context is lost, and makes them on its return", async () => {
+    const handle = loadedCitiesMap();
+
+    await loseAndRestore(handle, async () => {
+      handle.setSpec("cities-circles", radius(8));
+      handle.remove("cities-labels");
+      handle.add(HALO);
+      handle.add(TOWNS);
+      invoke(handle.cid, "setPaintProperty", ["cities-circles", "circle-opacity", 1]);
+      await settle();
+
+      // A map with no style would build an empty one to take any of them.
+      assert.deepEqual(sequence(handle.map, STYLE_WORK), []);
+    });
+
+    assert.deepEqual(logged.warnings, []);
+    assert.deepEqual(handle.map.layerIds(), ["cities-circles", "cities-halo"]);
+    assert.equal(handle.map.getLayer("cities-circles").paint["circle-radius"], 8);
+    assert.equal(handle.map.getLayer("cities-circles").paint["circle-opacity"], 1);
+    assert.ok(handle.map.getSource("towns"));
+  });
+
+  test("keeps its image, terrain and sky, setting none again, and applies the changes made after", async () => {
+    const handle = mountMap({ defs: [SOURCE, CIRCLES, PIN, DEM, TERRAIN, SKY] });
+    handle.map.loadStyle();
+    await settle();
+    handle.map.calls.length = 0;
+
+    await loseAndRestore(handle);
+
+    assert.deepEqual(logged.warnings, []);
+    assert.deepEqual(sequence(handle.map, [...STYLE_WORK, "loadImage"]), []);
+    assert.ok(handle.map.hasImage("pin"));
+    assert.deepEqual(handle.map.getTerrain(), TERRAIN.spec);
+    assert.equal(handle.map.terrain.source, handle.map.getSource("dem"));
+    assert.deepEqual(handle.map.getSky(), SKY.spec);
+
+    handle.setSpec("terrain", { ...TERRAIN.spec, exaggeration: 2 });
+    handle.setSpec("sky", { "sky-color": "#000000" });
+    handle.setSpec("dem", { ...DEM.spec, tileSize: 512 }, "source");
+    await settle();
+
+    assert.deepEqual(handle.map.getTerrain(), { ...TERRAIN.spec, exaggeration: 2 });
+    assert.equal(handle.map.terrain.source, handle.map.getSource("dem"));
+    assert.equal(handle.map.getSource("dem").spec.tileSize, 512);
+    assert.deepEqual(handle.map.getSky(), { "sky-color": "#000000" });
+  });
+
+  test("puts an image whose new URL loaded while the context was lost in place on its return", async () => {
+    const handle = mountMap({ defs: [PIN] });
+    handle.map.loadStyle();
+    await settle();
+    handle.map.heldImages = [];
+    handle.setSpec("pin", { url: "https://tiles.test/pin-2.png" });
+    await settle();
+
+    await loseAndRestore(handle, async () => {
+      handle.map.heldImages[0].finish();
+      await settle();
+    });
+
+    assert.equal(handle.map.images.get("pin").image.url, "https://tiles.test/pin-2.png");
+  });
+
+  test("leaves an id the style held before the loss to it, without warning again", async () => {
+    const handle = mountMap({ defs: [SOURCE, CIRCLES] });
+    handle.map.loadStyle({ sources: { cities: { type: "geojson", data: POINTS } }, layers: [] });
+    assert.equal(logged.warnings.length, 1);
+
+    await loseAndRestore(handle);
+    handle.map.calls.length = 0;
+    handle.setSpec("cities", { type: "geojson", data: MORE_POINTS }, "source");
+    await settle();
+
+    assert.equal(logged.warnings.length, 1);
+    assert.deepEqual(sequence(handle.map, STYLE_WORK), []);
+    assert.deepEqual(handle.map.getSource("cities").data, POINTS);
+    assert.deepEqual(handle.map.layerIds(), []);
+  });
+
+  test("leaves an id the style holds to it for a component rendered while the context was lost", async () => {
+    const handle = mountMap({ defs: [] });
+    handle.map.loadStyle({ sources: { towns: { type: "vector", url: "https://tiles.test/t.json" } } });
+
+    await loseAndRestore(handle, async () => {
+      handle.add(TOWNS);
+      await settle();
+    });
+
+    assert.deepEqual(sequence(handle.map, STYLE_WORK), []);
+    assert.equal(handle.map.getSource("towns").type, "vector");
+    assert.equal(logged.warnings.length, 1);
+    assert.match(logged.warnings[0], /the style already defines a source called "towns"/);
+  });
+
+  // MapLibre would build the style asked for while the context is lost, and
+  // then the snapshot over it; a style it was still fetching to diff is
+  // dropped once it builds the snapshot.
+  test("diffs a style change made while the context was lost against the style it builds again", async () => {
+    for (const { lose, before } of [
+      {
+        before: 0,
+        lose: async (handle) => {
+          handle.map.loseContext();
+          handle.setSpec("map", { style: DARK });
+          await settle();
+        },
+      },
+      {
+        before: 1,
+        lose: async (handle) => {
+          handle.setSpec("map", { style: DARK });
+          await settle();
+          handle.map.loseContext();
+        },
+      },
+    ]) {
+      const handle = loadedCitiesMap();
+
+      await lose(handle);
+      handle.map.restoreContext();
+      handle.map.loadStyle();
+      await settle();
+
+      const calls = handle.map.callsTo("setStyle");
+      const [restored, changed] = calls.slice(before);
+      assert.equal(calls.length, before + 2);
+      assert.deepEqual(restored[1], { diff: false });
+      assert.equal(changed[0], DARK);
+      assert.equal(changed[1].diff, true);
+
+      handle.map.loadStyle(BASEMAP);
+
+      assert.deepEqual(handle.map.layerIds(), ["background", "cities-circles", "cities-labels"]);
+      assert.deepEqual(logged.warnings, []);
+    }
+  });
+});
+
 describe("events", () => {
   test("dispatches map events with the camera, except for moves the runtime made", async () => {
     const handle = mountMap({

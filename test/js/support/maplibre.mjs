@@ -24,7 +24,9 @@
 // As in MapLibre, the style methods throw "Style is not done loading." until
 // a style has loaded, and again while setStyle rebuilds the style. setStyle
 // diffs, rebuilds and calls `transformStyle` as MapLibre's does (see the style
-// section below).
+// section below). `map.loseContext()` and `map.restoreContext()` play the
+// browser taking the WebGL context away and giving it back, and what MapLibre
+// does to the style then (see the WebGL context section below).
 //
 // The queries and the camera math answer with MapLibre's own types (LngLat,
 // LngLatBounds, Point) over a fixed viewport, and find the features a test
@@ -617,11 +619,50 @@ class FakeMap extends Evented {
     return this.serialize();
   }
 
-  // What MapLibre's style methods check first.
+  // What MapLibre's style methods check first. A map with no style object,
+  // as while its WebGL context is lost, throws reaching for it instead.
   checkLoaded() {
+    this.checkStyle();
+
     if (!this.styleLoaded) {
       throw new Error("Style is not done loading.");
     }
+  }
+
+  // The TypeError a map method that reaches this.style throws when the map
+  // has no style object.
+  checkStyle() {
+    if (!this.hasStyle) {
+      throw new TypeError("Cannot read properties of null (reading the map's style)");
+    }
+  }
+
+  // A new style object, as setStyle or _lazyInitEmptyStyle builds one: it
+  // holds no source, layer, image, global state or projection, and keeps the
+  // globalState it is given, to set once it loads.
+  newStyleObject(globalState) {
+    this.hasStyle = true;
+    this.styleLoaded = false;
+    this.sources = new Map();
+    this.layers = [];
+    this.images = new Map();
+    this.globalState = {};
+    this.styleInitialGlobalState = globalState ?? {};
+    this.projection = null;
+  }
+
+  // _lazyInitEmptyStyle in src/ui/map.ts: addSource, addLayer, addImage,
+  // setSky and setProjection on a map with no style object build one from an
+  // empty style, which loads at once (loadEmpty in src/style/style.ts) before
+  // the call goes on, firing what any style that loads fires.
+  lazyInitEmptyStyle() {
+    if (this.hasStyle) {
+      return;
+    }
+
+    this.newStyleObject({});
+    this.fire("styledataloading", { dataType: "style" });
+    this.load({ version: 8, sources: {}, layers: [] }, { validate: false });
   }
 
   layerIds() {
@@ -723,14 +764,7 @@ class FakeMap extends Evented {
 
     const previous = options.transformStyle ? this.serialize() : undefined;
 
-    this.hasStyle = true;
-    this.styleLoaded = false;
-    this.sources = new Map();
-    this.layers = [];
-    this.images = new Map();
-    this.globalState = {};
-    this.styleInitialGlobalState = options.globalState ?? {};
-    this.projection = null;
+    this.newStyleObject(options.globalState);
     this.styleRequest = { diff: false, style, options, previous };
     this.fire("styledataloading", { dataType: "style" });
   }
@@ -919,6 +953,7 @@ class FakeMap extends Evented {
   // A source id that is taken is thrown (addSource in src/style/style.ts).
   addSource(id, spec) {
     this.record("addSource", id, spec);
+    this.lazyInitEmptyStyle();
     this.checkLoaded();
 
     if (this.sources.has(id)) {
@@ -960,6 +995,7 @@ class FakeMap extends Evented {
   // the map, not thrown (addLayer in src/style/style.ts).
   addLayer(layer, before) {
     this.record("addLayer", layer, before);
+    this.lazyInitEmptyStyle();
     this.checkLoaded();
 
     if (this.getLayer(layer.id)) {
@@ -1076,7 +1112,9 @@ class FakeMap extends Evented {
 
   // The layer setters report a layer the style does not hold as an error
   // (setPaintProperty, setLayoutProperty, setFilter and setLayerZoomRange in
-  // src/style/style.ts).
+  // src/style/style.ts). On a map with no style object, setPaintProperty and
+  // setFilter do nothing, as src/ui/map.ts reaches the style with `?.` for
+  // them, and the other two throw.
   layerToChange(id, message) {
     const layer = this.getLayer(id);
 
@@ -1089,6 +1127,11 @@ class FakeMap extends Evented {
 
   setPaintProperty(id, name, value) {
     this.record("setPaintProperty", id, name, value);
+
+    if (!this.hasStyle) {
+      return;
+    }
+
     this.checkLoaded();
     const layer = this.layerToChange(id, `Cannot style non-existing layer "${id}".`);
 
@@ -1109,6 +1152,11 @@ class FakeMap extends Evented {
 
   setFilter(id, filter) {
     this.record("setFilter", id, filter);
+
+    if (!this.hasStyle) {
+      return;
+    }
+
     this.checkLoaded();
     const layer = this.layerToChange(id, `Cannot filter non-existing layer "${id}".`);
 
@@ -1194,12 +1242,14 @@ class FakeMap extends Evented {
       return false;
     }
 
+    this.checkStyle();
     return this.images.has(id);
   }
 
   // The registered image as MapLibre describes it: its pixels under `data`,
   // with their size, and its options.
   getImage(id) {
+    this.checkStyle();
     const registered = this.images.get(id);
 
     if (!registered) {
@@ -1213,6 +1263,7 @@ class FakeMap extends Evented {
   // Both report a name that is taken, or missing, as an error event.
   addImage(id, image, options = {}) {
     this.record("addImage", id, image, options);
+    this.lazyInitEmptyStyle();
 
     if (this.images.has(id)) {
       this.reportError(new Error(`An image named "${id}" already exists.`));
@@ -1226,6 +1277,7 @@ class FakeMap extends Evented {
   // of another size is reported as an error and leaves the old one in place.
   updateImage(id, image) {
     this.record("updateImage", id, image);
+    this.checkStyle();
     const registered = this.images.get(id);
 
     if (!registered) {
@@ -1253,6 +1305,7 @@ class FakeMap extends Evented {
 
   removeImage(id) {
     this.record("removeImage", id);
+    this.checkStyle();
 
     if (!this.images.has(id)) {
       this.reportError(new Error(`An image named "${id}" does not exist.`));
@@ -1266,6 +1319,7 @@ class FakeMap extends Evented {
   // src/style/style.ts). A new one becomes the stylesheet's.
   setSky(sky) {
     this.record("setSky", sky);
+    this.lazyInitEmptyStyle();
     this.checkLoaded();
 
     const current = this.getSky();
@@ -1282,6 +1336,7 @@ class FakeMap extends Evented {
   }
 
   getSky() {
+    this.checkStyle();
     return this.stylesheet ? this.stylesheet.sky : undefined;
   }
 
@@ -1302,6 +1357,7 @@ class FakeMap extends Evented {
 
   // The style object's own state object, as MapLibre hands it out.
   getGlobalState() {
+    this.checkStyle();
     return this.globalState;
   }
 
@@ -1366,6 +1422,7 @@ class FakeMap extends Evented {
 
   setProjection(projection) {
     this.record("setProjection", projection);
+    this.lazyInitEmptyStyle();
     this.checkLoaded();
     this.useProjection(projection);
   }
@@ -1387,7 +1444,64 @@ class FakeMap extends Evented {
   }
 
   getProjection() {
+    this.checkStyle();
     return this.stylesheet ? this.stylesheet.projection : undefined;
+  }
+
+  // --- WebGL context -------------------------------------------------------
+
+  // _contextLost in src/ui/map.ts: the map keeps a snapshot of its style, as
+  // serialize() describes it, with copies of its images, destroys the style
+  // and fires `webglcontextlost`. Until the context is back the map has no
+  // style object (see checkStyle and lazyInitEmptyStyle). A style that has
+  // not loaded serializes as undefined, so its snapshot holds none. The style
+  // it was loading is dropped with it, but a style URL setStyle is fetching
+  // to diff is not (_diffStyleRequest). The map's terrain stays as it was.
+  loseContext() {
+    const images = Array.from(this.images, ([id, { image, options }]) => [
+      id,
+      { image: { ...image }, options: { ...options } },
+    ]);
+    this.lostContextSnapshot = { style: this.serialize() ?? null, images: new Map(images) };
+
+    this.hasStyle = false;
+    this.styleLoaded = false;
+    this.sources = new Map();
+    this.layers = [];
+    this.images = new Map();
+    this.globalState = {};
+    this.projection = null;
+    this.stylesheet = null;
+
+    if (this.styleRequest && !this.styleRequest.diff) {
+      this.styleRequest = null;
+    }
+
+    this.fire("webglcontextlost", { type: "webglcontextlost", target: this, originalEvent: {} });
+  }
+
+  // _contextRestored and _restoreStyleSnapshot in src/ui/map.ts: a snapshot
+  // that holds a style is built again from scratch with setStyle(style,
+  // {diff: false}), which hands the new style the map's globalState option
+  // and drops a style URL being fetched to diff (_updateStyle), and the new
+  // style takes the snapshot's images at once. Then `webglcontextrestored`
+  // fires. The style itself loads a frame later, when a test plays it with
+  // loadStyle(), and fires what any new style fires: `projectiontransition`,
+  // `terrain` and `style.load`.
+  restoreContext() {
+    const { style, images } = this.lostContextSnapshot || { style: null };
+    this.lostContextSnapshot = null;
+
+    if (style) {
+      this.setStyle(style, { diff: false });
+      this.images = images;
+    }
+
+    this.fire("webglcontextrestored", {
+      type: "webglcontextrestored",
+      target: this,
+      originalEvent: {},
+    });
   }
 
   // --- overlays ------------------------------------------------------------

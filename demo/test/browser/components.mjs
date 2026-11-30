@@ -255,6 +255,58 @@ record("geojson: MapLibre reports a query for a missing layer while the query ru
     map.off("error", listener);
     return found.length === 0 && /no-such-layer/.test(heard || "");
   }));
+
+// --- geojson page: the WebGL context lost and restored -----------------------
+// MapLibre builds the style it had again once the context is back, with the
+// page's source and layers in it. They must still be the page's: no warning
+// that the style already defines them, a colour picked while the context was
+// lost applied once it is back, and one picked after applied at once.
+await step("geojson: the source and layers stay the page's through a context restore", async () => {
+  const warnings = [];
+  const onConsole = (message) => {
+    if (message.type() === "warning" && message.text().includes("[HoloMap")) warnings.push(message.text());
+  };
+  page.on("console", onConsole);
+
+  const colour = () =>
+    page.evaluate(() => window.HoloMap.map("cities").getPaintProperty("cities-circles", "circle-color"));
+  await page.evaluate(() => {
+    const map = window.HoloMap.map("cities");
+    window.__citiesRestored = false;
+    map.once("webglcontextrestored", () =>
+      map.once("style.load", () => { window.__citiesRestored = true; }));
+    window.__citiesContext = map.painter.context.gl.getExtension("WEBGL_lose_context");
+    window.__citiesContext.loseContext();
+  });
+  await page.waitForFunction(() => !window.HoloMap.map("cities").style, null, { timeout: 10000 });
+  await page.getByRole("button", { name: "Blue" }).click();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => window.__citiesContext.restoreContext());
+  await page.waitForFunction(() => window.__citiesRestored, null, { timeout: 10000 });
+  await page.waitForTimeout(500);
+
+  const restored = await page.evaluate(() => {
+    const map = window.HoloMap.map("cities");
+    return {
+      source: Boolean(map.getSource("cities")),
+      layers: map.getLayersOrder().filter((id) => id.startsWith("cities-")),
+    };
+  });
+  record("geojson: the source and both layers are on the rebuilt style",
+    restored.source && JSON.stringify(restored.layers) === JSON.stringify(["cities-circles", "cities-labels"]),
+    JSON.stringify(restored));
+  const blue = await colour();
+  record("geojson: a colour picked while the context was lost reached the rebuilt style",
+    blue === "#2563eb", String(blue));
+
+  await page.getByRole("button", { name: "Red" }).click();
+  await page.waitForTimeout(800);
+  const red = await colour();
+  record("geojson: a colour picked after the restore reached the live layer", red === "#dc2626", String(red));
+  record("geojson: no warning that the rebuilt style already defines the page's ids",
+    warnings.length === 0, warnings.slice(0, 2).join(" | "));
+  page.off("console", onConsole);
+});
 record("geojson: nothing errored", consoleErrors.length === 0, consoleErrors.slice(0, 2).join(" | "));
 
 // --- markers page: markers, custom slot content, popup from state -----------

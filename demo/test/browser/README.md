@@ -52,7 +52,11 @@ it, with neither move reported to `on_move_end` while the user's drags are;
 `interactive` turning MapLibre's handlers off and on; a
 GeoJSON source and its layers reaching MapLibre; a paint change arriving as
 `setPaintProperty` without rebuilding the canvas; a filter change arriving as
-`setFilter`; a question answered in an action, where the features
+`setFilter`; the WebGL context lost through `WEBGL_lose_context` and restored,
+after which MapLibre's rebuilt style must hold the page's source and layers
+as the page's, with no warning that it already defines them, and a colour
+picked while the context was lost and one picked after must each reach the
+layer; a question answered in an action, where the features
 `HoloMap.API.query_rendered_features/2` delivers must be the ones MapLibre
 itself finds, in its order, cut at the request's `limit` with the page saying
 so, and `HoloMap.API.request/4`'s `getCenter` must arrive as `[lng, lat]`,

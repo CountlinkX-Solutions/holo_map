@@ -155,7 +155,10 @@ so leave them unthrottled, or debounce a summary of your own.
 
 `on_webgl_context_lost` and `on_webgl_context_restored` report the browser
 taking the map's WebGL context away, and giving it back, when MapLibre builds
-the style it had again. `on_style_image_missing` names an icon no image provides,
+the style it had again. The components' sources, layers, images, terrain and
+sky are theirs again by then, and changes made in between apply once the
+style has loaded; `HoloMap.Map`'s section Losing the WebGL context has the
+details. `on_style_image_missing` names an icon no image provides,
 which MapLibre draws nothing for. `on_terrain` reports every terrain MapLibre
 puts in place or takes away: a style's own as it loads, `HoloMap.Terrain`'s,
 and a click on `HoloMap.Control.Terrain`.

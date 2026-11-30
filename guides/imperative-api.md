@@ -136,7 +136,9 @@ a property that is already unique. There is a worked example in
 
 Feature state lasts as long as the source does. A style change MapLibre diffs
 keeps it on the sources the components declared. One it builds from scratch
-clears it, as a structural change to the source does.
+clears it, as a structural change to the source does, and so does a WebGL
+context loss, after which MapLibre builds the style again: set it again from
+`on_webgl_context_restored` if it matters.
 
 ## Clusters
 
