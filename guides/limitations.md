@@ -128,7 +128,8 @@ you hit one, and it is worth reporting.
 
 Changing any prop on a control removes and re-adds it, in its place in its
 corner. That is invisible for the built-ins, but it means a control is not the
-place to put a rapidly changing value.
+place to put a rapidly changing value. A `HoloMap.Control.Custom` whose control
+has an `update(options)` method takes an `options` change in place.
 
 The definition key includes the control's `position`, because MapLibre cannot
 move a control between corners in place.

@@ -1663,3 +1663,59 @@ describe("the fake's request transform that throws", () => {
     assert.deepEqual(errors, ["no token"]);
   });
 });
+
+// addControl, removeControl, hasControl and remove in src/ui/map.ts. A
+// control without onAdd, or without onRemove, is refused with an error
+// event. addControl calls onAdd, keeps the control, and only then puts the
+// element it returned in its corner, which throws for something that is not
+// an element, the control kept. remove() calls every control's onRemove in a
+// for...of, before anything else it tears down.
+describe("the fake's controls", () => {
+  const container = () => document.createElement("div");
+
+  test("refuses a control without onAdd or onRemove, with an error", () => {
+    const map = new maplibre.Map({ container: container(), style: FIRST });
+    const errors = [];
+    map.on("error", (event) => errors.push(event.error.message));
+
+    map.addControl({ onRemove() {} }, "top-left");
+    map.removeControl({ onAdd() {} });
+
+    assert.equal(errors.length, 2);
+    assert.match(errors[0], /Invalid argument to map\.addControl\(\)/);
+    assert.match(errors[1], /Invalid argument to map\.removeControl\(\)/);
+    assert.deepEqual(map.corners["top-left"].children, []);
+  });
+
+  test("keeps a control whose onAdd returns no element, and throws placing it", () => {
+    const map = new maplibre.Map({ container: container(), style: FIRST });
+    const control = { onAdd: () => undefined, onRemove() {} };
+
+    assert.throws(() => map.addControl(control, "top-left"), TypeError);
+    assert.equal(map.hasControl(control), true);
+  });
+
+  test("tells whether it holds a control", () => {
+    const map = new maplibre.Map({ container: container(), style: FIRST });
+    const control = new maplibre.NavigationControl();
+
+    assert.equal(map.hasControl(control), false);
+    map.addControl(control, "top-right");
+    assert.equal(map.hasControl(control), true);
+    map.removeControl(control);
+    assert.equal(map.hasControl(control), false);
+  });
+
+  test("stops removing the map at a control whose onRemove throws", () => {
+    const map = new maplibre.Map({ container: container(), style: FIRST });
+    map.addControl({
+      onAdd: () => document.createElement("div"),
+      onRemove() {
+        throw new Error("stuck");
+      },
+    });
+
+    assert.throws(() => map.remove(), /stuck/);
+    assert.equal(map.removed, false);
+  });
+});

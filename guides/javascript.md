@@ -24,6 +24,7 @@ window.HoloMap = window.HoloMap || {};
 
 | Function | Registers | Used by |
 | -------- | --------- | ------- |
+| `register.control(name, factory)` | A function that builds a control | `HoloMap.Control.Custom`'s `factory` |
 | `register.protocol(scheme, load)` | A load function for URLs starting with `scheme://` | Any source, sprite or glyph URL with that scheme |
 | `register.function(name, fn)` | A function MapLibre calls back | `HoloMap.Map`'s `transform_request` and `missing_image_resolver` |
 
@@ -44,15 +45,18 @@ nothing unregisters them.
 
 The second registration replaces the first, and the browser console warns
 about it once for each name. A protocol takes effect from MapLibre's next
-request, and a function from MapLibre's next call. Registering the same
-function again under the same name does nothing.
+request, and a function from MapLibre's next call. A control already built
+by the first factory stays as it is until it is built again, for an
+`options` change it has no `update` for, and the new factory builds it
+then. Registering the same function again under the same name does nothing.
 
 ### A name registered late
 
-A prop can name a function before it is registered. The browser console warns
-once for each name on each map, and the map goes on as it would without the
-prop. The name is looked up each time MapLibre calls, so a function
-registered later is used from then on, with no reload.
+A component or a prop can name something before it is registered. The
+browser console warns once for each name on each map, and the map goes on
+without it: a custom control stays off the map, and a prop is as if it were
+not set. Once the name is registered, the control is added in its place, and
+the function is used from MapLibre's next call, with no reload.
 
 ## Loading your script
 
@@ -136,6 +140,63 @@ later to every copy already loaded. A protocol is never removed.
 A request MapLibre made before its protocol was registered has already failed,
 and MapLibre reported it through `on_error`. It is not made again: register
 protocols before the first map boots, as the layout script does.
+
+## Custom controls
+
+`register.control` takes a factory: a function that receives the
+component's `options` and `{map, cid, id}`, and returns a control as MapLibre
+takes it, an object with `onAdd(map)`, which returns the control's element,
+and `onRemove(map)`:
+
+```javascript
+(window.HoloMap.registry ||= []).push((register) => {
+  register.control("legend", (options) => ({
+    onAdd() {
+      this.element = document.createElement("div");
+      this.element.className = "maplibregl-ctrl maplibregl-ctrl-group legend";
+      this.render(options);
+      return this.element;
+    },
+    update(options) {
+      this.render(options);
+    },
+    render({ title, items }) {
+      this.element.replaceChildren(
+        Object.assign(document.createElement("strong"), { textContent: title }),
+        ...items.map((item) => Object.assign(document.createElement("div"), { textContent: item })),
+      );
+    },
+    onRemove() {
+      this.element.remove();
+    },
+  }));
+});
+```
+
+```elixir
+<HoloMap.Map cid="explorer" style={@style}>
+  <HoloMap.Control.Custom factory="legend" position="bottom-left"
+                          options={%{title: "Zones", items: @zones}} />
+</HoloMap.Map>
+```
+
+The control is added and removed with its component, and keeps its place in
+its corner among the built-in controls. An `options` change calls its
+`update(options)` when it has one, and otherwise builds the control again.
+Its `onRemove` is called when the component goes, or the map does, and the
+element it returned leaves the page even if `onRemove` leaves it.
+`HoloMap.Control.Custom` has the details.
+
+## Errors in your JavaScript
+
+What the application's JavaScript throws does not stop the rest of the map.
+An error a factory throws, a factory that returns nothing, and an error from
+a control's `onAdd`, `update` or `onRemove` are reported through the map's
+`on_error`, as MapLibre reports its own errors, with a message that names
+the control and the method, and the error itself as its `cause`. A map
+without `on_error` logs them to the browser console. The control is then
+left off the map, or taken off it, and every other component is applied as
+usual.
 
 ## Request transform
 

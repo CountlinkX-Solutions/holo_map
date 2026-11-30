@@ -1861,9 +1861,22 @@ class FakeMap extends Evented {
   // MapLibre appends the control's element to a top corner and puts it first
   // in a bottom one, so each control added lands farthest from the map's edge.
   // Without a position, the control's default corner is used, or the top
-  // right (addControl in src/ui/map.ts).
+  // right (addControl in src/ui/map.ts). A control without onAdd is refused
+  // with an error. One whose onAdd throws is not kept; one whose onAdd returns
+  // something that is not an element is kept, and placing it throws.
   addControl(control, position) {
     this.record("addControl", control, position);
+
+    if (!control?.onAdd) {
+      this.reportError(
+        new Error(
+          "Invalid argument to map.addControl(). Argument must be a control with onAdd and " +
+            "onRemove methods.",
+        ),
+      );
+      return;
+    }
+
     this.placeControl(control, position ?? control.getDefaultPosition?.() ?? "top-right");
   }
 
@@ -1882,8 +1895,23 @@ class FakeMap extends Evented {
 
   removeControl(control) {
     this.record("removeControl", control);
+
+    if (!control?.onRemove) {
+      this.reportError(
+        new Error(
+          "Invalid argument to map.removeControl(). Argument must be a control with onAdd and " +
+            "onRemove methods.",
+        ),
+      );
+      return;
+    }
+
     this.controls = this.controls.filter((each) => each.control !== control);
     control.onRemove(this);
+  }
+
+  hasControl(control) {
+    return this.controls.some((each) => each.control === control);
   }
 
   // The controls in a corner as the page shows them, top to bottom.

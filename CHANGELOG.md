@@ -26,6 +26,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a `HoloMap.Image` declares is left to the component. What the resolver
   throws or rejects with is reported through `on_error`; what the transform
   throws fails that request, which MapLibre reports the same way.
+- `HoloMap.Control.Custom`, a control built by a factory registered with
+  `register.control(name, factory)`, from the component's `options` and
+  `%{map, cid, id}`. It is added and removed with its component, keeps its
+  place among the built-in controls in its corner, and stays through a style
+  change. An `options` change calls the control's `update(options)` when it
+  has one, and rebuilds it otherwise. A factory registered after the map
+  booted adds the controls waiting for it. What the factory, `onAdd`,
+  `update` or `onRemove` throws is reported through `on_error`, and the
+  control's element leaves the page with its component even if `onRemove`
+  leaves it there.
 
 ## [0.3.0] - 2026-11-30
 
