@@ -181,6 +181,123 @@ defmodule HoloMap.MapTest do
     end
   end
 
+  describe "interaction handlers" do
+    @handler_keys ~w(dragRotate dragPan scrollZoom doubleClickZoom boxZoom keyboard
+                     touchZoomRotate touchPitch)
+
+    test "keep true and false for each handler, a bare attribute meaning true" do
+      html =
+        render(HoloMap.Map,
+          cid: "m",
+          style: "s.json",
+          drag_rotate: "",
+          drag_pan: false,
+          scroll_zoom: true,
+          double_click_zoom: "false",
+          box_zoom: false,
+          keyboard: true,
+          touch_zoom_rotate: false,
+          touch_pitch: ""
+        )
+
+      assert Map.take(spec_for(html, "map"), @handler_keys) == %{
+               "dragRotate" => true,
+               "dragPan" => false,
+               "scrollZoom" => true,
+               "doubleClickZoom" => false,
+               "boxZoom" => false,
+               "keyboard" => true,
+               "touchZoomRotate" => false,
+               "touchPitch" => true
+             }
+    end
+
+    test "send a handler's settings under MapLibre's names" do
+      html =
+        render(HoloMap.Map,
+          cid: "m",
+          style: "s.json",
+          drag_rotate: %{around: "pointer"},
+          drag_pan: %{linearity: 0.3, deceleration: 2_000, max_speed: 1_000},
+          scroll_zoom: %{around: :center, zoom_rate: 0.02, wheel_zoom_rate: 0.005},
+          touch_zoom_rotate: %{
+            rotation: false,
+            around: "center",
+            zoom_rate: 0.5,
+            zoom_threshold: 0.2
+          },
+          touch_pitch: %{around: "center"},
+          keyboard: %{rotation: false}
+        )
+
+      spec = spec_for(html, "map")
+
+      assert spec["dragRotate"] == %{"around" => "pointer"}
+
+      assert spec["dragPan"] == %{
+               "linearity" => 0.3,
+               "deceleration" => 2_000,
+               "maxSpeed" => 1_000
+             }
+
+      assert spec["scrollZoom"] == %{
+               "around" => "center",
+               "zoomRate" => 0.02,
+               "wheelZoomRate" => 0.005
+             }
+
+      assert spec["touchZoomRotate"] == %{
+               "rotation" => false,
+               "around" => "center",
+               "zoomRate" => 0.5,
+               "zoomThreshold" => 0.2
+             }
+
+      assert spec["touchPitch"] == %{"around" => "center"}
+      assert spec["keyboard"] == %{"rotation" => false}
+    end
+
+    test "send drag_rotate's movement about the centre, and an empty map as no settings" do
+      html =
+        render(HoloMap.Map,
+          cid: "m",
+          style: "s.json",
+          drag_rotate: %{around: :center, movement: :linear},
+          keyboard: %{}
+        )
+
+      spec = spec_for(html, "map")
+
+      assert spec["dragRotate"] == %{"around" => "center", "movement" => "linear"}
+      assert spec["keyboard"] == %{}
+    end
+
+    test "raise for a setting a handler does not take, and a value MapLibre does not" do
+      bad = [
+        {:drag_rotate, %{around: "left"}, ~r/expected drag_rotate's around to be/},
+        {:drag_rotate, %{around: "pointer", movement: "linear"},
+         ~r/drag_rotate's movement applies only around the centre/},
+        {:drag_rotate, %{movement: "spiral"}, ~r/expected drag_rotate's movement to be/},
+        {:keyboard, %{zoom_rate: 1},
+         ~r/expected keyboard's settings to be rotation, got: \[:zoom_rate\]/},
+        {:keyboard, %{rotation: "no"}, ~r/expected keyboard's rotation to be true or false/},
+        {:box_zoom, %{}, ~r/expected box_zoom to be true or false, got: %\{\}/},
+        {:double_click_zoom, %{zoom_rate: 1}, ~r/expected double_click_zoom to be true or false/},
+        {:scroll_zoom, %{zoom_rate: "fast"}, ~r/expected scroll_zoom's zoom_rate to be a number/},
+        {:drag_pan, %{max_speed: nil}, ~r/expected drag_pan's max_speed to be a number/},
+        {:touch_pitch, %{around: "pointer", rotation: false},
+         ~r/expected touch_pitch's settings/},
+        {:drag_rotate, 7, ~r/expected drag_rotate to be true, false or a map of its settings/}
+      ]
+
+      for {prop, value, message} <- bad do
+        assert_raise ArgumentError, message, fn ->
+          render(HoloMap.Map, [{:cid, "m"}, {:style, "s.json"}, {prop, value}])
+        end
+      end
+    end
+  end
+
   describe "global state" do
     # A state name is the application's own word, read back by the
     # `global-state` expression as written, so it is not camelCased.

@@ -118,6 +118,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `bearing` and `pitch` are: MapLibre builds the map with them, and a change
   jumps the camera to the new value, without reporting the move to the
   camera events. Set back to `nil`, they leave the camera as it is.
+- `HoloMap.Map`'s handler props take a map of the handler's settings as
+  well as `true` and `false`: `drag_rotate` takes `around`, `"pointer"` to
+  turn the map about the point under the pointer, and `movement`;
+  `drag_pan` its glide, `linearity`, `deceleration` and `max_speed`;
+  `scroll_zoom` `around`, `zoom_rate` and `wheel_zoom_rate`;
+  `touch_zoom_rotate` `rotation`, `around`, `zoom_rate` and
+  `zoom_threshold`; `keyboard` `rotation`; and the new `touch_pitch` prop
+  `around`. `rotation: false` keeps the keyboard, or two fingers, from
+  turning the map, each on its own. The settings reach MapLibre as it
+  builds the map and apply as they change: a handler is turned off and on
+  again for the settings MapLibre reads as it turns on, and the others go
+  through the handler's setters. Booleans work as before. A setting a
+  handler does not take raises `ArgumentError`.
 - The demo's camera page steps the camera with the new methods, stops a
   long flight, opens a side panel with `set_padding/2` and fits a box
   beside it with `absolute_padding`. The coverage suite reads each step
@@ -141,6 +154,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `window.HoloMap && window.HoloMap.map(cid)`.
 
 ### Fixed
+
+- A handler's settings given through `HoloMap.Map`'s `options`, such as
+  `%{"scrollZoom" => %{"around" => "center"}}`, reached MapLibre only when
+  the handler turned on, so a change to them while it was on did nothing.
+  A change now turns the handler off and on again with them, as for the
+  handler props.
 
 - A style that failed to load held the map's work for good. A `style`
   change, or `HoloMap.API.set_style/3`, whose URL answered 404, could not be

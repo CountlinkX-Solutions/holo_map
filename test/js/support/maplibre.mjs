@@ -352,6 +352,89 @@ class Handler {
   }
 }
 
+// scrollZoom's enable() does nothing while the handler is on, so new settings
+// reach it only through disable() first (enable in
+// src/ui/handler/scroll_zoom.ts). Its trackpad and wheel zoom rates are set
+// apart, and its setters take no default for undefined.
+class ScrollZoomHandler extends Handler {
+  constructor(map, name) {
+    super(map, name);
+    this.zoomRate = 1 / 100;
+    this.wheelZoomRate = 1 / 450;
+  }
+
+  enable(settings) {
+    if (this.enabled) {
+      this.map.record(`${this.name}.enable`, settings);
+      return;
+    }
+
+    super.enable(settings);
+  }
+
+  setZoomRate(zoomRate) {
+    this.map.record(`${this.name}.setZoomRate`, zoomRate);
+    this.zoomRate = zoomRate;
+  }
+
+  setWheelZoomRate(wheelZoomRate) {
+    this.map.record(`${this.name}.setWheelZoomRate`, wheelZoomRate);
+    this.wheelZoomRate = wheelZoomRate;
+  }
+}
+
+// A handler whose rotation can be switched off on its own: the keyboard's
+// Shift and arrow keys, and touchZoomRotate's two fingers, which still pan
+// or zoom. The switch holds while the handler turns off and on
+// (disableRotation and enableRotation in src/ui/handler/keyboard.ts and
+// src/ui/handler/shim/two_fingers_touch.ts).
+class RotatingHandler extends Handler {
+  constructor(map, name) {
+    super(map, name);
+    this.rotationDisabled = false;
+  }
+
+  disableRotation() {
+    this.map.record(`${this.name}.disableRotation`);
+    this.rotationDisabled = true;
+  }
+
+  enableRotation() {
+    this.map.record(`${this.name}.enableRotation`);
+    this.rotationDisabled = false;
+  }
+}
+
+// A pinch's zoom rate and the zoom it must reach before it zooms, each back
+// to its default for undefined (setZoomRate and setZoomThreshold in
+// src/ui/handler/two_fingers_touch.ts).
+const TOUCH_ZOOM_RATE = 1;
+const TOUCH_ZOOM_THRESHOLD = 0.1;
+
+class TouchZoomRotateHandler extends RotatingHandler {
+  constructor(map, name) {
+    super(map, name);
+    this.zoomRate = TOUCH_ZOOM_RATE;
+    this.zoomThreshold = TOUCH_ZOOM_THRESHOLD;
+  }
+
+  setZoomRate(zoomRate) {
+    this.map.record(`${this.name}.setZoomRate`, zoomRate);
+    this.zoomRate = zoomRate ?? TOUCH_ZOOM_RATE;
+  }
+
+  setZoomThreshold(zoomThreshold) {
+    this.map.record(`${this.name}.setZoomThreshold`, zoomThreshold);
+    this.zoomThreshold = zoomThreshold ?? TOUCH_ZOOM_THRESHOLD;
+  }
+}
+
+const HANDLER_CLASSES = {
+  scrollZoom: ScrollZoomHandler,
+  keyboard: RotatingHandler,
+  touchZoomRotate: TouchZoomRotateHandler,
+};
+
 class FakeMap extends Evented {
   // As MapLibre's constructor does: the options are checked before anything
   // else, the camera jumps to the one they describe, and the container is set
@@ -618,7 +701,7 @@ class FakeMap extends Evented {
   // truthy, and cooperative gestures whenever their option is.
   createHandlers(options) {
     INTERACTIVE_HANDLERS.forEach((name) => {
-      this[name] = new Handler(this, name);
+      this[name] = new (HANDLER_CLASSES[name] || Handler)(this, name);
 
       if (options.interactive && options[name]) {
         this[name].enabled = true;

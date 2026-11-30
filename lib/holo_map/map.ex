@@ -87,21 +87,51 @@ defmodule HoloMap.Map do
 
   ## Interaction
 
-  `interactive`, `cooperative_gestures` and the seven handler props,
+  `interactive`, `cooperative_gestures` and the eight handler props,
   `drag_rotate`, `drag_pan`, `scroll_zoom`, `double_click_zoom`, `box_zoom`,
-  `keyboard` and `touch_zoom_rotate`, apply as they change, so a "lock the
-  map" toggle can be state:
+  `keyboard`, `touch_zoom_rotate` and `touch_pitch`, apply as they change, so
+  a "lock the map" toggle can be state:
 
       <HoloMap.Map cid="explorer" style={@style} interactive={!@locked} />
 
-  `interactive={false}` turns off every handler MapLibre's `interactive`
-  option covers: the seven above and MapLibre's `touchPitch`, which `options`
-  reaches. It also takes away the grab cursor over the map and the canvas's
-  place in the tab order, as MapLibre does for a map built that way. Set back
-  to `true` or `nil`, it turns on again each of those handlers whose own prop
-  is not `false`. A handler prop that changes while the map is not interactive
-  applies once it is. `cooperative_gestures` stands apart, as in MapLibre:
-  `interactive` leaves it as it is.
+  `interactive={false}` turns off every one of the eight handlers. It also
+  takes away the grab cursor over the map and the canvas's place in the tab
+  order, as MapLibre does for a map built that way. Set back to `true` or
+  `nil`, it turns on again each handler whose own prop is not `false`. A
+  handler prop that changes while the map is not interactive applies once it
+  is. `cooperative_gestures` stands apart, as in MapLibre: `interactive`
+  leaves it as it is.
+
+  ### Handler settings
+
+  A handler prop takes `true`, `false`, or a map of the handler's settings,
+  which turns it on with them:
+
+      <HoloMap.Map cid="explorer" style={@style}
+                   drag_rotate={%{around: "pointer"}}
+                   keyboard={%{rotation: false}}
+                   touch_zoom_rotate={%{rotation: false}} />
+
+  | Prop | Settings |
+  | ---- | -------- |
+  | `drag_rotate` | `around`: `"center"`, MapLibre's default, turns the map about its centre; `"pointer"` about the point under the pointer where the drag starts, which keeps its place on screen while the map turns and tilts. `movement`, with `"center"` only: `"circular"`, the default, follows the pointer round the centre like a wheel; `"linear"` turns the map as the pointer moves sideways, as `"pointer"` always does |
+  | `drag_pan` | how the map glides on once a drag ends: `max_speed`, the fastest it glides, in pixels per second, `1400` unless set; `deceleration`, how fast it slows, `2500`; and `linearity`, the share of the drag's speed it keeps, `0.3` |
+  | `scroll_zoom` | `around: "center"` zooms about the centre rather than the pointer. `zoom_rate` and `wheel_zoom_rate`, how far a trackpad's and a mouse wheel's movement zooms, `1/100` and `1/450` unless set |
+  | `touch_zoom_rotate` | `rotation: false` keeps two fingers from turning the map, which they still zoom. `around: "center"`. `zoom_rate`, how far a pinch zooms, `1` unless set, and `zoom_threshold`, how far it must go before it zooms, `0.1` |
+  | `touch_pitch` | `around: "center"` |
+  | `keyboard` | `rotation: false` keeps Shift with the arrow keys from turning and tilting the map. The arrow keys still pan it, and `+` and `-` zoom it |
+
+  `around` and `movement` take strings or atoms. `double_click_zoom` and
+  `box_zoom` take `true` or `false` alone. A setting the handler does not
+  take, or a value MapLibre does not, raises `ArgumentError`, and so does
+  `movement` with `around: "pointer"`.
+
+  Settings apply as they change. MapLibre reads `around`, `movement` and the
+  glide as a handler turns on, so a change to them turns the handler off and
+  on again with the new ones. The others go through the handler's setters,
+  and one taken out of the map returns to MapLibre's default. A handler that
+  is off, through its own prop or `interactive`, keeps its rotation and rates
+  for when it turns on.
 
   ## Global state
 
@@ -432,7 +462,7 @@ defmodule HoloMap.Map do
   | `hash` | boolean | Build only | Sync the camera to the URL fragment |
   | `attribution_control` | boolean | Build only | MapLibre's built-in attribution. See `HoloMap.Control.Attribution` to place it yourself |
   | `cooperative_gestures` | boolean | Applies | Require ctrl/⌘ to scroll-zoom, so the page still scrolls |
-  | `drag_rotate` / `drag_pan` / `scroll_zoom` / `double_click_zoom` / `box_zoom` / `keyboard` / `touch_zoom_rotate` | boolean | Applies | Individual interaction handlers |
+  | `drag_rotate` / `drag_pan` / `scroll_zoom` / `double_click_zoom` / `box_zoom` / `keyboard` / `touch_zoom_rotate` / `touch_pitch` | boolean or map | Applies | Individual interaction handlers, on or off, or on with settings. See [Handler settings](#module-handler-settings) |
   | `antialias` | boolean | Build only | Ask the WebGL context for antialiasing, which smooths the edges of `fill-extrusion` layers. Sent as MapLibre's `canvasContextAttributes` |
   | `render_world_copies` | boolean | Applies | Draw the world again beyond 180 degrees of longitude. Default true |
   | `pixel_ratio` | number | Applies | Render at this ratio of canvas pixels to CSS pixels instead of the device's |
@@ -553,13 +583,6 @@ defmodule HoloMap.Map do
     :attribution_control,
     :antialias,
     :cooperative_gestures,
-    :drag_rotate,
-    :drag_pan,
-    :scroll_zoom,
-    :double_click_zoom,
-    :box_zoom,
-    :keyboard,
-    :touch_zoom_rotate,
     :pitch_with_rotate,
     :render_world_copies,
     :track_resize,
@@ -590,6 +613,7 @@ defmodule HoloMap.Map do
     box_zoom: "boxZoom",
     keyboard: "keyboard",
     touch_zoom_rotate: "touchZoomRotate",
+    touch_pitch: "touchPitch",
     pitch_with_rotate: "pitchWithRotate",
     render_world_copies: "renderWorldCopies",
     fade_duration: "fadeDuration",
@@ -637,6 +661,7 @@ defmodule HoloMap.Map do
   prop :box_zoom, :any, default: nil
   prop :keyboard, :any, default: nil
   prop :touch_zoom_rotate, :any, default: nil
+  prop :touch_pitch, :any, default: nil
   prop :pitch_with_rotate, :any, default: nil
   prop :render_world_copies, :any, default: nil
   prop :fade_duration, :any, default: nil
@@ -780,6 +805,7 @@ defmodule HoloMap.Map do
             box_zoom: @box_zoom,
             keyboard: @keyboard,
             touch_zoom_rotate: @touch_zoom_rotate,
+            touch_pitch: @touch_pitch,
             pitch_with_rotate: @pitch_with_rotate,
             render_world_copies: @render_world_copies,
             fade_duration: @fade_duration,
@@ -896,7 +922,7 @@ defmodule HoloMap.Map do
   @doc false
   @spec __spec__(map()) :: String.t()
   def __spec__(props) do
-    props = Spec.booleans(props, @boolean_props)
+    props = props |> Spec.booleans(@boolean_props) |> handlers()
     options = props.options || %{}
 
     props
@@ -911,6 +937,107 @@ defmodule HoloMap.Map do
     |> Map.put("canvasContextAttributes", canvas_context_attributes(props.antialias, options))
     |> Def.spec()
   end
+
+  # The interaction handlers, each with the settings a map may give it in
+  # place of `true`, under MapLibre's names. `around`, `movement` and the
+  # drag's inertia are what MapLibre's enable() takes; the rest the browser
+  # runtime sets through the handler's setters. doubleClickZoom and boxZoom
+  # take no settings that can be sent (boxZoom's is a function).
+  @handler_settings [
+    drag_rotate: [around: "around", movement: "movement"],
+    drag_pan: [linearity: "linearity", deceleration: "deceleration", max_speed: "maxSpeed"],
+    scroll_zoom: [around: "around", zoom_rate: "zoomRate", wheel_zoom_rate: "wheelZoomRate"],
+    touch_zoom_rotate: [
+      around: "around",
+      rotation: "rotation",
+      zoom_rate: "zoomRate",
+      zoom_threshold: "zoomThreshold"
+    ],
+    touch_pitch: [around: "around"],
+    keyboard: [rotation: "rotation"],
+    double_click_zoom: [],
+    box_zoom: []
+  ]
+
+  defp handlers(props) do
+    Enum.reduce(@handler_settings, props, fn {name, table}, acc ->
+      Map.update(acc, name, nil, &handler(name, table, &1))
+    end)
+  end
+
+  defp handler(_name, _table, nil), do: nil
+
+  defp handler(name, [], settings) when is_map(settings) do
+    raise ArgumentError, "expected #{name} to be true or false, got: #{inspect(settings)}"
+  end
+
+  defp handler(name, table, settings) when is_map(settings) do
+    case Map.keys(settings) -- Keyword.keys(table) do
+      [] ->
+        settings
+        |> Map.new(fn {key, value} -> {key, handler_setting(name, key, value)} end)
+        |> check_movement(name)
+        |> Spec.take(table)
+
+      unknown ->
+        allowed = table |> Keyword.keys() |> Enum.join(", ")
+
+        raise ArgumentError,
+              "expected #{name}'s settings to be #{allowed}, got: #{inspect(unknown)}"
+    end
+  end
+
+  defp handler(name, _table, value) do
+    Spec.boolean(value)
+  rescue
+    ArgumentError ->
+      reraise ArgumentError,
+              "expected #{name} to be true, false or a map of its settings, " <>
+                "got: #{inspect(value)}",
+              __STACKTRACE__
+  end
+
+  defp handler_setting(name, :around, around),
+    do: choice(name, :around, around, ~w(center pointer))
+
+  defp handler_setting(name, :movement, movement),
+    do: choice(name, :movement, movement, ~w(circular linear))
+
+  defp handler_setting(_name, :rotation, rotation) when is_boolean(rotation), do: rotation
+
+  defp handler_setting(name, :rotation, rotation) do
+    raise ArgumentError,
+          "expected #{name}'s rotation to be true or false, got: #{inspect(rotation)}"
+  end
+
+  defp handler_setting(_name, _key, number) when is_number(number), do: number
+
+  defp handler_setting(name, key, value) do
+    raise ArgumentError, "expected #{name}'s #{key} to be a number, got: #{inspect(value)}"
+  end
+
+  # One of MapLibre's names for a setting, given as a string or an atom.
+  defp choice(name, key, value, names) when is_atom(value) and not is_nil(value),
+    do: choice(name, key, Atom.to_string(value), names)
+
+  defp choice(name, key, value, names) do
+    if value in names do
+      value
+    else
+      raise ArgumentError,
+            "expected #{name}'s #{key} to be " <>
+              Enum.map_join(names, " or ", &inspect/1) <> ", got: #{inspect(value)}"
+    end
+  end
+
+  # MapLibre's DragRotateOptions: a drag about the pointer always turns the
+  # map linearly, so `movement` goes with `around: "center"` alone.
+  defp check_movement(%{around: "pointer", movement: _movement}, name) do
+    raise ArgumentError,
+          "#{name}'s movement applies only around the centre, not with around: \"pointer\""
+  end
+
+  defp check_movement(settings, _name), do: settings
 
   # The names a `global-state` expression reads are the application's own, so
   # they are sent as written. A name set to nil is left out, as an unset prop

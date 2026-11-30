@@ -3702,10 +3702,11 @@ describe("map options after boot", () => {
 
   const enabled = (map) => HANDLERS.filter((name) => map[name].isEnabled());
 
-  // The calls made to the handlers, as [handler, "enable" | "disable", settings].
+  // The calls made to the handlers, as [handler, method, argument]: enable
+  // and disable, and the setters of their settings.
   const handlerCalls = (map) =>
     map.calls
-      .filter(([name]) => /^\w+\.(enable|disable)$/.test(name))
+      .filter(([name]) => /^\w+\.(enable|disable|set\w+|\w+Rotation)$/.test(name))
       .map(([name, ...args]) => [...name.split("."), ...args]);
 
   // How MapLibre's constructor leaves an interactive map, or one that is not.
@@ -3781,6 +3782,113 @@ describe("map options after boot", () => {
     assert.deepEqual(handle.map.scrollZoom.settings, { around: "center" });
     assert.ok(handlerCalls(handle.map).every(([, call]) => call === "enable"));
     assertInteractive(handle.map, true);
+  });
+
+  // A handler prop takes the handler's settings as well as true. MapLibre
+  // hands them to enable() as it builds the map; the runtime hands them again
+  // when they change while the handler stays on, turning it off and on, since
+  // scrollZoom's enable() ignores them while it is on.
+  test("hands a handler new settings while it stays on, turning it off and on", async () => {
+    const spec = { style: STYLE, dragRotate: { around: "center" }, scrollZoom: true };
+    const handle = mountMap({ spec });
+    assert.deepEqual(handle.map.dragRotate.settings, { around: "center" });
+
+    handle.setSpec("map", {
+      ...spec,
+      dragRotate: { around: "pointer" },
+      scrollZoom: { around: "center" },
+    });
+    await settle();
+
+    assert.deepEqual(handlerCalls(handle.map), [
+      ["dragRotate", "disable"],
+      ["dragRotate", "enable", { around: "pointer" }],
+      ["scrollZoom", "disable"],
+      ["scrollZoom", "enable", { around: "center" }],
+    ]);
+    assert.deepEqual(handle.map.dragRotate.settings, { around: "pointer" });
+    assert.deepEqual(handle.map.scrollZoom.settings, { around: "center" });
+    assert.deepEqual(enabled(handle.map), HANDLERS);
+
+    // Settings that stay as they were leave the handler alone, and so does a
+    // change to settings a setter takes.
+    handle.map.calls.length = 0;
+    handle.setSpec("map", {
+      ...spec,
+      dragRotate: { around: "pointer" },
+      scrollZoom: { around: "center", zoomRate: 0.02 },
+    });
+    await settle();
+    assert.deepEqual(handlerCalls(handle.map), [["scrollZoom", "setZoomRate", 0.02]]);
+  });
+
+  // MapLibre's enable() reads `around`, `movement` and the inertia. The other
+  // settings it takes through the handlers' setters, which its constructor
+  // does not call.
+  test("sets the settings the handlers' setters take once the map is built", () => {
+    const handle = mountMap({
+      spec: {
+        style: STYLE,
+        scrollZoom: { zoomRate: 0.02, wheelZoomRate: 0.005 },
+        touchZoomRotate: { rotation: false, zoomRate: 0.5, zoomThreshold: 0.2 },
+        keyboard: { rotation: false },
+      },
+    });
+    const { scrollZoom, touchZoomRotate, keyboard } = handle.map;
+
+    assert.deepEqual([scrollZoom.zoomRate, scrollZoom.wheelZoomRate], [0.02, 0.005]);
+    assert.deepEqual([touchZoomRotate.zoomRate, touchZoomRotate.zoomThreshold], [0.5, 0.2]);
+    assert.equal(touchZoomRotate.rotationDisabled, true);
+    assert.equal(keyboard.rotationDisabled, true);
+    // Each handler is on, its rotation aside.
+    assert.deepEqual(enabled(handle.map), HANDLERS);
+  });
+
+  test("sets each setting a setter takes as it changes, back to MapLibre's default as it leaves", async () => {
+    const spec = {
+      style: STYLE,
+      scrollZoom: { zoomRate: 0.02, wheelZoomRate: 0.005 },
+      touchZoomRotate: { rotation: false, zoomRate: 0.5, zoomThreshold: 0.2 },
+      keyboard: { rotation: false },
+    };
+    const handle = mountMap({ spec });
+
+    handle.setSpec("map", { ...spec, keyboard: { rotation: true } });
+    await settle();
+    assert.equal(handle.map.keyboard.rotationDisabled, false);
+
+    handle.map.calls.length = 0;
+    handle.setSpec("map", { style: STYLE });
+    await settle();
+
+    assert.deepEqual(handlerCalls(handle.map), [
+      ["scrollZoom", "setZoomRate", 1 / 100],
+      ["scrollZoom", "setWheelZoomRate", 1 / 450],
+      ["touchZoomRotate", "enableRotation"],
+      ["touchZoomRotate", "setZoomRate", undefined],
+      ["touchZoomRotate", "setZoomThreshold", undefined],
+      // rotation: true taken out is a change too, to MapLibre's default.
+      ["keyboard", "enableRotation"],
+    ]);
+    assert.deepEqual([handle.map.touchZoomRotate.zoomRate, handle.map.scrollZoom.zoomRate], [
+      1,
+      1 / 100,
+    ]);
+    assert.equal(handle.map.touchZoomRotate.rotationDisabled, false);
+  });
+
+  // A handler that is off keeps its rotation switch, and turns on with it.
+  test("keeps a handler's rotation off while the map is not interactive, and after", async () => {
+    const spec = { style: STYLE, keyboard: { rotation: false }, touchZoomRotate: { rotation: false } };
+    const handle = mountMap({ spec: { ...spec, interactive: false } });
+    assert.deepEqual(enabled(handle.map), []);
+
+    handle.setSpec("map", spec);
+    await settle();
+
+    assert.ok(handle.map.keyboard.isEnabled() && handle.map.touchZoomRotate.isEnabled());
+    assert.equal(handle.map.keyboard.rotationDisabled, true);
+    assert.equal(handle.map.touchZoomRotate.rotationDisabled, true);
   });
 
   test("turns cooperative gestures on and off, off when set back to nil", async () => {
