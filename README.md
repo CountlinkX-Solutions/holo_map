@@ -125,6 +125,15 @@ $ mix server        # http://localhost:4000
 Those run from the repository root. The demo is its own Mix project in `demo/`, so
 `cd demo && mix setup && mix server` works too. The root aliases just save the `cd`.
 
+If a demo page shows an `UndefinedFunctionError` for a `HoloMap` function right after you changed
+the library, Hologram's incremental build has kept page bundles from before the change. Remove its
+build cache and compile again:
+
+```console
+$ rm -f demo/_build/dev/lib/hologram/priv/*.bin demo/_build/dev/lib/hologram/priv/*.plt*
+$ mix server
+```
+
 Its browser test suite lives in `demo/test/browser/` and drives a real MapLibre instance through
 Playwright. See the README there for what it covers and why.
 
