@@ -26,6 +26,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a `HoloMap.Image` declares is left to the component. What the resolver
   throws or rejects with is reported through `on_error`; what the transform
   throws fails that request, which MapLibre reports the same way.
+- The demo's JavaScript page, which registers a custom WebGL layer, a
+  custom control, a `demo://` protocol, a request transform and a missing
+  image resolver from a script its layout loads, and the browser suites'
+  checks of each, the layer read back from the canvas through a diffed
+  style, a style built from scratch and a WebGL context loss.
 - `HoloMap.Layer.Custom`, a layer drawn by WebGL code of the application's,
   such as three.js, built by a factory registered with `register.layer(name,
   factory)` from the component's `options` and `%{map, cid, id}`. It stacks

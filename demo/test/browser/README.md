@@ -112,7 +112,17 @@ image provides, a drag where `on_move` with `throttle: 250` must dispatch at
 most one action per 250 ms of MapLibre's own `move` events and the last must
 carry where the camera stopped, as `on_move_end` does, and the WebGL context
 lost and restored through `WEBGL_lose_context`, each reported;
-`HoloMap.API.fly_to/2`; teardown releasing the WebGL context; and, in a
+`HoloMap.API.fly_to/2`; on the JavaScript page, the JavaScript the layout's
+`holo_map_extensions.js` registers: a `HoloMap.Layer.Custom` drawing its
+colour in raw WebGL, read back from the canvas, a new colour reaching its
+`update()`, and the same layer object staying in its place through a style
+MapLibre diffs, drawing again after one built from scratch and after a WebGL
+context loss, where MapLibre warns that it cannot restore it; a
+`HoloMap.Control.Custom` appearing with its component, taking new options in
+place and leaving with it; `transform_request` signing the request for the
+`demo://` source, which the registered protocol serves only signed, the
+towns it serves drawn, and `missing_image_resolver` drawing their dot;
+teardown releasing the WebGL context; and, in a
 Chromium started without WebGL, a map MapLibre cannot build reporting it
 through `on_error`, each of two maps on a page reporting its own failure, and
 nothing thrown uncaught.
@@ -129,7 +139,7 @@ calculation: Tailwind v4 emits `oklch()`, which a hand-written luminance
 formula parses into nonsense. Two hand-rolled attempts here produced
 contradictory numbers before axe-core gave the real answer.
 
-`navigation.mjs` runs eighteen page transitions in a row, asserting zero
+`navigation.mjs` runs nineteen page transitions in a row, asserting zero
 uncaught errors and exactly one live map and one canvas at the end.
 
 That second file exists because of two bugs that only appear when navigating.

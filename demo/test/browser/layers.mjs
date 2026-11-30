@@ -21,6 +21,7 @@ const PAGES = [
   ["/heatmap", ["quakes"]], ["/terrain", ["relief", "user-relief"]],
   ["/relief", ["colour-relief"]],
   ["/extrusion", ["buildings", "blocks"]], ["/camera", ["camera", "stale"]],
+  ["/javascript", ["javascript"]],
 ];
 
 const BASE = process.env.HOLO_MAP_DEMO_URL || "http://localhost:4000";
@@ -29,7 +30,7 @@ let empty = 0;
 for (const [route, cids] of PAGES) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
   await page.goto(BASE + route, { waitUntil: "domcontentloaded" });
-  await page.waitForFunction((cs) => cs.every(c => window.HoloMap?.map(c)), cids, { timeout: 30000 });
+  await page.waitForFunction((cs) => cs.every(c => window.HoloMap?.map?.(c)), cids, { timeout: 30000 });
   await page.waitForTimeout(9000);
   for (const cid of cids) {
     const rows = await page.evaluate((c) => {

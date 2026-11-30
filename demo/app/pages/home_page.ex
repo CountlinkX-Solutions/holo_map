@@ -43,7 +43,9 @@ defmodule Demo.HomePage do
     {Demo.ExtrusionPage, "3D extrusion",
      "OpenStreetMap buildings over a basemap, and blocks the application builds and lights."},
     {Demo.CameraPage, "Camera API",
-     "The escape hatch for camera moves that are events rather than state."}
+     "The escape hatch for camera moves that are events rather than state."},
+    {Demo.JavaScriptPage, "JavaScript",
+     "A WebGL layer, a control, a protocol and a request transform the page names from Elixir."}
   ]
 
   def template do

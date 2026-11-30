@@ -61,7 +61,7 @@ record("basic: canvas has non-zero size", r.canvasSize && r.canvasSize[0] > 100 
   JSON.stringify(r.canvasSize));
 record("basic: three controls attached", r.controls >= 3, `found ${r.controls}`);
 record("basic: the map is reachable from plain JavaScript",
-  await page.evaluate(() => Boolean(window.HoloMap && window.HoloMap.map("basic"))));
+  await page.evaluate(() => Boolean(window.HoloMap?.map?.("basic"))));
 
 // --- basic page: a limit set and lifted from state, the map locked ----------
 // What the page logs is what on_move_end reported, so an unchanged log means
@@ -1002,7 +1002,7 @@ const near = (camera, { longitude, latitude }) =>
 
 await step("controls: geolocation from an action", async () => {
   await controlsPage.goto(`${BASE}/controls`, { waitUntil: "domcontentloaded" });
-  await controlsPage.waitForFunction(() => window.HoloMap?.map("controls")?.isStyleLoaded(), null,
+  await controlsPage.waitForFunction(() => window.HoloMap?.map?.("controls")?.isStyleLoaded(), null,
     { timeout: 20000 });
 
   await controlsPage.getByRole("button", { name: "Locate me" }).click();
@@ -1072,7 +1072,7 @@ await step("controls: a refused permission", async () => {
   const refused = await browser.newContext({ viewport: { width: 1280, height: 900 }, geolocation: SANTIAGO });
   const refusedPage = await refused.newPage();
   await refusedPage.goto(`${BASE}/controls`, { waitUntil: "domcontentloaded" });
-  await refusedPage.waitForFunction(() => window.HoloMap?.map("controls")?.isStyleLoaded(), null,
+  await refusedPage.waitForFunction(() => window.HoloMap?.map?.("controls")?.isStyleLoaded(), null,
     { timeout: 20000 });
   await refusedPage.getByRole("button", { name: "Locate me" }).click();
   const notice = await refusedPage.getByRole("alert").innerText({ timeout: 15000 });
@@ -1156,6 +1156,152 @@ await step("events: the WebGL context lost and restored", async () => {
   record("events: on_webgl_context_lost, then on_webgl_context_restored",
     (await eventsText(".log")) === "context restored\ncontext lost", await eventsText(".log"));
 });
+
+// --- javascript: registered layer, control, protocol, transform, resolver ---
+// The demo's holo_map_extensions.js, which the layout loads before Hologram's
+// runtime, registers a custom WebGL layer, a control, the demo:// protocol, a
+// request transform that signs demo:// requests and a resolver that draws
+// dots; the page names each from Elixir. The layer's colour is read back
+// from the canvas, as the coverage suite reads its layers'.
+await page.goto(`${BASE}/javascript`, { waitUntil: "domcontentloaded" });
+await page.waitForFunction(() => window.HoloMap?.map?.("javascript")?.isStyleLoaded(), null,
+  { timeout: 30000 });
+await page.waitForTimeout(2500);
+
+// Inside the area, away from the towns' dots, and outside it.
+const AREA = [-71.3, 18.2];
+const OFF_AREA = [-73.5, 18.8];
+const TEAL = [15, 118, 110];
+const ORANGE = [234, 88, 12];
+
+const extensionPixel = (lngLat) => page.evaluate((lngLat) => new Promise((resolve) => {
+  const map = window.HoloMap.map("javascript");
+  map.once("render", () => {
+    const canvas = map.getCanvas();
+    const ratio = canvas.width / canvas.clientWidth;
+    const point = map.project(lngLat);
+    const copy = document.createElement("canvas");
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    const context = copy.getContext("2d");
+    context.drawImage(canvas, 0, 0);
+    const [red, green, blue] =
+      context.getImageData(Math.round(point.x * ratio), Math.round(point.y * ratio), 1, 1).data;
+    resolve([red, green, blue]);
+  });
+  map.triggerRepaint();
+}), lngLat);
+
+const closeTo = (colour, [red, green, blue]) =>
+  Math.abs(colour[0] - red) < 12 && Math.abs(colour[1] - green) < 12 && Math.abs(colour[2] - blue) < 12;
+
+const extensionState = () => page.evaluate(() => {
+  const map = window.HoloMap.map("javascript");
+  const legend = document.querySelector("#hm--javascript .demo-legend");
+  return {
+    order: map.getLayersOrder(),
+    type: map.getLayer("area")?.type ?? null,
+    same: map.getLayer("area") === window.__areaLayer,
+    legend: legend ? legend.textContent : null,
+    sameLegend: legend === window.__legendElement,
+  };
+});
+
+await step("javascript: the registered layer, control, protocol, transform and resolver", async () => {
+  await page.evaluate(() => {
+    window.__areaLayer = window.HoloMap.map("javascript").getLayer("area");
+    window.__legendElement = document.querySelector("#hm--javascript .demo-legend");
+  });
+
+  let state = await extensionState();
+  record("javascript: HoloMap.Layer.Custom reached MapLibre as a custom layer, beneath the towns",
+    state.type === "custom" && JSON.stringify(state.order) === JSON.stringify(["paper", "area", "towns"]),
+    JSON.stringify(state));
+  let inside = await extensionPixel(AREA);
+  record("javascript: the custom layer drew its colour in raw WebGL", closeTo(inside, TEAL),
+    JSON.stringify(inside));
+
+  const served = await page.evaluate(() => ({
+    seen: window.holoMapDemo,
+    towns: window.HoloMap.map("javascript").queryRenderedFeatures({ layers: ["towns"] }).length,
+    dot: window.HoloMap.map("javascript").hasImage("dot-1e293b"),
+  }));
+  record("javascript: transform_request was called for the demo:// source, and signed it",
+    served.seen.transformed.some(([url, type]) => url === "demo://towns" && type === "Source")
+      && served.seen.requests.some(({ url, signature }) => url === "demo://towns" && signature === "holo_map"),
+    JSON.stringify(served.seen));
+  record("javascript: the demo:// protocol served the towns, which the map draws",
+    served.towns === 6, String(served.towns));
+  record("javascript: the missing_image_resolver drew the towns' dot", served.dot);
+  record("javascript: HoloMap.Control.Custom appeared with its component",
+    state.legend === "Area: teal", String(state.legend));
+
+  await page.getByRole("button", { name: "Colour: teal" }).click();
+  await page.waitForTimeout(800);
+  state = await extensionState();
+  inside = await extensionPixel(AREA);
+  record("javascript: a new colour reached the layer's update(), the same object, and was drawn",
+    state.same && closeTo(inside, ORANGE), JSON.stringify({ inside, same: state.same }));
+  record("javascript: and the control's update(), which kept its element",
+    state.legend === "Area: orange" && state.sameLegend, JSON.stringify(state));
+
+  await page.getByRole("button", { name: "Dark style" }).click();
+  await page.waitForTimeout(1500);
+  state = await extensionState();
+  inside = await extensionPixel(AREA);
+  const outside = await extensionPixel(OFF_AREA);
+  record("javascript: the custom layer stayed, the same object in its place, through a diffed style",
+    state.same && JSON.stringify(state.order) === JSON.stringify(["night", "area", "towns"])
+      && closeTo(inside, ORANGE) && closeTo(outside, [30, 41, 59]),
+    JSON.stringify({ state, inside, outside }));
+
+  await page.getByRole("button", { name: "Build the style from scratch" }).click();
+  await page.waitForTimeout(2000);
+  state = await extensionState();
+  inside = await extensionPixel(AREA);
+  record("javascript: a style built from scratch got the custom layer again, drawing",
+    state.type === "custom" && JSON.stringify(state.order) === JSON.stringify(["night", "area", "towns"])
+      && closeTo(inside, ORANGE), JSON.stringify({ state, inside }));
+
+  // MapLibre warns that it cannot restore a custom layer, which the runtime
+  // then adds again on the restored context.
+  const warnings = [];
+  const onWarning = (message) => { if (message.type() === "warning") warnings.push(message.text()); };
+  page.on("console", onWarning);
+  await page.evaluate(() => {
+    const map = window.HoloMap.map("javascript");
+    window.__extensionsRestored = false;
+    map.once("webglcontextrestored", () =>
+      map.once("style.load", () => { window.__extensionsRestored = true; }));
+    window.__extensionsContext = map.painter.context.gl.getExtension("WEBGL_lose_context");
+    window.__extensionsContext.loseContext();
+  });
+  await page.waitForFunction(() => !window.HoloMap.map("javascript").style, null, { timeout: 10000 });
+  await page.evaluate(() => window.__extensionsContext.restoreContext());
+  await page.waitForFunction(() => window.__extensionsRestored, null, { timeout: 10000 });
+  await page.waitForTimeout(800);
+  page.off("console", onWarning);
+  state = await extensionState();
+  inside = await extensionPixel(AREA);
+  record("javascript: the custom layer was added again once the WebGL context was back, drawing",
+    state.type === "custom" && JSON.stringify(state.order) === JSON.stringify(["night", "area", "towns"])
+      && closeTo(inside, ORANGE)
+      && warnings.some((text) => text.includes("Custom layer with id 'area' cannot be restored")),
+    JSON.stringify({ state, inside, warned: warnings.length }));
+
+  await page.getByRole("button", { name: "Hide legend" }).click();
+  await page.waitForTimeout(500);
+  const hidden = await extensionState();
+  await page.getByRole("button", { name: "Show legend" }).click();
+  await page.waitForTimeout(500);
+  const shown = await extensionState();
+  record("javascript: the control left with its component, and came back with it",
+    hidden.legend === null && shown.legend === "Area: orange",
+    JSON.stringify({ hidden: hidden.legend, shown: shown.legend }));
+});
+record("javascript: nothing errored, and on_error heard nothing",
+  consoleErrors.length === 0 && (await page.getByRole("alert").count()) === 0,
+  consoleErrors.slice(0, 2).join(" | "));
 
 // --- teardown: navigating away must dispose the WebGL context ---------------
 await page.goto(`${BASE}/basic`, { waitUntil: "domcontentloaded" });
