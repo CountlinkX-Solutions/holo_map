@@ -223,6 +223,198 @@ describe("the fake's zoom and pitch limits", () => {
   });
 });
 
+// The runtime's reply channel turns what these return into plain data for
+// Elixir, so the fake returns MapLibre's own types where MapLibre does
+// (LngLat in src/geo/lng_lat.ts, LngLatBounds in src/geo/lng_lat_bounds.ts,
+// Point from @mapbox/point-geometry), and answers at the edges as MapLibre
+// does: queryRenderedFeatures in src/ui/map.ts and src/style/style.ts,
+// querySourceFeatures, queryTerrainElevation and cameraForBounds in
+// src/ui/map.ts and src/ui/camera.ts, getFeatureState and setFeatureState in
+// src/style/style.ts, getData in src/source/geojson_source.ts.
+describe("the fake's queries and camera math", () => {
+  const PLACE = {
+    type: "Feature",
+    id: 1,
+    properties: { name: "Plaza" },
+    geometry: { type: "Point", coordinates: [10, 20] },
+  };
+
+  // A map centred on [10, 20] at zoom 0, whose viewport, 800 by 400 pixels,
+  // spans [0, 15] to [20, 25], with the first style loaded.
+  function cameraMap(options = {}) {
+    const map = new maplibre.Map({
+      container: document.createElement("div"),
+      style: {
+        ...FIRST,
+        sources: { places: { type: "geojson", data: { ...POINTS, features: [PLACE] } } },
+      },
+      center: [10, 20],
+      zoom: 0,
+      ...options,
+    });
+    map.loadStyle();
+    return map;
+  }
+
+  // What the map reported through its `error` event.
+  function errorsOf(map) {
+    const errors = [];
+    map.on("error", (event) => errors.push(event.error.message));
+    return errors;
+  }
+
+  test("reports the camera as a LngLat and a LngLatBounds", () => {
+    const map = cameraMap();
+
+    const center = map.getCenter();
+    assert.ok(center instanceof maplibre.LngLat);
+    assert.deepEqual(center.toArray(), [10, 20]);
+
+    const bounds = map.getBounds();
+    assert.ok(bounds instanceof maplibre.LngLatBounds);
+    assert.deepEqual(bounds.toArray(), [
+      [0, 15],
+      [20, 25],
+    ]);
+    assert.deepEqual(
+      [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()],
+      [0, 15, 20, 25],
+    );
+  });
+
+  test("refuses a LngLat MapLibre's constructor refuses", () => {
+    assert.throws(() => new maplibre.LngLat(Number.NaN, 0), /Invalid LngLat object: \(NaN, 0\)/);
+    assert.throws(() => new maplibre.LngLat(0, 91), /latitude value: must be between -90 and 90/);
+  });
+
+  test("projects a coordinate to a Point in the container, and unprojects one back", () => {
+    const map = cameraMap();
+
+    const middle = map.project([10, 20]);
+    assert.ok(middle instanceof maplibre.Point);
+    assert.deepEqual([middle.x, middle.y], [400, 200]);
+
+    const corner = map.project({ lng: 0, lat: 25 });
+    assert.deepEqual([corner.x, corner.y], [0, 0]);
+
+    const lngLat = map.unproject([800, 400]);
+    assert.ok(lngLat instanceof maplibre.LngLat);
+    assert.deepEqual(lngLat.toArray(), [20, 15]);
+    assert.deepEqual(map.unproject(new maplibre.Point(400, 200)).toArray(), [10, 20]);
+  });
+
+  test("finds the features a test rendered, on the layers asked for", () => {
+    const map = cameraMap();
+    const onPlaces = { ...PLACE, layer: { id: "places" }, source: "places" };
+    const onBackground = { ...PLACE, id: 2, layer: { id: "background" }, source: "places" };
+    map.renderedFeatures = [onPlaces, onBackground];
+
+    assert.deepEqual(map.queryRenderedFeatures(), [onPlaces, onBackground]);
+    assert.deepEqual(map.queryRenderedFeatures({ layers: ["places"] }), [onPlaces]);
+    assert.deepEqual(map.queryRenderedFeatures([10, 10], { layers: ["background"] }), [
+      onBackground,
+    ]);
+    assert.deepEqual(map.callsTo("queryRenderedFeatures"), [
+      [undefined, undefined],
+      [{ layers: ["places"] }, undefined],
+      [[10, 10], { layers: ["background"] }],
+    ]);
+  });
+
+  test("reports a layer the style does not hold as an error, and finds nothing", () => {
+    const map = cameraMap();
+    const errors = errorsOf(map);
+    map.renderedFeatures = [{ ...PLACE, layer: { id: "places" }, source: "places" }];
+
+    assert.deepEqual(map.queryRenderedFeatures({ layers: ["places", "missing"] }), []);
+    assert.deepEqual(errors, [
+      "The layer 'missing' does not exist in the map's style and cannot be queried for features.",
+    ]);
+  });
+
+  test("finds no rendered features on a map with no style", () => {
+    const map = new maplibre.Map({ container: document.createElement("div") });
+    map.renderedFeatures = [{ ...PLACE, layer: { id: "places" }, source: "places" }];
+
+    assert.deepEqual(map.queryRenderedFeatures(), []);
+  });
+
+  test("finds a GeoJSON source's features, without a source, and none for a missing source", () => {
+    const map = cameraMap();
+
+    const [found, ...rest] = map.querySourceFeatures("places", { filter: ["has", "name"] });
+
+    assert.deepEqual(rest, []);
+    assert.deepEqual(
+      { type: found.type, id: found.id, properties: found.properties, geometry: found.geometry },
+      PLACE,
+    );
+    assert.equal(found.source, undefined);
+    assert.deepEqual(map.querySourceFeatures("missing"), []);
+  });
+
+  test("finds no terrain elevation without terrain", () => {
+    const map = cameraMap();
+
+    assert.equal(map.queryTerrainElevation([10, 20]), null);
+  });
+
+  // MapLibre gives up, with undefined, only when the padding is wider or
+  // taller than the viewport (cameraForBoxAndBearing in
+  // src/camera/mercator_camera_motions.ts).
+  test("fits bounds into a camera around a LngLat, or none when padding leaves no room", () => {
+    const map = cameraMap();
+
+    const camera = map.cameraForBounds([
+      [0, 0],
+      [20, 10],
+    ]);
+    assert.ok(camera.center instanceof maplibre.LngLat);
+    assert.deepEqual(
+      { center: camera.center.toArray(), zoom: camera.zoom, bearing: camera.bearing },
+      { center: [10, 5], zoom: 0, bearing: 0 },
+    );
+
+    const turned = map.cameraForBounds([0, 0, 5, 2.5], { bearing: 30, maxZoom: 1.5 });
+    assert.deepEqual([turned.zoom, turned.bearing], [1.5, 30]);
+
+    assert.equal(map.cameraForBounds([0, 0, 20, 10], { padding: 500 }), undefined);
+  });
+
+  test("keeps feature state per feature, and reports a source it lacks as an error", () => {
+    const map = cameraMap();
+    const errors = errorsOf(map);
+
+    map.setFeatureState({ source: "places", id: 1 }, { hover: true });
+    map.setFeatureState({ source: "places", id: 1 }, { selected: true });
+
+    assert.deepEqual(map.getFeatureState({ source: "places", id: 1 }), {
+      hover: true,
+      selected: true,
+    });
+    assert.deepEqual(map.getFeatureState({ source: "places", id: 2 }), {});
+    assert.equal(map.getFeatureState({ source: "missing", id: 1 }), undefined);
+    assert.deepEqual(errors, ["The source 'missing' does not exist in the map's style."]);
+  });
+
+  test("throws for feature state before the style has loaded", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+
+    assert.throws(
+      () => map.getFeatureState({ source: "places", id: 1 }),
+      /Style is not done loading/,
+    );
+  });
+
+  test("hands a GeoJSON source's data over in a promise", async () => {
+    const map = cameraMap();
+    const pending = map.getSource("places").getData();
+
+    assert.ok(pending instanceof Promise);
+    assert.deepEqual(await pending, { ...POINTS, features: [PLACE] });
+  });
+});
+
 // MapLibre's setHTML parses its string as markup, and setText puts its string
 // in a text node. Either replaces whatever the popup showed (setHTML,
 // setText and setDOMContent in src/ui/popup.ts), so the fake keeps the one

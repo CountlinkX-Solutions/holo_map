@@ -23,6 +23,11 @@
 // a style has loaded, and again while setStyle rebuilds the style. setStyle
 // diffs, rebuilds and calls `transformStyle` as MapLibre's does (see the style
 // section below).
+//
+// The queries and the camera math answer with MapLibre's own types (LngLat,
+// LngLatBounds, Point) over a fixed viewport, and find the features a test
+// sets in `renderedFeatures` or puts in a GeoJSON source's data (see the
+// queries section below).
 
 // Every Map constructed, oldest first.
 export const maps = [];
@@ -56,6 +61,96 @@ export class GPUInitializationError extends Error {
     this.name = "GPUInitializationError";
     this.requestedAttributes = requestedAttributes;
     this.statusMessage = creationEvent?.statusMessage ?? null;
+  }
+}
+
+// MapLibre's LngLat (src/geo/lng_lat.ts). Its constructor refuses a NaN and a
+// latitude beyond either pole.
+export class LngLat {
+  constructor(lng, lat) {
+    if (Number.isNaN(Number(lng)) || Number.isNaN(Number(lat))) {
+      throw new Error(`Invalid LngLat object: (${lng}, ${lat})`);
+    }
+
+    this.lng = Number(lng);
+    this.lat = Number(lat);
+
+    if (this.lat > 90 || this.lat < -90) {
+      throw new Error("Invalid LngLat latitude value: must be between -90 and 90");
+    }
+  }
+
+  toArray() {
+    return [this.lng, this.lat];
+  }
+
+  // A LngLatLike: a LngLat, [lng, lat], or an object with `lng` (or `lon`)
+  // and `lat`.
+  static convert(input) {
+    if (input instanceof LngLat) {
+      return input;
+    }
+
+    if (Array.isArray(input)) {
+      return new LngLat(input[0], input[1]);
+    }
+
+    return new LngLat("lng" in input ? input.lng : input.lon, input.lat);
+  }
+}
+
+// MapLibre's LngLatBounds (src/geo/lng_lat_bounds.ts), built from its
+// south-west and north-east corners.
+export class LngLatBounds {
+  constructor(southWest, northEast) {
+    this._sw = LngLat.convert(southWest);
+    this._ne = LngLat.convert(northEast);
+  }
+
+  getWest() {
+    return this._sw.lng;
+  }
+
+  getSouth() {
+    return this._sw.lat;
+  }
+
+  getEast() {
+    return this._ne.lng;
+  }
+
+  getNorth() {
+    return this._ne.lat;
+  }
+
+  toArray() {
+    return [this._sw.toArray(), this._ne.toArray()];
+  }
+}
+
+// The Point MapLibre exports, @mapbox/point-geometry's: a screen position in
+// pixels from the container's top-left corner.
+export class Point {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+  }
+
+  // A PointLike: a Point, [x, y], or an object with `x` and `y`.
+  static convert(input) {
+    if (input instanceof Point) {
+      return input;
+    }
+
+    if (Array.isArray(input)) {
+      return new Point(Number(input[0]), Number(input[1]));
+    }
+
+    if (input && input.x !== undefined && input.y !== undefined) {
+      return new Point(Number(input.x), Number(input.y));
+    }
+
+    throw new Error("Expected [x, y] or {x, y} point format");
   }
 }
 
@@ -225,6 +320,11 @@ class FakeMap extends Evented {
     // Features a test places under the pointer, by layer id, for the layer
     // events a click delegates.
     this.featuresUnderPointer = {};
+    // The features a test has the map render, each with the `layer` it was
+    // drawn in, for queryRenderedFeatures.
+    this.renderedFeatures = [];
+    // What queryTerrainElevation reports while the map has terrain.
+    this.elevation = 0;
     // The listeners added for a layer, each with the delegate MapLibre adds
     // as a listener of the map in its place.
     this.delegates = [];
@@ -510,11 +610,17 @@ class FakeMap extends Evented {
   // A GeoJSON source serializes with the data it has now, which setData
   // changes (serialize in src/source/geojson_source.ts). Every other type
   // modelled here serializes as it was given.
+  //
+  // MapLibre keeps feature state with the source's tiles, so a source the
+  // style builds again starts without it. A GeoJSON source hands its data
+  // over in a promise (getData), once data it fetches has arrived, which here
+  // it never does.
   sourceObject(id, spec) {
     const source = {
       type: spec.type,
       spec,
       data: spec.data,
+      featureState: new Map(),
       serialize: () => (spec.type === "geojson" ? { ...spec, data: source.data } : { ...spec }),
       setData: (data) => {
         this.record("setData", id, data);
@@ -522,6 +628,13 @@ class FakeMap extends Evented {
       },
       updateImage: (options) => this.record("updateImage", id, options),
     };
+
+    if (spec.type === "geojson") {
+      source.getData = () =>
+        source.data && typeof source.data === "object"
+          ? Promise.resolve(source.data)
+          : new Promise(() => {});
+    }
 
     return source;
   }
@@ -1374,8 +1487,9 @@ class FakeMap extends Evented {
     this.fireAll(["movestart", "move", "resize", "moveend"], eventData);
   }
 
+  // A new LngLat each time, as Camera#getCenter builds one.
   getCenter() {
-    return this.camera.center;
+    return new LngLat(this.camera.center.lng, this.camera.center.lat);
   }
 
   getZoom() {
@@ -1394,12 +1508,179 @@ class FakeMap extends Evented {
     const { lng, lat } = this.camera.center;
     const [halfWidth, halfHeight] = viewportHalf(this.camera.zoom);
 
+    return new LngLatBounds(
+      [lng - halfWidth, lat - halfHeight],
+      [lng + halfWidth, lat + halfHeight],
+    );
+  }
+
+  // --- queries and camera math --------------------------------------------
+  //
+  // The viewport is VIEWPORT's pixels laid over the bounds getBounds reports,
+  // with no bearing, pitch or Mercator stretch: enough for project and
+  // unproject to agree with each other and with the camera.
+
+  project(lngLat) {
+    const { lng, lat } = LngLat.convert(lngLat);
+    const bounds = this.getBounds();
+
+    return new Point(
+      ((lng - bounds.getWest()) / (bounds.getEast() - bounds.getWest())) * VIEWPORT.width,
+      ((bounds.getNorth() - lat) / (bounds.getNorth() - bounds.getSouth())) * VIEWPORT.height,
+    );
+  }
+
+  unproject(point) {
+    const { x, y } = Point.convert(point);
+    const bounds = this.getBounds();
+
+    return new LngLat(
+      bounds.getWest() + (x / VIEWPORT.width) * (bounds.getEast() - bounds.getWest()),
+      bounds.getNorth() - (y / VIEWPORT.height) * (bounds.getNorth() - bounds.getSouth()),
+    );
+  }
+
+  // The features of `renderedFeatures` drawn in the layers asked for, or in
+  // any layer. Nothing is hit-tested: where the query looks is recorded with
+  // the call. As in MapLibre, a map with no style finds nothing, and a layer
+  // the style does not hold is reported as an error and finds nothing.
+  queryRenderedFeatures(geometryOrOptions, options) {
+    this.record("queryRenderedFeatures", geometryOrOptions, options);
+
+    if (!this.hasStyle) {
+      return [];
+    }
+
+    const isGeometry = geometryOrOptions instanceof Point || Array.isArray(geometryOrOptions);
+    const params = options || (isGeometry ? {} : geometryOrOptions) || {};
+
+    if (params.layers) {
+      const missing = params.layers.find((id) => !this.getLayer(id));
+
+      if (missing !== undefined) {
+        this.reportError(
+          new Error(
+            `The layer '${missing}' does not exist in the map's style and cannot be queried ` +
+              "for features.",
+          ),
+        );
+        return [];
+      }
+    }
+
+    return this.renderedFeatures.filter(
+      (feature) => !params.layers || params.layers.includes(feature.layer.id),
+    );
+  }
+
+  // A GeoJSON source's features, as MapLibre's GeoJSONFeature objects carry
+  // them: with no `source` or `sourceLayer`. A source the style lacks finds
+  // nothing. The filter is not applied, and a source of any other type, whose
+  // features would come from tiles, finds nothing here either.
+  querySourceFeatures(sourceId, parameters) {
+    this.record("querySourceFeatures", sourceId, parameters);
+    const source = this.sources.get(sourceId);
+
+    if (!source || source.type !== "geojson" || !source.data || typeof source.data !== "object") {
+      return [];
+    }
+
+    return (source.data.features || []).map((feature) => ({
+      type: "Feature",
+      id: feature.id,
+      properties: { ...feature.properties },
+      geometry: feature.geometry,
+    }));
+  }
+
+  queryTerrainElevation(lngLat) {
+    this.record("queryTerrainElevation", lngLat);
+    return this.terrain ? this.elevation : null;
+  }
+
+  // The camera that fits `bounds` in the viewport less the padding: its
+  // centre, the highest zoom at which the box fits, up to `maxZoom`, and the
+  // bearing asked for, which here does not turn the box. Padding wider or
+  // taller than the viewport fits nothing, and MapLibre returns undefined.
+  cameraForBounds(bounds, options = {}) {
+    this.record("cameraForBounds", bounds, options);
+    const [[west, south], [east, north]] = boundsOf(bounds);
+    const each = typeof options.padding === "number" ? options.padding : 0;
+    const padding = { top: each, bottom: each, left: each, right: each };
+
+    if (options.padding && typeof options.padding === "object") {
+      Object.assign(padding, options.padding);
+    }
+
+    const width = VIEWPORT.width - padding.left - padding.right;
+    const height = VIEWPORT.height - padding.top - padding.bottom;
+
+    if (width < 0 || height < 0) {
+      return undefined;
+    }
+
+    const [fullWidth, fullHeight] = viewportHalf(0).map((half) => half * 2);
+    const scale = Math.min(
+      ((width / VIEWPORT.width) * fullWidth) / (east - west),
+      ((height / VIEWPORT.height) * fullHeight) / (north - south),
+    );
+
     return {
-      getWest: () => lng - halfWidth,
-      getSouth: () => lat - halfHeight,
-      getEast: () => lng + halfWidth,
-      getNorth: () => lat + halfHeight,
+      center: new LngLat((west + east) / 2, (south + north) / 2),
+      zoom: Math.min(Math.log2(scale), options.maxZoom ?? this.limits.maxZoom),
+      bearing: options.bearing || 0,
     };
+  }
+
+  // MapLibre keeps feature state by the id's string, and merges a new state
+  // into the one the feature has. What it refuses it reports as an error.
+  setFeatureState(target, state) {
+    this.record("setFeatureState", target, state);
+    this.checkLoaded();
+    const source = this.featureStateSource(target, true);
+
+    if (source) {
+      const key = featureKey(target);
+      source.featureState.set(key, { ...source.featureState.get(key), ...state });
+    }
+
+    return this;
+  }
+
+  // A copy of the feature's state, empty for a feature with none. A missing
+  // id is reported, and the state read all the same.
+  getFeatureState(target) {
+    this.checkLoaded();
+    const source = this.featureStateSource(target, false);
+
+    return source ? { ...source.featureState.get(featureKey(target)) } : undefined;
+  }
+
+  // The source holding `target`'s state, or null once what MapLibre refuses
+  // is reported (setFeatureState and getFeatureState in src/style/style.ts).
+  featureStateSource(target, setting) {
+    const source = this.sources.get(target.source);
+    let refusal = null;
+
+    if (!source) {
+      refusal = `The source '${target.source}' does not exist in the map's style.`;
+    } else if (setting && source.type === "geojson" && target.sourceLayer) {
+      refusal = "GeoJSON sources cannot have a sourceLayer parameter.";
+    } else if (source.type === "vector" && !target.sourceLayer) {
+      refusal = "The sourceLayer parameter must be provided for vector source types.";
+    }
+
+    if (refusal) {
+      this.reportError(new Error(refusal));
+      return null;
+    }
+
+    if (target.id === undefined) {
+      this.reportError(new Error("The feature id parameter must be provided."));
+      return setting ? null : source;
+    }
+
+    return source;
   }
 
   // Every control's onRemove, then the container returned to its state
@@ -1440,6 +1721,15 @@ function worldCopies(value) {
   }
 
   return value === null ? false : value;
+}
+
+// The size of the map's canvas, in pixels, for project and unproject.
+const VIEWPORT = { width: 800, height: 400 };
+
+// A feature's place in its source's feature state: its source layer, if any,
+// and its id as a string, as MapLibre keys it (src/source/source_state.ts).
+function featureKey(target) {
+  return `${target.sourceLayer || ""}/${String(target.id)}`;
 }
 
 // Half the viewport's width and height, in degrees, at `zoom`.
