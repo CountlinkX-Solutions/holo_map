@@ -26,17 +26,34 @@ defmodule HoloMap.Map do
 
   ## The worker URL
 
-  MapLibre parses tiles in a Web Worker that it builds by importing
+  MapLibre parses tiles in a Web Worker that it starts from
   `maplibre-gl-worker.mjs`, resolved relative to its own module URL. Hologram
   bundles MapLibre into a page bundle under `/hologram/`, so that resolution
-  lands on a file which is not there, and the failure happens inside a worker,
-  where nothing reports it. The symptom is a map that renders its background,
-  logs nothing, and never draws a single tile.
+  lands on a file which is not there. The symptom is a map that renders its
+  background and never draws a single tile. MapLibre reports the failed worker
+  through the map's `error` event, so `on_error` receives it, with the message
+  "Worker failed to load. Check that the worker URL is correct.". A map without
+  `on_error` leaves MapLibre to log it to the browser console.
 
   `HoloMap` sets the URL explicitly to avoid that. The default assumes the
-  application serves `maplibre-gl-worker.mjs` and `maplibre-gl-shared.mjs` from
-  `/assets/`; the [Installation guide](installation.html) has the copy step, and
-  `worker_url` overrides the path if they live elsewhere.
+  application serves `maplibre-gl-worker.mjs` from `/assets/`; the
+  [Installation guide](installation.html) has the copy step, and `worker_url`
+  overrides the path if the worker lives elsewhere.
+
+  The default URL carries the version of the MapLibre the page loaded as a `v`
+  query parameter, `/assets/maplibre-gl-worker.mjs?v=6.19.0` on 6.19.0, as
+  MapLibre's own default has since 6.13.0. Upgrading `maplibre-gl` therefore
+  changes the URL, and no cache can hand the new library the old worker.
+  `Plug.Static` ignores the query and serves the file; a CDN in front of it
+  has to keep the query in its cache key. A `worker_url` you set is used as
+  it is, with nothing added: put a version or a content hash in it, or serve
+  the file with headers that make browsers revalidate it, as `Plug.Static`'s
+  default `ETag` without a `max-age` does.
+
+  MapLibre keeps one worker URL per page, and the first map to boot sets it. A
+  later map that asks for another one, its own `worker_url` or the default,
+  runs on the page's worker, and the browser runtime logs a warning once for
+  each other URL. Give every map on a page the same `worker_url`.
 
   ## Declarative camera versus animated camera
 
@@ -66,7 +83,7 @@ defmodule HoloMap.Map do
   | `drag_rotate` / `drag_pan` / `scroll_zoom` / `double_click_zoom` / `box_zoom` / `keyboard` / `touch_zoom_rotate` | boolean | Individual interaction handlers |
   | `antialias` / `pixel_ratio` / `fade_duration` / `render_world_copies` / `bearing_snap` / `track_resize` / `pitch_with_rotate` / `max_tile_cache_size` / `local_ideograph_font_family` / `validate_style` / `locale` | various | Passed straight through to MapLibre |
   | `options` | map | Raw MapLibre constructor options, merged last. Keys must be MapLibre's own camelCase names: `options={%{"maxCanvasSize" => [2048, 2048]}}` |
-  | `worker_url` | string | Where the application serves `maplibre-gl-worker.mjs`. Default `"/assets/maplibre-gl-worker.mjs"`. See below |
+  | `worker_url` | string | Where the application serves `maplibre-gl-worker.mjs`. Default `"/assets/maplibre-gl-worker.mjs?v=<MapLibre version>"`. See below |
   | `class` | string | CSS classes for the wrapper element |
   | `height` / `width` | string | Inline size for the canvas. `nil` opts out and leaves sizing to CSS |
 
@@ -187,7 +204,8 @@ defmodule HoloMap.Map do
   prop :pixel_ratio, :any, default: nil
   prop :validate_style, :any, default: nil
   prop :locale, :any, default: nil
-  prop :worker_url, :string, default: "/assets/maplibre-gl-worker.mjs"
+  # nil leaves the URL to the browser runtime, which adds MapLibre's version.
+  prop :worker_url, :string, default: nil
 
   prop :options, :map, default: %{}
   prop :class, :string, default: nil

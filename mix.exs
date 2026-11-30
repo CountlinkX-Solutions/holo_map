@@ -3,7 +3,7 @@ defmodule HoloMap.MixProject do
 
   @version "0.1.1"
   @source_url "https://github.com/CountlinkX-Solutions/holo_map"
-  @maplibre_version "6.5.0"
+  @maplibre_version "6.19.0"
 
   def project do
     [

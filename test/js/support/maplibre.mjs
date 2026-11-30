@@ -24,6 +24,12 @@ export function setWorkerUrl(url) {
   workerUrl = url;
 }
 
+// The package version, as maplibre-gl 6.19.0 returns it (getVersion in its
+// src/index.ts reads it from package.json).
+export function getVersion() {
+  return "6.19.0";
+}
+
 class Evented {
   constructor() {
     this.handlers = [];

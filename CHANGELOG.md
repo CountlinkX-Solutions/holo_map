@@ -6,11 +6,41 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-This release moves to Hologram 0.12, and three of its changes can break an
-application that upgrades. They are marked **Breaking** below.
+This release moves to Hologram 0.12 and MapLibre GL JS 6.19. The changes that
+can break an application that upgrades are marked **Breaking** below.
 
 ### Changed
 
+- **Breaking:** `HoloMap` is now written against MapLibre GL JS 6.19.0, and
+  the Installation guide installs `maplibre-gl@^6.19.0`. The browser suites
+  run on 6.19.0 and 6.20.0, and the demo locks 6.20.0, the release that
+  requirement resolves to today. `HoloMap.maplibre_version/0` returns
+  `"6.19.0"`, the lowest release the requirement accepts. An application that
+  locks an earlier 6.x release should move to 6.19.0 or later with
+  `npm install --prefix assets maplibre-gl@^6.19.0`.
+- **Breaking:** MapLibre GL JS 6.19.0 ships no `maplibre-gl-shared.mjs.map`, so
+  a copy step that lists it, as the demo's did, fails. The Installation guide
+  no longer copies `maplibre-gl-shared.mjs` either: since MapLibre 6.13.0 the
+  worker is self-contained and that file is empty, kept by MapLibre only until
+  its next major version. Remove both from the copy step. An application pinned
+  below 6.13.0 still serves `maplibre-gl-shared.mjs` next to the worker.
+- **Breaking:** `HoloMap.Map`'s default `worker_url` now carries the version
+  of the MapLibre the page loaded as a `v` query parameter,
+  `/assets/maplibre-gl-worker.mjs?v=6.19.0` on 6.19.0, as MapLibre's own
+  default has since 6.13.0, so a browser or proxy can no longer keep serving
+  the worker of an earlier release after an upgrade. The browser runtime reads
+  the version from MapLibre's `getVersion()`. `Plug.Static` ignores the query
+  and needs no change; anything that matches the worker's full URL, such as a
+  rewrite rule or a CDN cache key, must allow the query. `worker_url={nil}`
+  now selects this default, where it used to leave MapLibre's own resolution
+  in place, which fails once Hologram bundles MapLibre. A `worker_url` the
+  application sets is used as it is, with nothing added.
+- The `HoloMap.Map` and Installation guide text on a worker that fails to load
+  now matches MapLibre 6.11.0 and later, which reports it through the map's
+  `error` event. `on_error` receives it with the message "Worker failed to
+  load. Check that the worker URL is correct.", and a map without `on_error`
+  leaves MapLibre to log it to the console. The earlier text said nothing
+  reports it.
 - **Breaking:** `HoloMap` now requires Hologram `~> 0.12.11`, that is 0.12.11
   or a later 0.12 release, and is tested on 0.12.11. Hologram 0.11 is no longer
   supported. The previous requirement, `~> 0.11`, accepted every release up to
@@ -46,6 +76,13 @@ application that upgrades. They are marked **Breaking** below.
   also remove `"hologram"` from its endpoint's `Plug.Static` `only:` list.
   Refusing sourcemaps outside development still needs a plug placed before
   `plug Hologram.Router` in the endpoint.
+
+### Fixed
+
+- A map that asked for another `worker_url` than the first map on the page ran
+  on the first map's worker without a word, since MapLibre keeps one worker URL
+  per page. The browser runtime now warns, once for each other URL, naming the
+  map and both URLs. A map that sets no `worker_url` asks for the default.
 
 ## [0.1.1] - 2026-11-26
 

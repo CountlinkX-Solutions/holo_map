@@ -72,7 +72,7 @@ defmodule Demo.MainLayout do
 
             <div class="hidden px-6 py-6 lg:block">
               <p class="border-t border-zinc-200 pt-5 font-mono text-[11px] leading-relaxed text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-                MapLibre GL JS 6.5<br />Hologram 0.12
+                MapLibre GL JS 6.20<br />Hologram 0.12
               </p>
             </div>
           </aside>

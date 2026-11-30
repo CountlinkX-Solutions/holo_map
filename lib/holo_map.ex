@@ -48,17 +48,19 @@ defmodule HoloMap do
   described in the [Installation guide](installation.html).
   """
 
-  @maplibre_version "6.5.0"
+  @maplibre_version "6.19.0"
 
   @doc """
   The MapLibre GL JS version this release of `HoloMap` is written against.
 
       iex> HoloMap.maplibre_version()
-      "6.5.0"
+      "6.19.0"
 
   Consumers install their own copy of `maplibre-gl` (see the
   [Installation guide](installation.html)), so this is the version whose
   behaviour the components assume, not a version that is enforced at runtime.
+  It is the lowest release the Installation guide's requirement accepts, not
+  the list of releases the browser suites run on, which the guide gives.
   """
   @spec maplibre_version() :: String.t()
   def maplibre_version, do: @maplibre_version
