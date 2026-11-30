@@ -451,27 +451,40 @@ await step("popup text: a new text replaces the text of the open HoloMap.Popup",
 record("popup text: nothing errored on the markers page", consoleErrors.length === 0,
   consoleErrors.slice(0, 2).join(" | "));
 
-// --- clustering: a structural source change survives ------------------------
+// --- clustering: a cluster radius change made in place ----------------------
+// The radius goes through setClusterOptions, so the source and its three
+// layers must be the same objects MapLibre held before, and the source must
+// cluster with the new radius. A rebuild would make new ones.
 await page.goto(`${BASE}/clustering`, { waitUntil: "domcontentloaded" });
 await waitForMap("clusters");
 await page.waitForTimeout(2500);
 const before = consoleErrors.length;
+await page.evaluate(() => {
+  const map = window.HoloMap.map("clusters");
+  window.__clusterObjects = [map.getSource("points"),
+    ...["cluster-circles", "cluster-counts", "single-points"].map((id) => map.getLayer(id))];
+});
 await page.getByRole("button", { name: "Radius 90" }).click();
 await page.waitForTimeout(1500);
-record("clustering: cluster radius change rebuilt the source cleanly",
+record("clustering: cluster radius change made nothing error",
   consoleErrors.length === before, consoleErrors.slice(before, before + 2).join(" | "));
-record("clustering: map still rendering after the rebuild", (await mapReport("clusters")).hasCanvas);
+record("clustering: map still rendering after the change", (await mapReport("clusters")).hasCanvas);
 const clusterState = await page.evaluate(() => {
   const map = window.HoloMap.map("clusters");
+  const now = [map.getSource("points"),
+    ...["cluster-circles", "cluster-counts", "single-points"].map((id) => map.getLayer(id))];
   return {
-    layers: ["cluster-circles", "cluster-counts", "single-points"].filter((id) => Boolean(map.getLayer(id))),
-    radius: map.getStyle().sources.points.clusterRadius,
+    kept: now.every((object, at) => object && object === window.__clusterObjects[at]),
+    radius: map.getSource("points").getClusterOptions().clusterRadius,
+    clusters: map.queryRenderedFeatures({ layers: ["cluster-circles"] }).length,
   };
 });
-record("clustering: all three layers were re-added after the source rebuild",
-  clusterState.layers.length === 3, clusterState.layers.join(", "));
+record("clustering: the source and its three layers stayed the same objects",
+  clusterState.kept, JSON.stringify(clusterState));
 record("clustering: the new cluster radius reached the source", clusterState.radius === 90,
   String(clusterState.radius));
+record("clustering: the source still draws clusters", clusterState.clusters > 0,
+  String(clusterState.clusters));
 
 // --- clustering: a click zooms in on a cluster and lists its points ---------
 // The cluster layer has expand_cluster_on_click, and an on_click that asks
@@ -541,6 +554,47 @@ await step("clustering: a click on a cluster zoomed in to where it breaks apart"
     `${target.size} points, listed ${listed.length}, truncated note ${truncated}`);
   record("clustering: nothing errored while expanding and listing",
     consoleErrors.length === errorsBefore, consoleErrors.slice(errorsBefore, errorsBefore + 2).join(" | "));
+});
+
+// --- raster: tile URLs changed in place --------------------------------------
+// The tile buttons change the raster source's `tiles`, which goes through
+// setTiles: the source and its layer must be the objects MapLibre held
+// before, and the source must hold the new URL, then the old one again.
+await step("raster: a tiles change set the source's tiles in place", async () => {
+  await page.goto(`${BASE}/raster`, { waitUntil: "domcontentloaded" });
+  await waitForMap("raster");
+  await page.waitForTimeout(2000);
+  const objects = () => page.evaluate(() => {
+    const map = window.HoloMap.map("raster");
+    return { tiles: map.getSource("osm").tiles, layers: map.getLayersOrder() };
+  });
+  await page.evaluate(() => {
+    const map = window.HoloMap.map("raster");
+    window.__rasterObjects = [map.getSource("osm"), map.getLayer("osm-layer")];
+  });
+  const kept = () => page.evaluate(() => {
+    const map = window.HoloMap.map("raster");
+    return map.getSource("osm") === window.__rasterObjects[0] &&
+      map.getLayer("osm-layer") === window.__rasterObjects[1];
+  });
+  const start = await objects();
+
+  await page.getByRole("button", { name: "Topographic tiles" }).click();
+  await page.waitForTimeout(1000);
+  const topographic = await objects();
+  const keptOnce = await kept();
+  await page.getByRole("button", { name: "Standard tiles" }).click();
+  await page.waitForTimeout(1000);
+  const standard = await objects();
+
+  record("raster: the new tile URL reached the source",
+    JSON.stringify(topographic.tiles) === JSON.stringify(["https://tile.opentopomap.org/{z}/{x}/{y}.png"]),
+    JSON.stringify(topographic.tiles));
+  record("raster: the source and its layer stayed the same objects, in their order",
+    keptOnce && await kept() && JSON.stringify(standard.layers) === JSON.stringify(start.layers),
+    JSON.stringify(standard.layers));
+  record("raster: the first tile URL came back", JSON.stringify(standard.tiles) === JSON.stringify(start.tiles),
+    JSON.stringify(standard.tiles));
 });
 
 // --- camera: the imperative API reaches MapLibre ----------------------------

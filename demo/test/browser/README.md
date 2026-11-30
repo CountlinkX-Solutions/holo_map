@@ -63,12 +63,14 @@ so, and `HoloMap.API.request/4`'s `getCenter` must arrive as `[lng, lat]`,
 along with MapLibre reporting a query for a missing layer through its `error`
 event while the query runs, which the runtime relies on to answer with an
 error; markers including cloned slot markup; a popup opening from state; a
-clustered source surviving a structural rebuild with its three layers re-added,
-then a mouse click on a cluster, which `expand_cluster_on_click` must ease to
-the zoom and point MapLibre's `getClusterExpansionZoom` and the cluster give,
-while the layer's `on_click` lists the first ten points
-`HoloMap.API.get_cluster_leaves/4` delivers, which must be the ones MapLibre's
-`getClusterLeaves` holds, in its order;
+cluster radius change made in place with `setClusterOptions`, the source and
+its three layers kept as the same objects, then a mouse click on a cluster,
+which `expand_cluster_on_click` must ease to the zoom and point MapLibre's
+`getClusterExpansionZoom` and the cluster give, while the layer's `on_click`
+lists the first ten points `HoloMap.API.get_cluster_leaves/4` delivers, which
+must be the ones MapLibre's `getClusterLeaves` holds, in its order; a raster
+source's `tiles` switched to another tile server and back with `setTiles`,
+the source and its layer kept as the same objects;
 a style change between two OpenFreeMap basemaps that MapLibre diffs, keeping
 the page's sources as the same objects, its layers in order beneath their
 `before_id`, its image, terrain, sky and feature state, and requesting no

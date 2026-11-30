@@ -24,8 +24,9 @@ defmodule Demo.ClusteringPage do
     <p>
       A clustered source emits two kinds of feature, so it wants two layers: one filtered
       to <code>["has", "point_count"]</code> and one to its negation. Changing the cluster
-      radius is a structural change to the source, so the reconciler detaches these layers,
-      rebuilds the source and puts them back. Watch them survive it.
+      radius goes through MapLibre's <code>setClusterOptions</code>, which gathers the points
+      again with the new radius on the same source, and the layers are never taken off the
+      map.
     </p>
     <p>
       The opening zoom shows both layers at once. Zoom out and everything gathers into clusters;
