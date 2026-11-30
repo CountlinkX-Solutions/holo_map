@@ -5,8 +5,12 @@ defmodule Demo.RasterPage do
   layout Demo.MainLayout, page_title: "Raster and image sources - HoloMap", active: :raster
 
   # Both taken from MapLibre's own examples: OpenStreetMap's tile server, and
-  # the radar frames used by "Animate a series of images".
+  # the radar frames used by "Animate a series of images". The topographic
+  # tiles draw OpenStreetMap data with contours and hill shading, from
+  # OpenTopoMap, whose tiles go up to zoom 17 and answer requests from other
+  # origins, which MapLibre's tile requests need.
   @osm_tiles ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"]
+  @topographic_tiles ["https://tile.opentopomap.org/{z}/{x}/{y}.png"]
   # A literal count, not `Enum.count(0..4)`: Hologram ships a protocol
   # implementation to the browser only for types its compiler can see, and
   # Enumerable.Range is not among them. The range works on the server and
@@ -23,6 +27,7 @@ defmodule Demo.RasterPage do
     put_state(component,
       style: base_style(),
       osm_tiles: @osm_tiles,
+      tile_set: "standard",
       corners: @radar_corners,
       frame: 0,
       radar_visible: true,
@@ -40,6 +45,11 @@ defmodule Demo.RasterPage do
       MapLibre applies with <code>updateImage</code>. No source is rebuilt and the layer above
       it is never disturbed.
     </p>
+    <p>
+      The tile buttons change the raster source's <code>tiles</code>, which MapLibre applies
+      with <code>setTiles</code>: the source requests its tiles again from the new server, the
+      old ones stay on screen until the new ones arrive, and its layer is left where it is.
+    </p>
 
     <div class="controls">
       <button $click={:step_frame}>Next radar frame</button>
@@ -47,6 +57,12 @@ defmodule Demo.RasterPage do
       <button $click={:set_opacity, opacity: 0.35}>Faint</button>
       <button $click={:set_opacity, opacity: 0.85}>Strong</button>
       <span>frame {@frame} · opacity {@radar_opacity}</span>
+    </div>
+
+    <div class="controls">
+      <button $click={:set_tiles, tile_set: "standard"}>Standard tiles</button>
+      <button $click={:set_tiles, tile_set: "topographic"}>Topographic tiles</button>
+      <span>tiles: {@tile_set}</span>
     </div>
 
     <HoloMap.Map
@@ -63,8 +79,8 @@ defmodule Demo.RasterPage do
         tiles={@osm_tiles}
         tile_size={256}
         min_zoom={0}
-        max_zoom={19}
-        attribution="© OpenStreetMap contributors"
+        max_zoom={17}
+        attribution="© OpenStreetMap contributors, SRTM · Topographic style © OpenTopoMap (CC-BY-SA)"
       />
       <HoloMap.Layer.Raster id="osm-layer" source="osm" />
 
@@ -104,6 +120,14 @@ defmodule Demo.RasterPage do
 
   def action(:set_opacity, params, component) do
     put_state(component, :radar_opacity, params.opacity)
+  end
+
+  def action(:set_tiles, %{tile_set: "topographic"}, component) do
+    put_state(component, osm_tiles: @topographic_tiles, tile_set: "topographic")
+  end
+
+  def action(:set_tiles, _params, component) do
+    put_state(component, osm_tiles: @osm_tiles, tile_set: "standard")
   end
 
   defp base_style do

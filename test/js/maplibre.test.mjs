@@ -572,6 +572,120 @@ describe("the fake's WebGL context loss", () => {
   });
 });
 
+// The runtime changes a source's tiles, its TileJSON URL and its cluster
+// options in place, with the setters MapLibre gives a source of each type
+// (setTiles and setUrl in src/source/vector_tile_source.ts and
+// src/source/raster_tile_source.ts, which raster-dem inherits;
+// setClusterOptions, getClusterOptions and serialize in
+// src/source/geojson_source.ts; addSource in src/style/style.ts). The same in
+// 6.20.0.
+describe("the fake's source setters", () => {
+  const POINT_DATA = {
+    type: "FeatureCollection",
+    features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [0, 0] } }],
+  };
+
+  function sourceMap(options = {}) {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST, ...options });
+    map.loadStyle();
+    map.calls.length = 0;
+    return map;
+  }
+
+  test("sets a tiled source's tiles or URL on the same object, as serialize() then says", () => {
+    for (const type of ["vector", "raster", "raster-dem"]) {
+      const map = sourceMap();
+      map.addSource("tiled", { type, tiles: ["https://a.test/{z}/{x}/{y}"], maxzoom: 14 });
+      const source = map.getSource("tiled");
+
+      assert.equal(source.setTiles(["https://b.test/{z}/{x}/{y}"]), source);
+      assert.equal(source.setUrl("https://b.test/tiles.json"), source);
+
+      assert.equal(map.getSource("tiled"), source);
+      assert.deepEqual(map.getStyle().sources.tiled, {
+        type,
+        tiles: ["https://b.test/{z}/{x}/{y}"],
+        url: "https://b.test/tiles.json",
+        maxzoom: 14,
+      });
+      assert.deepEqual(map.calls.slice(1), [
+        ["setTiles", "tiled", ["https://b.test/{z}/{x}/{y}"]],
+        ["setUrl", "tiled", "https://b.test/tiles.json"],
+      ]);
+      assert.equal(source.setClusterOptions, undefined);
+    }
+  });
+
+  // setClusterOptions sets `cluster` to what it is given, and each of the
+  // other two only when given. MapLibre keeps them where serialize() does not
+  // read them, so getStyle() goes on describing the options the source was
+  // added with.
+  test("sets a GeoJSON source's cluster options, which serialize() does not report", async () => {
+    const map = sourceMap();
+    const spec = { type: "geojson", data: POINT_DATA, cluster: true, clusterRadius: 40, maxzoom: 14 };
+    map.addSource("points", spec);
+    const source = map.getSource("points");
+
+    assert.deepEqual(source.getClusterOptions(), {
+      cluster: true,
+      clusterRadius: 40,
+      clusterMaxZoom: 13,
+    });
+
+    await source.setClusterOptions({ cluster: true, clusterRadius: 80, clusterMaxZoom: 9 });
+
+    assert.deepEqual(source.getClusterOptions(), {
+      cluster: true,
+      clusterRadius: 80,
+      clusterMaxZoom: 9,
+    });
+    assert.deepEqual(map.getStyle().sources.points, spec);
+
+    await source.setClusterOptions({ clusterRadius: 60 });
+
+    assert.deepEqual(source.getClusterOptions(), {
+      cluster: undefined,
+      clusterRadius: 60,
+      clusterMaxZoom: 9,
+    });
+    assert.equal(await source.getClusterExpansionZoom(1), null);
+    assert.equal(map.getSource("points"), source);
+    assert.deepEqual(map.callsTo("setClusterOptions"), [
+      ["points", { cluster: true, clusterRadius: 80, clusterMaxZoom: 9 }],
+      ["points", { clusterRadius: 60 }],
+    ]);
+    assert.equal(source.setTiles, undefined);
+    assert.equal(source.setUrl, undefined);
+  });
+
+  test("starts a GeoJSON source with MapLibre's cluster defaults", () => {
+    const map = sourceMap();
+    map.addSource("points", { type: "geojson", data: POINT_DATA });
+
+    assert.deepEqual(map.getSource("points").getClusterOptions(), {
+      cluster: false,
+      clusterRadius: 50,
+      clusterMaxZoom: 17,
+    });
+  });
+
+  // Since before 6.19.0, `if (this.map?._collectResourceTiming)
+  // source.collectResourceTiming = true` in addSource.
+  test("writes collectResourceTiming into the source it is given, on a map built with it", () => {
+    const timed = sourceMap({ collectResourceTiming: true });
+    const untimed = sourceMap();
+    const given = { type: "geojson", data: POINT_DATA };
+    const other = { type: "geojson", data: POINT_DATA };
+
+    timed.addSource("points", given);
+    untimed.addSource("points", other);
+
+    assert.equal(given.collectResourceTiming, true);
+    assert.equal(timed.getStyle().sources.points.collectResourceTiming, true);
+    assert.equal(Object.hasOwn(other, "collectResourceTiming"), false);
+  });
+});
+
 // The runtime orders the two ends of a zoom or pitch range by what the map
 // holds, so the fake refuses the same limits MapLibre does and reports the
 // limits in force as MapLibre does (setMinZoom, setMaxZoom, setMinPitch,

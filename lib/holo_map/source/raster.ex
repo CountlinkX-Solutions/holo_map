@@ -27,6 +27,15 @@ defmodule HoloMap.Source.Raster do
   | `scheme` | string | `"xyz"` (default) or `"tms"` |
   | `volatile` | boolean | Skip the tile cache |
   | `attribution` | string | Attribution text |
+
+  A change to `tiles` or `url` applies in place, with MapLibre's `setTiles`
+  and `setUrl`, so imagery can follow state, a date or a layer picker, with
+  the raster layers on top left where they are:
+
+      <HoloMap.Source.Raster id="imagery" tiles={[@imagery_url]} tile_size={256} />
+
+  Any other change rebuilds the source (see "Updating a source" in
+  `HoloMap.Source`).
   """
 
   use HoloMap.Def

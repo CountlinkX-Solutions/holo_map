@@ -32,8 +32,11 @@ defmodule HoloMap.Source.Vector do
   | `volatile` | boolean | Skip the tile cache |
   | `attribution` | string | Attribution text |
 
-  Changing any of these is a structural update: the source is torn down and
-  rebuilt, and the layers on top of it are detached and re-added around that.
+  A change to `tiles` or `url` applies in place, with MapLibre's `setTiles`
+  and `setUrl`: the source requests its tiles again and the layers on top of
+  it stay. Changing any other prop, or taking `tiles` or `url` away, is a
+  structural update: the source is torn down and rebuilt, and the layers on
+  top of it are detached and re-added around that.
   """
 
   use HoloMap.Def

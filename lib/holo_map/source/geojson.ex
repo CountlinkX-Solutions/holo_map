@@ -17,9 +17,12 @@ defmodule HoloMap.Source.GeoJSON do
         put_state(component, :parcels, params.parcels)
       end
 
-  Changing `data` is the one source update that costs nothing structurally.
-  MapLibre's `setData` swaps the features in place, leaving every layer built
-  on top of it untouched.
+  Changing `data` costs nothing structurally. MapLibre's `setData` swaps the
+  features in place, leaving every layer built on top of it untouched. So does
+  a change to `cluster`, `cluster_radius` or `cluster_max_zoom`, which
+  `setClusterOptions` applies, building the clusters again. Any other prop,
+  or a `cluster_radius` or `cluster_max_zoom` set back to `nil`, rebuilds the
+  source (see "Updating a source" in `HoloMap.Source`).
 
   ## Props
 
@@ -66,6 +69,16 @@ defmodule HoloMap.Source.GeoJSON do
   `expand_cluster_on_click` zooms in to where a clicked cluster breaks apart,
   without a round trip to Elixir (see "Expanding clusters" in
   `HoloMap.Layer`).
+
+  The cluster options can follow state, and each change re-clusters the
+  points with no layer taken off the map:
+
+      <HoloMap.Source.GeoJSON id="stops" data={@stops} cluster={@clustered} cluster_radius={@radius} />
+
+  MapLibre's `getStyle` goes on reporting the cluster options the source was
+  added with after such a change, so `HoloMap.API.request/4` with
+  `"getStyle"` reads them from there; with `:source` and
+  `"getClusterOptions"` it reads the ones in force.
 
   ## Feature state
 

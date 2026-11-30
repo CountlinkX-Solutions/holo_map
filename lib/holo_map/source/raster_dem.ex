@@ -36,6 +36,11 @@ defmodule HoloMap.Source.RasterDEM do
   | `bounds` | list | `[west, south, east, north]` extent of the data |
   | `red_factor` / `green_factor` / `blue_factor` / `base_shift` | number | Custom encoding coefficients |
   | `attribution` | string | Attribution text |
+
+  A change to `tiles` or `url` applies in place, with MapLibre's `setTiles`
+  and `setUrl`, and the terrain and hillshade layers drawn from the source
+  stay on it. Any other change rebuilds the source (see "Updating a source"
+  in `HoloMap.Source`).
   """
 
   use HoloMap.Def
