@@ -41,6 +41,34 @@ const inspect = (cid, fn) => page.evaluate(({ cid, body }) => {
   return new Function("map", body)(map);
 }, { cid, body: `return (${fn})(map);` });
 
+// The colour MapLibre drew at a coordinate, read from the canvas in the same
+// task as the frame it drew, while WebGL still holds it.
+const pixelAt = (cid, lngLat) => page.evaluate(({ cid, lngLat }) => new Promise((resolve) => {
+  const map = window.HoloMap.map(cid);
+  map.once("render", () => {
+    const canvas = map.getCanvas();
+    const ratio = canvas.width / canvas.clientWidth;
+    const point = map.project(lngLat);
+    const copy = document.createElement("canvas");
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    const context = copy.getContext("2d");
+    context.drawImage(canvas, 0, 0);
+    const [red, green, blue] =
+      context.getImageData(Math.round(point.x * ratio), Math.round(point.y * ratio), 1, 1).data;
+    resolve([red, green, blue]);
+  });
+  map.triggerRepaint();
+}), { cid, lngLat });
+
+const near = (colour, [red, green, blue]) =>
+  Math.abs(colour[0] - red) < 30 && Math.abs(colour[1] - green) < 30 && Math.abs(colour[2] - blue) < 30;
+
+// The most two colours differ by in any one channel.
+const apart = (one, other) => Math.max(...one.map((value, at) => Math.abs(value - other[at])));
+
+let colour;
+
 // --- vector source, fill and line layers, attribution control ---------------
 await open("/vector", "vector");
 let r = await inspect("vector", (map) => ({
@@ -49,12 +77,14 @@ let r = await inspect("vector", (map) => ({
   line: map.getLayer("demo-outline")?.type ?? null,
   sourceLayer: map.getStyle().layers.find((l) => l.id === "demo-fill")?.["source-layer"] ?? null,
   lineCap: map.getLayoutProperty("demo-outline", "line-cap"),
+  encoding: map.getStyle().sources.demo?.encoding ?? null,
 }));
 record("vector: HoloMap.Source.Vector reached MapLibre", r.source === "vector", String(r.source));
 record("vector: HoloMap.Layer.Fill reached MapLibre", r.fill === "fill", String(r.fill));
 record("vector: HoloMap.Layer.Line reached MapLibre", r.line === "line", String(r.line));
 record("vector: source_layer arrived as \"source-layer\"", r.sourceLayer === "countries", String(r.sourceLayer));
 record("vector: layout props dasherized (line_cap)", r.lineCap === "round", String(r.lineCap));
+record("vector: the source's encoding reached MapLibre", r.encoding === "mvt", String(r.encoding));
 record("vector: HoloMap.Control.Attribution attached",
   (await page.locator(".maplibregl-ctrl-attrib").count()) > 0);
 record("vector: exactly one attribution control, not two",
@@ -333,6 +363,96 @@ record("extrusion: changing the multiplier reached the live layer",
   JSON.stringify(await inspect("blocks", (map) => map.getPaintProperty("blocks-3d", "fill-extrusion-height")))
     === JSON.stringify(["*", ["get", "height"], 6]));
 
+// --- HoloMap.Light, shading the blocks ---------------------------------------
+//
+// A block near the map's centre: its walls stand where its base is projected.
+const BLOCK = [-69.93185, 18.47225];
+const lightOf = () => inspect("blocks", (map) => map.getLight());
+
+await page.locator("#hm--blocks").scrollIntoViewIfNeeded();
+await page.waitForTimeout(1500);
+const unlit = await pixelAt("blocks", BLOCK);
+r = await lightOf();
+record("light: the blocks start under the style's light, which sets nothing",
+  JSON.stringify(r) === "{}", JSON.stringify(r));
+
+await page.getByRole("button", { name: "Warm light" }).click();
+await page.waitForTimeout(1500);
+const warm = await pixelAt("blocks", BLOCK);
+r = await lightOf();
+record("light: HoloMap.Light set its light with setLight",
+  JSON.stringify(r) === JSON.stringify({ anchor: "map", position: [1.5, 135, 50], color: "#fbbf24", intensity: 0.8 }),
+  JSON.stringify(r));
+record("light: and the block's shading changed with it", apart(warm, unlit) > 30,
+  JSON.stringify({ unlit, warm }));
+
+await page.getByRole("button", { name: "Cool light" }).click();
+await page.waitForTimeout(1500);
+const cool = await pixelAt("blocks", BLOCK);
+r = await lightOf();
+record("light: a change to its props reached the live light",
+  r.color === "#93c5fd" && r.intensity === 0.3 && r.anchor === "viewport", JSON.stringify(r));
+record("light: and shaded the block again", apart(cool, warm) > 30, JSON.stringify({ warm, cool }));
+
+await page.getByRole("button", { name: "Style's light" }).click();
+await page.waitForTimeout(1500);
+const reset = await pixelAt("blocks", BLOCK);
+r = await lightOf();
+record("light: removing the component returned the light to the style's, MapLibre's default",
+  JSON.stringify(r) === JSON.stringify({ anchor: "viewport", position: [1.15, 210, 30], color: "#ffffff", intensity: 0.5 }),
+  JSON.stringify(r));
+record("light: and the block's shading to what it was", apart(reset, unlit) < 12,
+  JSON.stringify({ unlit, reset }));
+
+// --- background and colour relief, on a style with no layers -----------------
+await open("/relief", "colour-relief");
+r = await inspect("colour-relief", (map) => {
+  const layers = map.getStyle().layers;
+  const spec = (id) => layers.find((layer) => layer.id === id) || {};
+  return {
+    order: layers.map((layer) => layer.id),
+    paper: map.getLayer("paper")?.type ?? null,
+    paperSource: spec("paper").source ?? null,
+    relief: map.getLayer("relief")?.type ?? null,
+    reliefSource: spec("relief").source ?? null,
+  };
+});
+record("relief: HoloMap.Layer.Background reached MapLibre, with no source",
+  r.paper === "background" && r.paperSource === null, JSON.stringify(r));
+record("relief: HoloMap.Layer.ColorRelief reached MapLibre on the DEM source",
+  r.relief === "color-relief" && r.reliefSource === "dem", JSON.stringify(r));
+record("relief: the background lies beneath the relief",
+  JSON.stringify(r.order) === JSON.stringify(["paper", "relief"]), JSON.stringify(r.order));
+
+// Innsbruck, on the valley floor at about 575 m: green on the terrain ramp,
+// dark blue on the ice ramp.
+const INNSBRUCK = [11.39, 47.27];
+colour = await pixelAt("colour-relief", INNSBRUCK);
+record("relief: the terrain ramp drew the valley green, over the paper",
+  colour[1] > colour[0] + 30 && colour[1] > colour[2] + 30, JSON.stringify(colour));
+
+await page.getByRole("button", { name: "Ice ramp" }).click();
+await page.waitForTimeout(1500);
+const ice = await pixelAt("colour-relief", INNSBRUCK);
+record("relief: a new color_relief_color reached the live layer and drew it blue",
+  ice[2] > ice[0] + 30 && ice[2] > ice[1] + 30
+    && (await inspect("colour-relief", (map) => map.getPaintProperty("relief", "color-relief-color")[4])) === "#08306b",
+  JSON.stringify(ice));
+
+await page.getByRole("button", { name: "Hide relief" }).click();
+await page.waitForTimeout(1500);
+colour = await pixelAt("colour-relief", INNSBRUCK);
+record("relief: with the relief hidden, the background drew the light paper",
+  near(colour, [248, 250, 252]), JSON.stringify(colour));
+
+await page.getByRole("button", { name: "Dark paper" }).click();
+await page.waitForTimeout(1500);
+colour = await pixelAt("colour-relief", INNSBRUCK);
+record("relief: a new background_color reached the live layer and drew the dark paper",
+  near(colour, [30, 41, 59])
+    && (await inspect("colour-relief", (map) => map.getPaintProperty("paper", "background-color"))) === "#1e293b",
+  JSON.stringify(colour));
+
 // --- the camera page's two least obvious options -------------------------
 await page.goto(BASE + "/camera", { waitUntil: "domcontentloaded" });
 await page.waitForFunction(
@@ -411,30 +531,6 @@ record("camera: HoloMap.API.resize brought the canvas back in line",
   resized.canvas === resized.container, JSON.stringify(resized));
 
 // --- a sprite, glyphs and font faces -----------------------------------------
-//
-// The colour MapLibre drew at a coordinate, read from the canvas in the same
-// task as the frame it drew, while WebGL still holds it.
-const pixelAt = (cid, lngLat) => page.evaluate(({ cid, lngLat }) => new Promise((resolve) => {
-  const map = window.HoloMap.map(cid);
-  map.once("render", () => {
-    const canvas = map.getCanvas();
-    const ratio = canvas.width / canvas.clientWidth;
-    const point = map.project(lngLat);
-    const copy = document.createElement("canvas");
-    copy.width = canvas.width;
-    copy.height = canvas.height;
-    const context = copy.getContext("2d");
-    context.drawImage(canvas, 0, 0);
-    const [red, green, blue] =
-      context.getImageData(Math.round(point.x * ratio), Math.round(point.y * ratio), 1, 1).data;
-    resolve([red, green, blue]);
-  });
-  map.triggerRepaint();
-}), { cid, lngLat });
-
-const near = (colour, [red, green, blue]) =>
-  Math.abs(colour[0] - red) < 30 && Math.abs(colour[1] - green) < 30 && Math.abs(colour[2] - blue) < 30;
-
 // Santo Domingo, whose icon is the sprite's red pin.
 const SANTO_DOMINGO = [-69.93, 18.48];
 const PIN_RED = [220, 38, 38];
@@ -453,7 +549,7 @@ record("resources: HoloMap.Sprite added the demo's sprite, its URL resolved agai
 record("resources: MapLibre loaded the sprite's three icons under its id",
   r.icons.every(Boolean), JSON.stringify(r.icons));
 record("resources: the symbol layer placed every landmark", r.drawn === 4, `${r.drawn} drawn`);
-let colour = await pixelAt("resources", SANTO_DOMINGO);
+colour = await pixelAt("resources", SANTO_DOMINGO);
 record("resources: the icon \"demo:pin\" from the sprite drew its red at the landmark",
   near(colour, PIN_RED), JSON.stringify(colour));
 record("resources: without glyphs or font faces the map has the style's, none",

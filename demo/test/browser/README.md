@@ -31,11 +31,17 @@ $ npm test
 ## What each covers
 
 `coverage.mjs` covers every source and layer type, against data published by
-MapLibre's own documentation: a vector source with fill and line layers, a
+MapLibre's own documentation: a vector source with fill and line layers and its
+tile `encoding`, a
 raster source over OpenStreetMap tiles, an image source stepping through radar
 frames, a heatmap over six thousand earthquakes, a raster-DEM source driving
 terrain and hillshade, a sky, fill-extrusion over both a basemap's own source
-and application-owned GeoJSON, `antialias` reaching the WebGL context, two maps on one page, an image registered with `HoloMap.Image` and resolved by
+and application-owned GeoJSON, `antialias` reaching the WebGL context, two maps on one page,
+`HoloMap.Light` shading the application's blocks, where the colour read back
+from the canvas at a block must change with each light and return with the
+style's light once the component goes, a `HoloMap.Layer.Background` with no
+source beneath a `HoloMap.Layer.ColorRelief`, each read back from the canvas
+as its colour, and each paint change reaching it, an image registered with `HoloMap.Image` and resolved by
 a symbol layer's `icon_image`, a sprite the demo serves added with `HoloMap.Sprite`,
 whose `"demo:pin"` icon must draw its red at its landmark, read back from the
 canvas, and leave with the component, the `glyphs` and `font_faces` props
@@ -123,7 +129,7 @@ calculation: Tailwind v4 emits `oklch()`, which a hand-written luminance
 formula parses into nonsense. Two hand-rolled attempts here produced
 contradictory numbers before axe-core gave the real answer.
 
-`navigation.mjs` runs seventeen page transitions in a row, asserting zero
+`navigation.mjs` runs eighteen page transitions in a row, asserting zero
 uncaught errors and exactly one live map and one canvas at the end.
 
 That second file exists because of two bugs that only appear when navigating.

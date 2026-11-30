@@ -38,8 +38,10 @@ defmodule Demo.HomePage do
      "The user's position and fullscreen reported as actions, and geolocation from an action."},
     {Demo.TerrainPage, "Terrain, hillshade and sky",
      "One elevation source driving 3D terrain, shaded relief and an atmosphere."},
+    {Demo.ReliefPage, "Colour relief",
+     "Elevation coloured by a ramp over a background layer, on a style with no layers."},
     {Demo.ExtrusionPage, "3D extrusion",
-     "Real OpenStreetMap buildings over a basemap, and geometry the application builds itself."},
+     "OpenStreetMap buildings over a basemap, and blocks the application builds and lights."},
     {Demo.CameraPage, "Camera API",
      "The escape hatch for camera moves that are events rather than state."}
   ]

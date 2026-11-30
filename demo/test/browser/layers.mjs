@@ -8,9 +8,10 @@ import { chromium } from "playwright";
 // Checking that a value arrived is not the same as checking that it did
 // anything, and this file asks the second question of every layer on every page.
 //
-// Two exemptions, both real rather than convenient: raster and hillshade layers
-// have no queryable features, so a count says nothing about them; and a layer
-// below its own minzoom is meant to be empty.
+// Two exemptions, both real rather than convenient: raster, hillshade,
+// color-relief and background layers have no queryable features, so a count
+// says nothing about them; and a layer below its own minzoom is meant to be
+// empty. The coverage suite reads their pixels instead.
 const PAGES = [
   ["/basic", ["basic"]], ["/styles", ["styles"]], ["/resources", ["resources"]],
   ["/state", ["state"]], ["/projection", ["projection"]], ["/events", ["events"]],
@@ -18,6 +19,7 @@ const PAGES = [
   ["/markers", ["markers", "symbols"]], ["/controls", ["controls"]],
   ["/clustering", ["clusters"]], ["/vector", ["vector"]], ["/raster", ["raster"]],
   ["/heatmap", ["quakes"]], ["/terrain", ["relief", "user-relief"]],
+  ["/relief", ["colour-relief"]],
   ["/extrusion", ["buildings", "blocks"]], ["/camera", ["camera", "stale"]],
 ];
 
