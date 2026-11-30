@@ -16,6 +16,13 @@ defmodule Demo.ExtrusionPage do
 
   @osm_tiles ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"]
 
+  # Two lights for the blocks, each set over the style's own light, which this
+  # style leaves at MapLibre's default.
+  @lights %{
+    "warm" => %{anchor: "map", color: "#fbbf24", intensity: 0.8, position: [1.5, 135, 50]},
+    "cool" => %{anchor: "viewport", color: "#93c5fd", intensity: 0.3, position: [1.15, 300, 70]}
+  }
+
   def init(_params, component, _server) do
     put_state(component,
       basemap: @basemap,
@@ -24,7 +31,9 @@ defmodule Demo.ExtrusionPage do
       street_style: street_style(),
       blocks: blocks(),
       scale: 1,
-      base_visible: true
+      base_visible: true,
+      light: nil,
+      light_name: "default"
     )
   end
 
@@ -116,6 +125,21 @@ defmodule Demo.ExtrusionPage do
       <span>height ×{@scale}</span>
     </div>
 
+    <p>
+      <code>HoloMap.Light</code> sets the light the blocks are shaded with: a strong warm light
+      from the south-east, anchored to the map so it turns with it, or a weak blue one, low and
+      from the top left of the screen, which stays there as the map turns. Each change reaches
+      MapLibre as <code>setLight</code>, and the shading moves to it. Taking the component away
+      returns the map to the style's light, here MapLibre's default.
+    </p>
+
+    <div class="controls">
+      <button $click={:set_light, name: "warm"}>Warm light</button>
+      <button $click={:set_light, name: "cool"}>Cool light</button>
+      <button $click={:set_light, name: "default"}>Style's light</button>
+      <span>light: {@light_name}</span>
+    </div>
+
     <HoloMap.Map
       cid="blocks"
       style={@street_style}
@@ -128,6 +152,15 @@ defmodule Demo.ExtrusionPage do
       class="map"
       attribution_control={false}
     >
+      {%if @light}
+        <HoloMap.Light
+          anchor={@light.anchor}
+          color={@light.color}
+          intensity={@light.intensity}
+          position={@light.position}
+        />
+      {/if}
+
       <HoloMap.Source.Raster
         id="osm"
         tiles={@osm_tiles}
@@ -180,6 +213,14 @@ defmodule Demo.ExtrusionPage do
 
   def action(:toggle_base, _params, component) do
     put_state(component, :base_visible, !component.state.base_visible)
+  end
+
+  def action(:set_light, %{name: "default"}, component) do
+    put_state(component, light: nil, light_name: "default")
+  end
+
+  def action(:set_light, %{name: name}, component) do
+    put_state(component, light: Map.get(@lights, name), light_name: name)
   end
 
   # A deterministic grid of blocks. Deterministic because this runs on the

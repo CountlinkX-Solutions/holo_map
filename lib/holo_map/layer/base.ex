@@ -2,9 +2,9 @@ defmodule HoloMap.Layer.Base do
   @moduledoc """
   The shared body of every layer component.
 
-  MapLibre's eight layer types differ only in which paint and layout
+  MapLibre's ten layer types differ mostly in which paint and layout
   properties they accept. The specification shape, the update rules and the
-  event surface are identical. Rather than repeat that eight times, each layer
+  event surface are the same. Rather than repeat that ten times, each layer
   component is one `use` away from the whole thing:
 
       defmodule HoloMap.Layer.Fill do
@@ -12,6 +12,11 @@ defmodule HoloMap.Layer.Base do
       end
 
   Passing no `:type` produces `HoloMap.Layer`, where the caller supplies it.
+
+  A `background` layer is the one that draws no source: it fills the whole
+  map. `source: false` leaves out the props that only a layer drawing a
+  source can use, `source`, `source_layer` and `filter`, and the event props:
+  MapLibre finds no feature on such a layer, so it reports no event for it.
 
   ## How the type is fixed
 
@@ -50,9 +55,13 @@ defmodule HoloMap.Layer.Base do
     * `:type`, the MapLibre layer type this component is locked to. When
       given, the type is a literal in the generated template and there is no
       `type` prop. When omitted, `type` becomes a required prop.
+    * `:source`, `false` for a layer type that draws no source. The
+      component then has no `source`, `source_layer`, `filter`, event or
+      `expand_cluster_on_click` prop. Defaults to `true`.
   """
   defmacro __using__(opts) do
     type = Keyword.get(opts, :type)
+    sourced = Keyword.get(opts, :source, true)
 
     type_prop =
       if type do
@@ -65,23 +74,39 @@ defmodule HoloMap.Layer.Base do
     # rather than a prop lookup, then handed to ~HOLO as the binary the sigil
     # would have received anyway.
     type_expression = if type, do: ~s("#{type}"), else: "@type"
-    template_ast = {:sigil_HOLO, [], [{:<<>>, [], [template_string(type_expression)]}, []]}
+
+    template_ast =
+      {:sigil_HOLO, [], [{:<<>>, [], [template_string(type_expression, sourced)]}, []]}
 
     quote do
       use HoloMap.Def
 
       prop :id, :string, required: true
       unquote(type_prop)
-      prop :source, :string, default: nil
-      prop :source_layer, :string, default: nil
       prop :paint, :map, default: %{}
       prop :layout, :map, default: %{}
-      prop :filter, :list, default: nil
       prop :min_zoom, :any, default: nil
       prop :max_zoom, :any, default: nil
       prop :before_id, :string, default: nil
       prop :visible, :any, default: nil
       prop :metadata, :map, default: nil
+
+      unquote(if sourced, do: source_props())
+
+      @impl Hologram.Component
+      def template do
+        unquote(template_ast)
+      end
+    end
+  end
+
+  # The props of a layer that draws a source: the source and what to read
+  # from it, and the events of the features it draws.
+  defp source_props do
+    quote do
+      prop :source, :string, default: nil
+      prop :source_layer, :string, default: nil
+      prop :filter, :list, default: nil
 
       prop :on_click, :any, default: nil
       prop :on_dbl_click, :any, default: nil
@@ -98,16 +123,13 @@ defmodule HoloMap.Layer.Base do
       prop :on_touch_cancel, :any, default: nil
 
       prop :expand_cluster_on_click, :any, default: nil
-
-      @impl Hologram.Component
-      def template do
-        unquote(template_ast)
-      end
     end
   end
 
   @doc false
-  def template_string(type_expression) do
+  def template_string(type_expression, sourced \\ true)
+
+  def template_string(type_expression, true) do
     """
     <div
       data-hm="layer"
@@ -141,6 +163,29 @@ defmodule HoloMap.Layer.Base do
         mouseout: @on_mouse_out,
         touchcancel: @on_touch_cancel
       ], @expand_cluster_on_click)}
+    ></div>
+    """
+  end
+
+  def template_string(type_expression, false) do
+    """
+    <div
+      data-hm="layer"
+      data-hm-key={@id}
+      data-hm-map={HoloMap.Def.map_cid!(@map_cid)}
+      data-hm-spec={HoloMap.Layer.Base.build(%{
+        type: #{type_expression},
+        source: nil,
+        source_layer: nil,
+        paint: @paint,
+        layout: @layout,
+        filter: nil,
+        min_zoom: @min_zoom,
+        max_zoom: @max_zoom,
+        before_id: @before_id,
+        visible: @visible,
+        metadata: @metadata
+      })}
     ></div>
     """
   end

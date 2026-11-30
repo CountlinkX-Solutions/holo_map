@@ -12,6 +12,7 @@ import { describe, test } from "node:test";
 import {
   geolocationPosition,
   geolocationPositionError,
+  logged,
   maplibre,
   nextTask,
 } from "./support/harness.mjs";
@@ -1229,6 +1230,95 @@ describe("the fake's sprites, glyphs and font faces", () => {
     ]);
     assert.equal(map.getGlyphs(), GLYPHS);
     assert.deepEqual(map.getFontFaces(), FACES);
+  });
+});
+
+// The runtime sets HoloMap.Light's light with setLight and reads it back with
+// getLight (src/ui/map.ts, setLight and getLight in src/style/style.ts and
+// src/style/light.ts), and relies on what MapLibre does with it: the light
+// takes the properties given and keeps the others, it is not the
+// stylesheet's `light`, which serialize() describes and a context loss
+// snapshots, and a diff sets the next style's own light over it. The same in
+// 6.20.0.
+describe("the fake's light", () => {
+  const LIT = { ...FIRST, light: { anchor: "map", intensity: 0.2 } };
+
+  function litMap(style = LIT) {
+    const map = new maplibre.Map({ container: document.createElement("div"), style });
+    map.loadStyle();
+    return map;
+  }
+
+  test("throws for the light before the style has loaded", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: LIT });
+
+    assert.throws(() => map.setLight({ intensity: 0.5 }), /Style is not done loading/);
+    assert.throws(() => map.getLight(), TypeError);
+  });
+
+  test("starts with the style's light, and sets the properties given over it", () => {
+    const map = litMap();
+
+    assert.deepEqual(map.getLight(), { anchor: "map", intensity: 0.2 });
+
+    map.setLight({ color: "#ff0000", intensity: 0.8 });
+
+    assert.deepEqual(map.getLight(), { anchor: "map", intensity: 0.8, color: "#ff0000" });
+    assert.deepEqual(map.getStyle().light, LIT.light);
+  });
+
+  test("starts a style without a light with none set", () => {
+    assert.deepEqual(litMap(FIRST).getLight(), {});
+  });
+
+  // MapLibre's light fires its validation errors with no map to hear them,
+  // so they reach the console (fire in src/util/evented.ts).
+  test("logs a light it refuses, and changes nothing", () => {
+    const map = litMap();
+
+    map.setLight({ anchor: "sideways", intensity: 0.9 });
+    map.setLight({ brightness: 2 });
+
+    assert.deepEqual(
+      logged.errors.splice(0).map((error) => error.split("\n")[0]),
+      [
+        'Error: anchor: expected one of [map, viewport], "sideways" found',
+        'Error: brightness: unknown property "brightness"',
+      ],
+    );
+    assert.deepEqual(map.getLight(), { anchor: "map", intensity: 0.2 });
+  });
+
+  test("sets the next style's own light over the light through a diff", () => {
+    const map = litMap();
+    map.setLight({ color: "#ff0000", intensity: 0.8 });
+
+    map.setStyle({ ...LIT, light: { intensity: 0.4 } });
+
+    assert.deepEqual(map.getLight(), { anchor: "map", intensity: 0.4, color: "#ff0000" });
+
+    // undefined, with no property to set, leaves the light as it was.
+    map.setStyle(SECOND);
+
+    assert.deepEqual(map.getLight(), { anchor: "map", intensity: 0.4, color: "#ff0000" });
+    assert.equal(map.getStyle().light, undefined);
+  });
+
+  test("builds a style's own light again for a new style and after a context loss", () => {
+    const map = litMap();
+    map.setLight({ color: "#ff0000" });
+
+    map.setStyle(LIT, { diff: false });
+    map.loadStyle();
+
+    assert.deepEqual(map.getLight(), LIT.light);
+
+    map.setLight({ color: "#ff0000" });
+    map.loseContext();
+    map.restoreContext();
+    map.loadStyle();
+
+    assert.deepEqual(map.getLight(), LIT.light);
   });
 });
 

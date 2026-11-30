@@ -32,7 +32,11 @@ defmodule Demo.MainLayout do
     {"Overlays",
      [{:markers, "Markers", Demo.MarkersPage}, {:controls, "Controls", Demo.ControlsPage}]},
     {"Elevation",
-     [{:terrain, "Terrain", Demo.TerrainPage}, {:extrusion, "Extrusion", Demo.ExtrusionPage}]},
+     [
+       {:terrain, "Terrain", Demo.TerrainPage},
+       {:relief, "Colour relief", Demo.ReliefPage},
+       {:extrusion, "Extrusion", Demo.ExtrusionPage}
+     ]},
     {"Imperative", [{:camera, "Camera", Demo.CameraPage}]}
   ]
 

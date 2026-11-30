@@ -36,6 +36,10 @@ defmodule Demo.VectorPage do
       components.
     </p>
     <p>
+      The source names its tile <code>encoding</code>, <code>"mvt"</code> for Mapbox Vector Tiles,
+      the default. A tileset in MapLibre Tiles would say <code>"mlt"</code> instead.
+    </p>
+    <p>
       The globe button switches the projection. Mercator inflates everything far from the
       equator, which is the wrong story for a world view. Press it and the distortion goes.
     </p>
@@ -70,7 +74,7 @@ defmodule Demo.VectorPage do
       class="map"
       attribution_control={false}
     >
-      <HoloMap.Source.Vector id="demo" url={@tiles} max_zoom={5} />
+      <HoloMap.Source.Vector id="demo" url={@tiles} max_zoom={5} encoding="mvt" />
 
       <HoloMap.Layer.Fill
         id="demo-fill"

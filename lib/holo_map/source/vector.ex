@@ -31,6 +31,25 @@ defmodule HoloMap.Source.Vector do
   | `promote_id` | string or map | Property to use as the feature id |
   | `volatile` | boolean | Skip the tile cache |
   | `attribution` | string | Attribution text |
+  | `encoding` | string | `"mvt"` (default), Mapbox Vector Tiles, or `"mlt"`, MapLibre Tiles |
+  | `sparse` | boolean | Experimental in MapLibre. A missing tile is drawn from a lower zoom. See below |
+
+  ## Encoding and sparse tilesets
+
+  `encoding` says how the tiles are encoded: Mapbox Vector Tiles unless told
+  otherwise, or MapLibre Tiles (MLT), a newer columnar encoding MapLibre GL JS
+  reads since 5.12.0, with `encoding="mlt"`. The prop wins over an encoding
+  the TileJSON at `url` names.
+
+  `sparse` is marked experimental in MapLibre's style specification. It is
+  for a tileset that leaves out tiles where a lower zoom already says all
+  there is. With it, MapLibre GL JS loads a tile the server answers with a 404
+  from the nearest lower zoom that has one, a few zoom levels up at most, and
+  cuts it to size, as it does for a tile beyond the tileset's `max_zoom`.
+  Without it, such a tile draws nothing. The prop wins over a `sparse` the
+  TileJSON names.
+
+  ## Updating the source
 
   A change to `tiles` or `url` applies in place, with MapLibre's `setTiles`
   and `setUrl`: the source requests its tiles again and the layers on top of
@@ -50,7 +69,9 @@ defmodule HoloMap.Source.Vector do
     max_zoom: "maxzoom",
     attribution: "attribution",
     promote_id: "promoteId",
-    volatile: "volatile"
+    volatile: "volatile",
+    encoding: "encoding",
+    sparse: "sparse"
   ]
 
   prop :id, :string, required: true
@@ -63,6 +84,8 @@ defmodule HoloMap.Source.Vector do
   prop :attribution, :string, default: nil
   prop :promote_id, :any, default: nil
   prop :volatile, :any, default: nil
+  prop :encoding, :string, default: nil
+  prop :sparse, :any, default: nil
 
   @impl Hologram.Component
   def template do
@@ -80,8 +103,10 @@ defmodule HoloMap.Source.Vector do
         max_zoom: @max_zoom,
         attribution: @attribution,
         promote_id: @promote_id,
-        volatile: @volatile
-      }, HoloMap.Source.Vector.__keys__(), "vector", [:volatile])}
+        volatile: @volatile,
+        encoding: @encoding,
+        sparse: @sparse
+      }, HoloMap.Source.Vector.__keys__(), "vector", [:volatile, :sparse])}
     ></div>
     """
   end

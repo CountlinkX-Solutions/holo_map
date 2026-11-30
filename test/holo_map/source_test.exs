@@ -87,6 +87,28 @@ defmodule HoloMap.SourceTest do
       assert spec["minzoom"] == 8, "MapLibre spells source zoom keys lowercase, not camelCase"
       assert spec["maxzoom"] == 14
     end
+
+    test "carries the tile encoding and sparse, which a bare attribute turns on" do
+      html =
+        render_def(HoloMap.Source.Vector,
+          id: "mlt",
+          url: "/mlt.json",
+          encoding: "mlt",
+          sparse: ""
+        )
+
+      assert spec_for(html, "mlt") == %{
+               "type" => "vector",
+               "url" => "/mlt.json",
+               "encoding" => "mlt",
+               "sparse" => true
+             }
+
+      html = render_def(HoloMap.Source.Vector, id: "mvt", url: "/mvt.json", sparse: false)
+
+      assert spec_for(html, "mvt")["sparse"] == false
+      refute Map.has_key?(spec_for(html, "mvt"), "encoding")
+    end
   end
 
   describe "Raster" do
