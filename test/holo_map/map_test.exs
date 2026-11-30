@@ -173,6 +173,43 @@ defmodule HoloMap.MapTest do
     end
   end
 
+  describe "global state" do
+    # A state name is the application's own word, read back by the
+    # `global-state` expression as written, so it is not camelCased.
+    test "sends global_state as MapLibre's globalState, each name as written" do
+      state = %{"Category" => ["park", "school"], theme: "dark", min_population: 100_000}
+      spec = spec_for(render(HoloMap.Map, cid: "m", style: "s.json", global_state: state), "map")
+
+      assert spec["globalState"] == %{
+               "theme" => "dark",
+               "min_population" => 100_000,
+               "Category" => ["park", "school"]
+             }
+    end
+
+    # The browser runtime sets a name that leaves the map back to the style's
+    # default, so nil has to leave it the way a name never set is left out.
+    test "leaves out a name set to nil, and a global_state with no name left" do
+      state = %{theme: nil, min_population: 5}
+      spec = spec_for(render(HoloMap.Map, cid: "m", style: "s.json", global_state: state), "map")
+
+      assert spec["globalState"] == %{"min_population" => 5}
+
+      for state <- [nil, %{}, %{theme: nil}] do
+        spec =
+          spec_for(render(HoloMap.Map, cid: "m", style: "s.json", global_state: state), "map")
+
+        assert Map.keys(spec) == ["style"]
+      end
+    end
+
+    test "raises for a global_state that is not a map" do
+      assert_raise ArgumentError, ~r/global_state/, fn ->
+        render(HoloMap.Map, cid: "m", style: "s.json", global_state: [theme: "dark"])
+      end
+    end
+  end
+
   describe "events" do
     test "encodes only the handlers that are set" do
       html =

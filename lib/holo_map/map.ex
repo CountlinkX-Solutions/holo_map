@@ -102,6 +102,45 @@ defmodule HoloMap.Map do
   applies once it is. `cooperative_gestures` stands apart, as in MapLibre:
   `interactive` leaves it as it is.
 
+  ## Global state
+
+  A style can read named values with MapLibre's `global-state` expression,
+  and `global_state` sets them. One change to it restyles every layer that
+  reads a name, in the browser, with no paint, layout or filter sent again:
+
+      <HoloMap.Map cid="explorer" style={@style} global_state={%{theme: @theme, min_population: @min}}>
+        <HoloMap.Source.GeoJSON id="cities" data={@cities} />
+        <HoloMap.Layer.Circle
+          id="cities"
+          source="cities"
+          filter={[">=", ["get", "population"], ["global-state", "min_population"]]}
+          paint={%{circle_color: ["match", ["global-state", "theme"], "dark", "#e5e7eb", "#111827"]}}
+        />
+      </HoloMap.Map>
+
+  Each name is sent as written, an atom as its name: `min_population` stays
+  `min_population`, since it is the application's own word and not a style
+  property. A value is anything an expression can read, such as a number, a
+  string, a boolean or a list.
+
+  The map is built with the global state, so the first render already draws
+  with it. A change sets each name that changed with MapLibre's
+  `setGlobalStateProperty`, and only those. A name taken out of the map, or
+  set to `nil`, goes back to the default the style declares for it in its
+  `state`, or to `null` when the style declares none. A name the style does
+  not declare is set all the same, and `global-state` reads it.
+
+  The global state belongs to the style in MapLibre, and a new style starts
+  from its own defaults. The browser runtime hands every new style the
+  global state the map declares, whether MapLibre diffs it or builds it from
+  scratch, so the values hold through a style change. A change made while a
+  new style loads applies once it has loaded. A value set some other way,
+  through `HoloMap.Runtime.call/3`, is not handed to a new style, which can
+  set the name back to its default.
+
+  Setting the global state fires no map event. `HoloMap.API.request/4` reads
+  the state the map holds with `"getGlobalState"`.
+
   ## Changing the style
 
   `style` applies as it changes, compared by value, so an inline style rendered
@@ -112,10 +151,11 @@ defmodule HoloMap.Map do
   and glyphs both styles use are not requested again. The components' layers
   keep their template order, a `before_id` names a layer of the new style, and
   each layer goes back to its props, losing whatever `HoloMap.API` set on it.
-  Images, terrain, sky and the feature state of the components' sources stay
-  as they were. A new style the diff finds nothing to change in leaves the map
-  as it is, and one that fails MapLibre's validation is reported through
-  `on_error`, or the browser console, and the map keeps the style it has.
+  Images, terrain, sky, the feature state of the components' sources and the
+  `global_state` stay as they were. A new style the diff finds nothing to
+  change in leaves the map as it is, and one that fails MapLibre's validation
+  is reported through `on_error`, or the browser console, and the map keeps
+  the style it has.
 
   A source or layer whose `id` the new style uses is the new style's, as on the
   first style: its component adds nothing, the layers of such a source stay off
@@ -125,7 +165,8 @@ defmodule HoloMap.Map do
   for example when the new style sets `centerAltitude`, and when the change
   comes before the first style has loaded. The map then starts from an empty
   style, and the components' sources, layers, images, terrain and sky are
-  declared again once it has loaded. `HoloMap.API.set_style/3` with
+  declared again once it has loaded, over a style that starts with the
+  `global_state`. `HoloMap.API.set_style/3` with
   `diff: false` asks for that on purpose. Either way, changes and `HoloMap.API`
   calls made while the style changes wait for it.
 
@@ -159,6 +200,7 @@ defmodule HoloMap.Map do
   | `antialias` | boolean | Build only | Ask the WebGL context for antialiasing, which smooths the edges of `fill-extrusion` layers. Sent as MapLibre's `canvasContextAttributes` |
   | `render_world_copies` | boolean | Applies | Draw the world again beyond 180 degrees of longitude. Default true |
   | `pixel_ratio` | number | Applies | Render at this ratio of canvas pixels to CSS pixels instead of the device's |
+  | `global_state` | map | Applies | Values the style's `global-state` expressions read, by name. A name set to `nil` or taken out goes back to the style's default. See [Global state](#module-global-state) |
   | `fade_duration` / `bearing_snap` / `track_resize` / `pitch_with_rotate` / `max_tile_cache_size` / `local_ideograph_font_family` / `validate_style` / `locale` | various | Build only | Passed straight through to MapLibre |
   | `options` | map | Build only, but see above | Raw MapLibre constructor options, merged last. Keys must be MapLibre's own camelCase names: `options={%{"maxCanvasSize" => [2048, 2048]}}`. A `"canvasContextAttributes"` map given here is merged with `antialias`, and its keys win |
   | `worker_url` | string | Build only | Where the application serves `maplibre-gl-worker.mjs`. Default `"/assets/maplibre-gl-worker.mjs?v=<MapLibre version>"`. See [The worker URL](#module-the-worker-url) |
@@ -269,7 +311,8 @@ defmodule HoloMap.Map do
     pixel_ratio: "pixelRatio",
     validate_style: "validateStyle",
     locale: "locale",
-    worker_url: "workerUrl"
+    worker_url: "workerUrl",
+    global_state: "globalState"
   ]
 
   prop :style, :any, required: true
@@ -309,6 +352,7 @@ defmodule HoloMap.Map do
   prop :locale, :any, default: nil
   # nil leaves the URL to the browser runtime, which adds MapLibre's version.
   prop :worker_url, :string, default: nil
+  prop :global_state, :map, default: nil
 
   prop :options, :map, default: %{}
   prop :class, :string, default: nil
@@ -399,6 +443,7 @@ defmodule HoloMap.Map do
             validate_style: @validate_style,
             locale: @locale,
             worker_url: @worker_url,
+            global_state: @global_state,
             options: @options
           })}
           data-hm-events={HoloMap.Def.events(
@@ -438,10 +483,40 @@ defmodule HoloMap.Map do
     props
     |> Map.put(:center, Spec.lng_lat(props.center))
     |> Map.put(:max_bounds, Spec.bounds(props.max_bounds))
+    |> Map.put(:global_state, global_state(props.global_state))
     |> Spec.take(@option_keys)
     |> Map.merge(options)
     |> Map.put("canvasContextAttributes", canvas_context_attributes(props.antialias, options))
     |> Def.spec()
+  end
+
+  # The names a `global-state` expression reads are the application's own, so
+  # they are sent as written. A name set to nil is left out, as an unset prop
+  # is: the browser runtime sets a name that leaves the map back to the
+  # style's default, and MapLibre fails to load a style without `state` when
+  # its initial global state holds null.
+  defp global_state(nil), do: nil
+
+  defp global_state(state) when is_map(state) do
+    names =
+      for {name, value} <- state, not is_nil(value), into: %{} do
+        {state_name(name), value}
+      end
+
+    if names == %{}, do: nil, else: names
+  end
+
+  defp global_state(other) do
+    raise ArgumentError,
+          "expected global_state to be a map of state names to values, got: #{inspect(other)}"
+  end
+
+  defp state_name(name) when is_binary(name), do: name
+  defp state_name(name) when is_atom(name), do: Atom.to_string(name)
+
+  defp state_name(name) do
+    raise ArgumentError,
+          "expected a global_state name to be an atom or a string, got: #{inspect(name)}"
   end
 
   # MapLibre 5.0.0 moved `antialias` into `canvasContextAttributes`, the

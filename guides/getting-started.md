@@ -136,6 +136,46 @@ The same applies to visibility, zoom ranges, and the map's own camera. See
 [Architecture](architecture.html) for which changes are cheap and which force a
 rebuild.
 
+### Many layers from one value
+
+When one value drives many layers, such as a theme, a threshold or a selected
+category, put it in the map's `global_state` and have the layers read it with
+MapLibre's `global-state` expression:
+
+```elixir
+<HoloMap.Map cid="explorer" style={@style} global_state={%{theme: @theme, min_population: @min_population}}>
+  <HoloMap.Source.GeoJSON id="cities" data={@cities} />
+  <HoloMap.Layer.Circle
+    id="cities"
+    source="cities"
+    filter={[">=", ["get", "population"], ["global-state", "min_population"]]}
+    paint={%{circle_color: ["match", ["global-state", "theme"], "dark", "#e5e7eb", "#111827"]}}
+  />
+  <HoloMap.Layer.Symbol
+    id="city-labels"
+    source="cities"
+    filter={[">=", ["get", "population"], ["global-state", "min_population"]]}
+    layout={%{text_field: ["get", "name"]}}
+    paint={%{text_color: ["match", ["global-state", "theme"], "dark", "#f9fafb", "#111827"]}}
+  />
+</HoloMap.Map>
+```
+
+```elixir
+def action(:set_theme, params, component) do
+  put_state(component, :theme, params.theme)
+end
+```
+
+The layers' `paint` and `filter` never change, so nothing is sent for them.
+A new `theme` reaches MapLibre as one `setGlobalStateProperty("theme", ...)`,
+and MapLibre restyles every layer that reads it. The names are sent as written,
+so `min_population` is read as `["global-state", "min_population"]`.
+
+The map is built with these values, they hold through a style change, and a
+name you take out, or set to `nil`, goes back to the default the style
+declares for it. `HoloMap.Map` has the details.
+
 ## Getting events back
 
 Add an event prop; write an ordinary action:
