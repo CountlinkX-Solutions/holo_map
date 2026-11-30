@@ -904,9 +904,16 @@ class FakeMap extends Evented {
   }
 
   // The terrain a style or a diff puts on the map, without going through
-  // setTerrain, which records a call the runtime made.
+  // setTerrain, which records a call the runtime made. MapLibre's style goes
+  // through the map's setTerrain, which fires `terrain`.
   useTerrain(terrain) {
     this.terrain = terrain ? { options: terrain, source: this.sources.get(terrain.source) } : null;
+    this.fireTerrain(terrain);
+  }
+
+  // MapTerrainEvent, with the terrain setTerrain was given, or null.
+  fireTerrain(terrain) {
+    this.fire("terrain", { type: "terrain", target: this, terrain: terrain ?? null });
   }
 
   // A source id that is taken is thrown (addSource in src/style/style.ts).
@@ -1130,13 +1137,15 @@ class FakeMap extends Evented {
 
   // MapLibre's terrain holds on to the source object it was given, so it
   // goes on using that one if the source is removed or replaced. A source id
-  // the style does not hold is thrown, not reported.
+  // the style does not hold is thrown, not reported. Terrain put in place or
+  // taken away fires `terrain`.
   setTerrain(terrain) {
     this.record("setTerrain", terrain);
     this.checkLoaded();
 
     if (!terrain) {
       this.terrain = null;
+      this.fireTerrain(terrain);
       return;
     }
 
@@ -1149,6 +1158,7 @@ class FakeMap extends Evented {
     }
 
     this.terrain = { options: terrain, source };
+    this.fireTerrain(terrain);
   }
 
   getTerrain() {
