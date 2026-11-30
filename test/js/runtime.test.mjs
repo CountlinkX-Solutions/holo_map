@@ -2363,6 +2363,72 @@ describe("events", () => {
   });
 });
 
+// Map options that change after the map is built. Hologram renders a prop
+// set back to nil, like one never set, as a key the definition leaves out.
+describe("map options after boot", () => {
+  const CAMERA_EVENTS = {
+    movestart: { action: "move_started", target: "page" },
+    moveend: { action: "moved", target: "page" },
+    zoomend: { action: "zoomed", target: "page" },
+    pitchend: { action: "pitched", target: "page" },
+  };
+
+  const CARIBBEAN = [
+    [-75, 15],
+    [-65, 20],
+  ];
+
+  test("lifts max_bounds set back to nil, reporting no move", async () => {
+    const spec = { style: STYLE, center: [-70, 17.5], zoom: 1 };
+    const handle = mountMap({ spec: { ...spec, maxBounds: CARIBBEAN }, events: CAMERA_EVENTS });
+
+    handle.setSpec("map", spec);
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("setMaxBounds"), [[null]]);
+    assert.equal(handle.map.maxBounds, null);
+    assert.deepEqual(dispatched, []);
+
+    // Nothing holds the camera in the Caribbean any more.
+    handle.map.jumpTo({ center: [100, 50], zoom: 0 });
+    assert.deepEqual(handle.map.getCenter(), { lng: 100, lat: 50 });
+    assert.equal(handle.map.getZoom(), 0);
+  });
+
+  test("lifts zoom and pitch limits set back to nil, reporting no move", async () => {
+    const spec = { style: STYLE, zoom: 6, pitch: 20 };
+    const limits = { minZoom: 5, maxZoom: 8, minPitch: 10, maxPitch: 30 };
+    const handle = mountMap({ spec: { ...spec, ...limits }, events: CAMERA_EVENTS });
+
+    handle.setSpec("map", spec);
+    await settle();
+
+    ["setMinZoom", "setMaxZoom", "setMinPitch", "setMaxPitch"].forEach((name) =>
+      assert.deepEqual(handle.map.callsTo(name), [[null]], name),
+    );
+    // MapLibre's own limits.
+    assert.deepEqual(handle.map.limits, { minZoom: -2, maxZoom: 22, minPitch: 0, maxPitch: 60 });
+    assert.deepEqual(dispatched, []);
+
+    handle.map.jumpTo({ zoom: 1, pitch: 50 });
+    assert.equal(handle.map.getZoom(), 1);
+    assert.equal(handle.map.getPitch(), 50);
+  });
+
+  test("sets a limit given again after it was lifted", async () => {
+    const spec = { style: STYLE, zoom: 6 };
+    const handle = mountMap({ spec: { ...spec, maxZoom: 8 } });
+
+    handle.setSpec("map", spec);
+    await settle();
+    handle.setSpec("map", { ...spec, maxZoom: 7 });
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("setMaxZoom"), [[null], [7]]);
+    assert.equal(handle.map.limits.maxZoom, 7);
+  });
+});
+
 describe("teardown", () => {
   test("destroy/1 removes the map and detaches its listeners", () => {
     const handle = mountMap({ events: { moveend: { action: "moved" } } });

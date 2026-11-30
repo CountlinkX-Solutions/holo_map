@@ -103,6 +103,12 @@ can break an application that upgrades are marked **Breaking** below.
   `canvasContextAttributes`. It is now sent there, as
   `%{"antialias" => true}`, merged with any `canvasContextAttributes` given
   through `options`, whose keys win.
+- A `HoloMap.Map` limit set back to `nil`, `max_bounds`, `min_zoom`,
+  `max_zoom`, `min_pitch` or `max_pitch`, stayed in force: a prop set to `nil`
+  leaves its key out of the map's specification, like one never set, and the
+  browser runtime skipped a key that was gone. It now lifts the limit, as
+  MapLibre's setters do when given `null`, and the camera is as free as on a
+  map built without it. Like setting a limit, lifting one reports no move.
 - A change to `HoloMap.Map`'s `max_bounds` that left the camera outside the
   new bounds reached `on_move_start`, `on_move_end` and `on_zoom_end` as if the
   user had moved the map: since 6.18.0, MapLibre's `setMaxBounds` fires the

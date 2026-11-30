@@ -74,6 +74,11 @@ defmodule HoloMap.Map do
   the values the application gave them, and the next move the user makes
   reports where the limits left the camera.
 
+  A limit set back to `nil` is lifted, and the camera is as free as on a map
+  built without it: no bounds, a zoom from -2 to 22 and a pitch from 0 to 60,
+  MapLibre's defaults. A camera prop set to `nil` is different: it leaves the
+  camera where it is.
+
   ## Props
 
   | Prop | Type | Notes |

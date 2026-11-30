@@ -101,6 +101,15 @@ defmodule HoloMap.MapTest do
       assert Map.keys(spec) == ["style"]
     end
 
+    # The browser runtime lifts a limit whose key leaves the spec, so a limit
+    # set back to nil has to leave it the way one never set is left out.
+    test "leaves out a limit set to nil, as it does one never set" do
+      limits = [max_bounds: nil, min_zoom: nil, max_zoom: nil, min_pitch: nil, max_pitch: nil]
+      spec = spec_for(render(HoloMap.Map, [cid: "m", style: "s.json"] ++ limits), "map")
+
+      assert Map.keys(spec) == ["style"]
+    end
+
     test "the worker url can be pointed elsewhere" do
       html = render(HoloMap.Map, cid: "m", style: "s.json", worker_url: "/static/ml-worker.mjs")
 
