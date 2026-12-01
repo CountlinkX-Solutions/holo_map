@@ -2428,6 +2428,75 @@ describe("the fake's settings for the whole page", () => {
   });
 });
 
+// MapLibre draws a frame, and fires `render` once it has, within the frame
+// (_render in src/ui/map.ts). Its WebGL context keeps its drawing buffer only
+// until the browser shows the frame, unless the options' canvasContextAttributes
+// ask for preserveDrawingBuffer, so the canvas reads as blank at any other
+// time. toDataURL answers with the format it was asked for, if the browser
+// writes it, and toBlob hands its callback the image a task later, read when
+// toBlob was called.
+describe("the fake's canvas", () => {
+  const imageOf = (url) => url.slice(url.indexOf(",") + 1);
+
+  test("holds the frame while render fires for it, and reads as blank otherwise", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const canvas = map.getCanvas();
+    const read = [];
+    map.on("render", () => read.push(canvas.toDataURL("image/jpeg", 0.8)));
+
+    const before = canvas.toDataURL();
+    map.renderFrame();
+    const after = canvas.toDataURL();
+
+    assert.equal(before, "data:image/png;base64,");
+    assert.equal(read.length, 1);
+    assert.match(read[0], /^data:image\/jpeg;base64,./);
+    assert.equal(after, before);
+    assert.deepEqual([canvas.width, canvas.height], [800, 400]);
+  });
+
+  test("keeps the frame with preserveDrawingBuffer", () => {
+    const map = new maplibre.Map({
+      container: document.createElement("div"),
+      style: FIRST,
+      canvasContextAttributes: { preserveDrawingBuffer: true },
+    });
+
+    map.renderFrame();
+    assert.notEqual(imageOf(map.getCanvas().toDataURL()), "");
+  });
+
+  test("writes a PNG for a format the browser cannot write, as big as imageBytes says", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const canvas = map.getCanvas();
+    let read = null;
+    map.imageBytes = 300;
+    map.unsupportedImageTypes = ["image/webp"];
+    map.on("render", () => {
+      read = canvas.toDataURL("image/webp");
+    });
+
+    map.renderFrame();
+
+    assert.match(read, /^data:image\/png;base64,/);
+    assert.equal(imageOf(read).length, 400);
+  });
+
+  test("hands toBlob's callback the image read when it was called, a task later", async () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const canvas = map.getCanvas();
+    let blob = null;
+    map.on("render", () => canvas.toBlob((made) => (blob = made), "image/png"));
+
+    map.renderFrame();
+    assert.equal(blob, null);
+
+    await nextTask();
+    assert.equal(blob.type, "image/png");
+    assert.ok(blob.size > 0);
+  });
+});
+
 // The debug toggles are properties of the map, false unless set, with no
 // option and no setter method. Each assignment of a new value draws again,
 // and turning showCollisionBoxes on generates the boxes for the style's

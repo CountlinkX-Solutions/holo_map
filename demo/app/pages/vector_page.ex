@@ -15,7 +15,9 @@ defmodule Demo.VectorPage do
       last: "",
       filter_europe: false,
       fill_colour: "#334155",
-      debug: false
+      debug: false,
+      snapshot: nil,
+      export_notice: nil
     )
   end
 
@@ -72,6 +74,28 @@ defmodule Demo.VectorPage do
       <span>{@last}</span>
     </div>
 
+    <p>
+      The export row saves the map's view as a PNG through the browser, with
+      <code>HoloMap.API.download_image/2</code>, or brings it to an action as a JPEG data URL,
+      with <code>HoloMap.API.export_image/2</code>, measured in the browser against a cap
+      first. The last button asks with a cap of 1,000 bytes, and gets an error instead of the
+      image. The image is the canvas alone, so the attribution the tiles ask for goes next to it.
+    </p>
+
+    <div class="controls">
+      <button $click={:download_png}>Download PNG</button>
+      <button $click={:export_jpeg}>Export JPEG</button>
+      <button $click={:export_capped}>Export with a 1 kB cap</button>
+      <span class="export-status">{Demo.VectorPage.export_label(@snapshot, @export_notice)}</span>
+    </div>
+
+    {%if @snapshot}
+      <figure class="snapshot">
+        <img src={@snapshot.url} width="320" alt="The vector map's view, exported as a JPEG" />
+        <figcaption>© MapLibre demo tiles</figcaption>
+      </figure>
+    {/if}
+
     <HoloMap.Map
       cid="vector"
       style={@style}
@@ -117,6 +141,14 @@ defmodule Demo.VectorPage do
   def filter_label(false), do: "Filter to Europe"
 
   @doc false
+  def export_label(_snapshot, notice) when is_binary(notice), do: "Not exported: " <> notice
+  def export_label(nil, nil), do: "Nothing exported yet"
+
+  def export_label(snapshot, nil) do
+    "#{snapshot.format}, #{snapshot.width}×#{snapshot.height} px, #{snapshot.bytes} bytes"
+  end
+
+  @doc false
   def debug_label(true), do: "Hide debug views"
   def debug_label(false), do: "Show debug views"
 
@@ -126,6 +158,43 @@ defmodule Demo.VectorPage do
 
   def action(:toggle_filter, _params, component) do
     put_state(component, :filter_europe, !component.state.filter_europe)
+  end
+
+  def action(:download_png, _params, component) do
+    HoloMap.API.download_image("vector", filename: "vector-map.png")
+    component
+  end
+
+  def action(:export_jpeg, _params, component) do
+    HoloMap.API.export_image("vector",
+      reply: :exported,
+      format: "image/jpeg",
+      quality: 0.8,
+      max_bytes: 2_000_000
+    )
+
+    component
+  end
+
+  def action(:export_capped, _params, component) do
+    HoloMap.API.export_image("vector", reply: :exported, max_bytes: 1_000)
+    component
+  end
+
+  def action(:exported, %{result: image}, component) do
+    snapshot = %{
+      url: image.data_url,
+      format: image.format,
+      width: image.width,
+      height: image.height,
+      bytes: byte_size(image.data_url)
+    }
+
+    put_state(component, snapshot: snapshot, export_notice: nil)
+  end
+
+  def action(:exported, %{error: error}, component) do
+    put_state(component, :export_notice, error.message)
   end
 
   def action(:toggle_debug, _params, component) do

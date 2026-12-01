@@ -218,6 +218,12 @@ class Element {
     }
   }
 
+  // HTMLElement's click(): a click event a script dispatches, which on a link
+  // with a `download` attribute has the browser save what it links to.
+  click() {
+    this.dispatchEvent({ type: "click" });
+  }
+
   // The same event coming from the user's input instead, such as a real click.
   // The browser dispatches it as a task of its own with no script on the
   // stack, so each time a listener returns it runs every microtask queued so

@@ -691,6 +691,84 @@ defmodule HoloMap.APITest do
     end
   end
 
+  describe "download_image/2" do
+    test "sends the filename, the format and the quality, under the browser's names" do
+      assert API.__download_image__("explorer",
+               filename: "parcels.jpg",
+               format: "image/jpeg",
+               quality: 0.8
+             ) ==
+               %{"filename" => "parcels.jpg", "format" => "image/jpeg", "quality" => 0.8}
+    end
+
+    test "names the file after the map and the format unless told otherwise" do
+      assert API.__download_image__("explorer", []) ==
+               %{"filename" => "explorer.png", "format" => "image/png"}
+
+      assert API.__download_image__("explorer", format: "image/jpeg")["filename"] ==
+               "explorer.jpg"
+
+      assert API.__download_image__("explorer", format: "image/webp")["filename"] ==
+               "explorer.webp"
+
+      assert API.download_image("explorer") == :ok
+      assert API.download_image("explorer", filename: "view.png") == :ok
+    end
+
+    test "refuses an option it does not take, and a value it does not take" do
+      bad = [
+        {[format: "image/gif"],
+         ~r/expected :format to be "image\/png", "image\/jpeg" or "image\/webp"/},
+        {[quality: 1.5], ~r/expected :quality to be a number from 0 to 1, got: 1.5/},
+        {[quality: "high"], ~r/expected :quality to be a number from 0 to 1/},
+        {[filename: ""], ~r/expected :filename to be a file name, got: ""/},
+        {[filename: :view], ~r/expected :filename to be a file name/},
+        {[max_bytes: 10], ~r/unknown keys \[:max_bytes\]/}
+      ]
+
+      for {opts, message} <- bad do
+        assert_raise ArgumentError, message, fn -> API.download_image("explorer", opts) end
+      end
+    end
+  end
+
+  describe "export_image/2" do
+    test "asks for the image as a data URL, bounded by max_bytes, for the reply" do
+      assert API.__export_image__(
+               reply: :found,
+               format: "image/jpeg",
+               quality: 0.8,
+               max_bytes: 2_000_000
+             ) ==
+               spec(
+                 "exportImage",
+                 [%{"format" => "image/jpeg", "quality" => 0.8, "maxBytes" => 2_000_000}],
+                 @found
+               )
+    end
+
+    test "asks for a PNG of at most a million bytes unless told otherwise" do
+      assert API.__export_image__(reply: :found)["args"] ==
+               [%{"format" => "image/png", "maxBytes" => 1_000_000}]
+
+      assert API.export_image("explorer", reply: :found) == :ok
+    end
+
+    test "refuses a request without a reply, and a value it does not take" do
+      bad = [
+        {[], ~r/expected a :reply/},
+        {[reply: :found, max_bytes: 0], ~r/expected :max_bytes to be a positive integer, got: 0/},
+        {[reply: :found, format: "png"], ~r/expected :format to be "image\/png"/},
+        {[reply: :found, quality: -0.1], ~r/expected :quality to be a number from 0 to 1/},
+        {[reply: :found, filename: "a.png"], ~r/unknown keys \[:filename\]/}
+      ]
+
+      for {opts, message} <- bad do
+        assert_raise ArgumentError, message, fn -> API.export_image("explorer", opts) end
+      end
+    end
+  end
+
   describe "update_geojson/3" do
     @point %{type: "Point", coordinates: [-70.1, 19.2]}
 
