@@ -125,7 +125,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- `HoloMap.API.fly_to/2`, `ease_to/2`, `jump_to/2` and `fit_bounds/3` raise
+- **Breaking:** `HoloMap.API.fly_to/2`, `ease_to/2`, `jump_to/2` and
+  `fit_bounds/3` raise
   `ArgumentError` for an option they do not know, as the other
   `HoloMap.API` functions do, rather than leaving it out: a misspelt option
   used to do nothing, silently. An `:offset` that is not an `{x, y}` pair of
