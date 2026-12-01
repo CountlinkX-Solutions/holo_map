@@ -1061,6 +1061,9 @@ class FakeMap extends Evented {
       setData: (data) => {
         this.record("setData", id, data);
         source.data = data;
+        (source.updates || []).forEach((update) => {
+          update.replaced = true;
+        });
       },
       updateImage: (options) => this.record("updateImage", id, options),
     };
@@ -1080,6 +1083,30 @@ class FakeMap extends Evented {
     }
 
     if (spec.type === "geojson") {
+      // updateData in src/source/geojson_source.ts sends the diff to the
+      // source's worker. The source's own copy of the data, which serialize()
+      // and getData() describe, takes the diff only once the worker has
+      // answered (_onWorkerUpdateResult), which here is when a test plays it
+      // with applyUpdates(), and the promise updateData returned resolves
+      // then. A setData before the answer replaces the diff, which is then
+      // not applied (UpdateQueue#replace in src/util/update_queue.ts).
+      source.updates = [];
+
+      source.updateData = (diff) => {
+        this.record("updateData", id, diff);
+        return new Promise((resolve) => source.updates.push({ diff, resolve, replaced: false }));
+      };
+
+      source.applyUpdates = () => {
+        source.updates.splice(0).forEach((update) => {
+          if (!update.replaced) {
+            this.applySourceDiff(id, source, update.diff);
+          }
+
+          update.resolve();
+        });
+      };
+
       source.getData = () =>
         source.data && typeof source.data === "object"
           ? Promise.resolve(source.data)
@@ -1115,6 +1142,33 @@ class FakeMap extends Evented {
     }
 
     return source;
+  }
+
+  // _applyDiffToSource in src/source/geojson_source.ts, as the worker's answer
+  // to a diff runs it: data from a URL MapLibre has not loaded stays as it
+  // is; data whose features cannot be told apart by id throws, which the
+  // source reports through the map's `error` event, and stays as it is;
+  // otherwise the diff applies to the features by id (applySourceDiff in
+  // src/source/geojson_source_diff.ts), which serialize() then reports as a
+  // FeatureCollection in their order.
+  applySourceDiff(id, source, diff) {
+    if (typeof source.data === "string") {
+      return;
+    }
+
+    const key = typeof source.spec.promoteId === "string" ? source.spec.promoteId : undefined;
+    const features = toUpdateable(source.data, key);
+
+    if (!features) {
+      this.reportError(
+        new Error(`GeoJSONSource "${id}": GeoJSON data is not compatible with updateData`),
+        { sourceId: id },
+      );
+      return;
+    }
+
+    applyFeatureDiff(features, diff, key);
+    source.data = { type: "FeatureCollection", features: Array.from(features.values()) };
   }
 
   // --- style ---------------------------------------------------------------
@@ -3033,6 +3087,89 @@ function layerOrderCommands(before, after) {
   }
 
   return commands;
+}
+
+// toUpdateable in src/source/geojson_source_diff.ts: GeoJSON's features by id,
+// the property `key` names or each feature's own id, or undefined when a
+// feature has none or shares one. Nothing, an empty object and a single
+// feature with an id count too.
+function toUpdateable(data, key) {
+  const featureId = (feature) => (key ? feature.properties[key] : feature.id);
+  const features = new Map();
+
+  if (data == null || data.type == null) {
+    return features;
+  }
+
+  if (data.type === "Feature") {
+    const id = featureId(data);
+    return id == null ? undefined : features.set(id, data);
+  }
+
+  if (data.type !== "FeatureCollection") {
+    return undefined;
+  }
+
+  for (const feature of data.features) {
+    const id = featureId(feature);
+
+    if (id == null || features.has(id)) {
+      return undefined;
+    }
+
+    features.set(id, feature);
+  }
+
+  return features;
+}
+
+// applySourceDiff in src/source/geojson_source_diff.ts: removeAll or the
+// removals, then the additions, each keeping the place of a feature it
+// replaces, then the updates, which change a copy of their feature: its
+// geometry, then the properties taken away, then those added or changed.
+// An id the features lack is skipped.
+function applyFeatureDiff(features, diff, key) {
+  if (diff.removeAll) {
+    features.clear();
+  } else {
+    (diff.remove || []).forEach((id) => features.delete(id));
+  }
+
+  (diff.add || []).forEach((feature) => {
+    const id = key ? feature.properties[key] : feature.id;
+
+    if (id != null) {
+      features.set(id, feature);
+    }
+  });
+
+  (diff.update || []).forEach((update) => {
+    const existing = features.get(update.id);
+    const changesProperties =
+      update.removeAllProperties ||
+      update.removeProperties?.length > 0 ||
+      update.addOrUpdateProperties?.length > 0;
+
+    if (!existing || (!update.newGeometry && !changesProperties)) {
+      return;
+    }
+
+    const feature = { ...existing };
+
+    if (update.newGeometry) {
+      feature.geometry = update.newGeometry;
+    }
+
+    if (changesProperties) {
+      feature.properties = update.removeAllProperties ? {} : { ...(feature.properties || {}) };
+      (update.removeProperties || []).forEach((name) => delete feature.properties[name]);
+      (update.addOrUpdateProperties || []).forEach(({ key: name, value }) => {
+        feature.properties[name] = value;
+      });
+    }
+
+    features.set(update.id, feature);
+  });
 }
 
 // A layer as the map keeps it, with paint and layout objects of its own for
