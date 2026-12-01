@@ -60,6 +60,289 @@ defmodule HoloMap.APITest do
         assert_raise ArgumentError, fn -> call.("explorer", zoom: 3, easing: "linear") end
       end
     end
+
+    test "send roll, elevation, around, min_zoom and freeze_elevation under MapLibre's names" do
+      assert API.__camera_options__(
+               roll: 10,
+               elevation: 120,
+               around: {-70.66, 19.45},
+               min_zoom: 3,
+               freeze_elevation: true
+             ) == %{
+               "roll" => 10,
+               "elevation" => 120,
+               "around" => [-70.66, 19.45],
+               "minZoom" => 3,
+               "freezeElevation" => true
+             }
+    end
+
+    test "send an :offset given as a tuple as the [x, y] list MapLibre takes" do
+      assert API.__camera_options__(offset: {0, -40})["offset"] == [0, -40]
+      assert API.__camera_options__(offset: [12, 8])["offset"] == [12, 8]
+    end
+
+    test "refuse an :around that is not a coordinate and an :offset that is not a pixel position" do
+      assert_raise ArgumentError, ~r/expected a \{lng, lat\} tuple/, fn ->
+        API.__camera_options__(around: "Santo Domingo")
+      end
+
+      assert_raise ArgumentError, ~r/expected :offset to be an \{x, y\} pixel position/, fn ->
+        API.__camera_options__(offset: {0})
+      end
+    end
+
+    # fitBounds and cameraForBounds read absolutePadding; flyTo, easeTo and
+    # jumpTo do not, and their padding replaces the map's already.
+    test "refuse an option none of fly_to/2, ease_to/2 and jump_to/2 takes" do
+      for option <- [absolute_padding: true, max_zoom: 12, reply: :found, zom: 3] do
+        assert_raise ArgumentError, ~r/unknown keys/, fn -> API.__camera_options__([option]) end
+      end
+
+      for call <- [&API.fly_to/2, &API.ease_to/2, &API.jump_to/2] do
+        assert_raise ArgumentError, ~r/unknown keys \[:zom\]/, fn -> call.("explorer", zom: 3) end
+      end
+    end
+  end
+
+  describe "fit_bounds/3" do
+    test "sends the bounds and the options that shape the fit" do
+      assert API.__fit_bounds__([-71.0, 19.0, -70.0, 20.0], []) ==
+               [[[-71.0, 19.0], [-70.0, 20.0]], %{}]
+
+      assert API.__fit_bounds__({{-71.0, 19.0}, {-70.0, 20.0}},
+               padding: %{left: 320},
+               absolute_padding: true,
+               max_zoom: 12,
+               offset: {0, 24},
+               bearing: 30,
+               pitch: 40,
+               roll: 5,
+               linear: true
+             ) ==
+               [
+                 [[-71.0, 19.0], [-70.0, 20.0]],
+                 %{
+                   "padding" => %{left: 320},
+                   "absolutePadding" => true,
+                   "maxZoom" => 12,
+                   "offset" => [0, 24],
+                   "bearing" => 30,
+                   "pitch" => 40,
+                   "roll" => 5,
+                   "linear" => true
+                 }
+               ]
+    end
+
+    # MapLibre moves to the fitted camera with flyTo, or easeTo when linear.
+    test "sends the options that shape the move, an easing as the browser runtime builds it" do
+      [_bounds, options] =
+        API.__fit_bounds__([0, 0, 1, 1],
+          duration: 800,
+          easing: :ease_in_out,
+          speed: 1.5,
+          curve: 1.2,
+          max_duration: 3_000,
+          screen_speed: 2,
+          min_zoom: 2,
+          freeze_elevation: true,
+          animate: true,
+          essential: true
+        )
+
+      assert options == %{
+               "duration" => 800,
+               "easing" => "ease-in-out",
+               "speed" => 1.5,
+               "curve" => 1.2,
+               "maxDuration" => 3_000,
+               "screenSpeed" => 2,
+               "minZoom" => 2,
+               "freezeElevation" => true,
+               "animate" => true,
+               "essential" => true
+             }
+    end
+
+    # The fit decides the centre and the zoom, and flyTo and easeTo ignore an
+    # elevation.
+    test "refuses the camera the fit decides, and options it does not take" do
+      for option <- [center: {0, 0}, zoom: 4, elevation: 100, around: {0, 0}, reply: :found] do
+        assert_raise ArgumentError, ~r/unknown keys/, fn ->
+          API.__fit_bounds__([0, 0, 1, 1], [option])
+        end
+      end
+
+      assert_raise ArgumentError, ~r/expected :easing/, fn ->
+        API.fit_bounds("explorer", [0, 0, 1, 1], easing: :bounce)
+      end
+
+      assert API.fit_bounds("explorer", [0, 0, 1, 1], padding: 40) == :ok
+    end
+  end
+
+  # What each camera method sends: MapLibre's method and its arguments, as
+  # HoloMap.Runtime.call/3 hands them to the browser runtime.
+  describe "camera methods" do
+    test "pan_by/3 and pan_to/3 send a pixel offset or a coordinate, and the move's options" do
+      assert API.__camera__(:pan_by, [{0, -200}, [duration: 300, easing: :ease_out]]) ==
+               {"panBy", [[0, -200], %{"duration" => 300, "easing" => "ease-out"}]}
+
+      assert API.__camera__(:pan_to, [{-70.66, 19.45}, [offset: {0, 40}, roll: 5]]) ==
+               {"panTo", [[-70.66, 19.45], %{"offset" => [0, 40], "roll" => 5}]}
+
+      assert API.__camera__(:pan_to, [%{lng: -70.66, lat: 19.45}, []]) ==
+               {"panTo", [[-70.66, 19.45], %{}]}
+    end
+
+    test "zoom_to/3 and rotate_to/3 send the zoom or the bearing, and the move's options" do
+      assert API.__camera__(:zoom_to, [12, [around: {-70.66, 19.45}, duration: 500]]) ==
+               {"zoomTo", [12, %{"around" => [-70.66, 19.45], "duration" => 500}]}
+
+      assert API.__camera__(:rotate_to, [90, [pitch: 30, freeze_elevation: true]]) ==
+               {"rotateTo", [90, %{"pitch" => 30, "freezeElevation" => true}]}
+    end
+
+    test "zoom_in/2, zoom_out/2 and the north resets send the animation's options" do
+      for {function, method} <- [
+            zoom_in: "zoomIn",
+            zoom_out: "zoomOut",
+            reset_north: "resetNorth",
+            reset_north_pitch: "resetNorthPitch",
+            snap_to_north: "snapToNorth"
+          ] do
+        assert API.__camera__(function, [[]]) == {method, [%{}]}
+
+        assert API.__camera__(function, [
+                 [
+                   duration: 200,
+                   easing: :linear,
+                   offset: {10, 0},
+                   animate: false,
+                   essential: true
+                 ]
+               ]) ==
+                 {method,
+                  [
+                    %{
+                      "duration" => 200,
+                      "easing" => "linear",
+                      "offset" => [10, 0],
+                      "animate" => false,
+                      "essential" => true
+                    }
+                  ]}
+      end
+    end
+
+    test "stop/1 sends no argument" do
+      assert API.__camera__(:stop, []) == {"stop", []}
+      assert API.stop("explorer") == :ok
+    end
+
+    test "fit_screen_coordinates/5 sends two pixel positions, the bearing and the fit's options" do
+      assert API.__camera__(:fit_screen_coordinates, [
+               {40, 60},
+               [400, 300],
+               45,
+               [padding: 20, linear: true, easing: :ease_in]
+             ]) ==
+               {"fitScreenCoordinates",
+                [
+                  [40, 60],
+                  [400, 300],
+                  45,
+                  %{"padding" => 20, "linear" => true, "easing" => "ease-in"}
+                ]}
+    end
+
+    test "set_padding/2 sends the sides given, under MapLibre's names" do
+      assert API.__camera__(:set_padding, [%{left: 320}]) == {"setPadding", [%{"left" => 320}]}
+
+      assert API.__camera__(:set_padding, [[top: 10, bottom: 20, left: 30, right: 40.5]]) ==
+               {"setPadding", [%{"top" => 10, "bottom" => 20, "left" => 30, "right" => 40.5}]}
+    end
+
+    test "the setters send the one number or boolean they take" do
+      assert API.__camera__(:set_roll, [15]) == {"setRoll", [15]}
+      assert API.__camera__(:set_center_elevation, [250.5]) == {"setCenterElevation", [250.5]}
+
+      assert API.__camera__(:set_vertical_field_of_view, [30]) ==
+               {"setVerticalFieldOfView", [30]}
+
+      assert API.__camera__(:set_center_clamped_to_ground, [false]) ==
+               {"setCenterClampedToGround", [false]}
+    end
+
+    test "each public wrapper checks its arguments and sends them" do
+      assert API.pan_by("explorer", {0, -200}) == :ok
+      assert API.pan_to("explorer", {-70.66, 19.45}) == :ok
+      assert API.zoom_to("explorer", 12) == :ok
+      assert API.zoom_in("explorer") == :ok
+      assert API.zoom_out("explorer", duration: 200) == :ok
+      assert API.rotate_to("explorer", 90) == :ok
+      assert API.reset_north("explorer") == :ok
+      assert API.reset_north_pitch("explorer") == :ok
+      assert API.snap_to_north("explorer") == :ok
+      assert API.fit_screen_coordinates("explorer", {0, 0}, {100, 100}, 0) == :ok
+      assert API.set_padding("explorer", %{left: 320}) == :ok
+      assert API.set_vertical_field_of_view("explorer", 30) == :ok
+      assert API.set_roll("explorer", 15) == :ok
+      assert API.set_center_elevation("explorer", 100) == :ok
+      assert API.set_center_clamped_to_ground("explorer", false) == :ok
+
+      assert_raise ArgumentError, ~r/expected :easing/, fn ->
+        API.zoom_in("explorer", easing: :bounce)
+      end
+    end
+
+    # Each would override what the method's own argument sets, as MapLibre
+    # spreads the options over it, or is one MapLibre's method does not read.
+    test "refuse the option a method's argument stands for, and options it does not take" do
+      refused = [
+        pan_by: [[0, 0], [offset: {1, 1}]],
+        pan_by: [[0, 0], [center: {0, 0}]],
+        pan_to: [{0, 0}, [center: {1, 1}]],
+        zoom_to: [3, [zoom: 4]],
+        rotate_to: [90, [bearing: 0]],
+        pan_to: [{0, 0}, [elevation: 100]],
+        pan_to: [{0, 0}, [speed: 1.2]],
+        zoom_in: [[zoom: 4]],
+        reset_north: [[bearing: 10]],
+        reset_north_pitch: [[around: {0, 0}]],
+        fit_screen_coordinates: [{0, 0}, {1, 1}, 0, [bearing: 45]],
+        fit_screen_coordinates: [{0, 0}, {1, 1}, 0, [center: {0, 0}]]
+      ]
+
+      for {function, args} <- refused do
+        assert_raise ArgumentError, ~r/unknown keys/, fn -> API.__camera__(function, args) end
+      end
+    end
+
+    test "refuse arguments that are not what MapLibre takes" do
+      bad = [
+        {:pan_by, [{0}, []], ~r/expected the offset to be an \{x, y\} pixel position/},
+        {:pan_to, [nil, []], ~r/expected a \{lng, lat\} tuple/},
+        {:zoom_to, ["12", []], ~r/expected the zoom to be a number, got: "12"/},
+        {:rotate_to, [nil, []], ~r/expected the bearing to be a number, got: nil/},
+        {:fit_screen_coordinates, [{0, 0}, nil, 0, []],
+         ~r/expected the second corner to be an \{x, y\} pixel position/},
+        {:fit_screen_coordinates, [{0, 0}, {1, 1}, "north", []],
+         ~r/expected the bearing to be a number/},
+        {:set_padding, [20], ~r/expected the padding to be a map/},
+        {:set_padding, [%{middle: 20}], ~r/expected the padding's sides to be/},
+        {:set_padding, [%{left: "20px"}], ~r/expected the padding's :left to be a number/},
+        {:set_roll, [:level], ~r/expected the roll to be a number/},
+        {:set_center_elevation, [nil], ~r/expected the elevation to be a number/},
+        {:set_vertical_field_of_view, ["wide"], ~r/expected the field of view to be a number/},
+        {:set_center_clamped_to_ground, ["no"], ~r/expected true or false, got: "no"/}
+      ]
+
+      for {function, args, message} <- bad do
+        assert_raise ArgumentError, message, fn -> API.__camera__(function, args) end
+      end
+    end
   end
 
   describe "style options" do
@@ -336,6 +619,15 @@ defmodule HoloMap.APITest do
                ]
 
       assert API.camera_for_bounds("explorer", [-71.0, 19.0, -70.0, 20.0], reply: :found) == :ok
+    end
+
+    test "camera_for_bounds/3 sends absolute_padding, which makes the padding replace the map's" do
+      assert API.__camera_for_bounds__([0, 0, 1, 1],
+               reply: :found,
+               padding: %{left: 320},
+               absolute_padding: true
+             )["args"] ==
+               [[[0, 0], [1, 1]], %{"padding" => %{left: 320}, "absolutePadding" => true}]
     end
 
     test "camera_for_bounds/3 refuses missing bounds, and options that move the camera" do

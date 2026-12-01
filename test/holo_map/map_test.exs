@@ -57,6 +57,14 @@ defmodule HoloMap.MapTest do
              }
     end
 
+    test "carries the camera's roll and its centre's elevation" do
+      html = render(HoloMap.Map, cid: "m", style: "s.json", roll: 15, elevation: 120)
+      spec = spec_for(html, "map")
+
+      assert spec["roll"] == 15
+      assert spec["elevation"] == 120
+    end
+
     test "normalises max_bounds from any accepted shape" do
       html =
         render(HoloMap.Map, cid: "m", style: "s.json", max_bounds: [-71.0, 19.0, -70.0, 20.0])

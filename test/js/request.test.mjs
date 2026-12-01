@@ -168,6 +168,50 @@ describe("answers", () => {
     ]);
   });
 
+  // HoloMap.API.camera_for_bounds/3 with absolute_padding.
+  test("sends a camera fitted with absolute padding with the padding it fitted with", () => {
+    const { cid } = loadedMap();
+
+    ask(cid, "cameraForBounds", [
+      [0, 0, 20, 10],
+      { padding: { left: 400 }, absolutePadding: true },
+    ]);
+
+    assert.deepEqual(answers(), [
+      {
+        result: {
+          center: [10, 5],
+          zoom: -1,
+          bearing: 0,
+          padding: { top: 0, bottom: 0, left: 400, right: 0 },
+        },
+      },
+    ]);
+  });
+
+  // The getters HoloMap.API.request/4 documents for the camera's state.
+  test("sends the camera's roll, padding, centre elevation, field of view and clamping", () => {
+    const { cid, map } = loadedMap();
+    map.jumpTo({ roll: 12, elevation: 250, padding: { left: 320 } });
+
+    ["getRoll", "getPadding", "getCenterElevation", "getCenterClampedToGround"].forEach((method) =>
+      ask(cid, method),
+    );
+    ask(cid, "getVerticalFieldOfView");
+
+    const [roll, padding, elevation, clamped, fov] = answers();
+    assert.deepEqual(
+      [roll, padding, elevation, clamped],
+      [
+        { result: 12 },
+        { result: { top: 0, bottom: 0, left: 320, right: 0 } },
+        { result: 250 },
+        { result: true },
+      ],
+    );
+    assert.ok(Math.abs(fov.result - 36.87) < 0.01, String(fov.result));
+  });
+
   test("sends an answer MapLibre leaves empty as nil", () => {
     const { cid } = loadedMap();
 

@@ -91,8 +91,47 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   not the sprite, with a new key applied from MapLibre's next request. The
   browser suites check each, and the page is in the layers, accessibility
   and navigation suites.
+- `HoloMap.API.fly_to/2`, `ease_to/2` and `jump_to/2` take `:roll`,
+  `:elevation`, `:around`, `:min_zoom` and `:freeze_elevation`, and
+  `fit_bounds/3` takes `:absolute_padding`, `:roll`, `:easing`, `:speed`,
+  `:curve`, `:screen_speed`, `:max_duration`, `:min_zoom` and
+  `:freeze_elevation`, under MapLibre's names. `:around` is a coordinate in
+  any shape `HoloMap.Spec.lng_lat/1` accepts, and `:offset` an `{x, y}`
+  tuple, each sent as the list MapLibre takes. `fly_to/2` documents which of
+  the three moves reads each option: MapLibre's `flyTo` and `easeTo` ignore
+  `:elevation`, which only `jump_to/2` sets, and only `ease_to/2` reads
+  `:around`.
+- `HoloMap.API.camera_for_bounds/3` takes `:absolute_padding`, and its
+  answer then carries the padding it fitted the box with.
+- `HoloMap.API` wraps the rest of MapLibre's camera methods: `pan_by/3`,
+  `pan_to/3`, `zoom_to/3`, `zoom_in/2`, `zoom_out/2`, `rotate_to/3`,
+  `reset_north/2`, `reset_north_pitch/2`, `snap_to_north/2`, `stop/1`,
+  `fit_screen_coordinates/5`, `set_padding/2`, `set_vertical_field_of_view/2`,
+  `set_roll/2`, `set_center_elevation/2` and
+  `set_center_clamped_to_ground/2`. Each takes coordinates and pixel
+  positions as tuples, and raises `ArgumentError` for an argument MapLibre
+  does not take and for an option the method does not read, the one its own
+  argument stands for among them. `request/4` documents the answers of
+  `getRoll`, `getPadding`, `getCenterElevation`, `getVerticalFieldOfView`
+  and `getCenterClampedToGround`.
+- `HoloMap.Map`'s `roll` and `elevation`, camera props as `center`, `zoom`,
+  `bearing` and `pitch` are: MapLibre builds the map with them, and a change
+  jumps the camera to the new value, without reporting the move to the
+  camera events. Set back to `nil`, they leave the camera as it is.
+- The demo's camera page steps the camera with the new methods, stops a
+  long flight, opens a side panel with `set_padding/2` and fits a box
+  beside it with `absolute_padding`. The coverage suite reads each step
+  back from MapLibre's camera.
 
 ### Changed
+
+- **Breaking:** `HoloMap.API.fly_to/2`, `ease_to/2`, `jump_to/2` and
+  `fit_bounds/3` raise
+  `ArgumentError` for an option they do not know, as the other
+  `HoloMap.API` functions do, rather than leaving it out: a misspelt option
+  used to do nothing, silently. An `:offset` that is not an `{x, y}` pair of
+  numbers raises as well. `fit_bounds/3` refuses `:center` and `:zoom`,
+  which the fit decides.
 
 - The browser runtime puts `window.HoloMap.map`, `cids` and `destroy` on
   `window` as soon as it loads, rather than once the first map boots. A page

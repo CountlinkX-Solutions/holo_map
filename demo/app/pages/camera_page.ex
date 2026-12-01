@@ -18,7 +18,8 @@ defmodule Demo.CameraPage do
       style: @style_url,
       places: @places,
       last: nil,
-      narrow: false
+      narrow: false,
+      panel: false
     )
   end
 
@@ -46,6 +47,24 @@ defmodule Demo.CameraPage do
       <button $click={:tilt}>Tilt and rotate</button>
       <button $click={:ease}>Ease north-up</button>
       <span>bearing and pitch</span>
+    </div>
+
+    <div class="controls">
+      <button $click={:zoom_in}>Zoom in a level</button>
+      <button $click={:zoom_out}>Zoom out a level</button>
+      <button $click={:pan_east}>Pan east</button>
+      <button $click={:rotate}>Rotate to 90°</button>
+      <button $click={:roll}>Roll 20°</button>
+      <button $click={:level}>Reset north and level</button>
+      <span>one step at a time</span>
+    </div>
+
+    <div class="controls">
+      <button $click={:far}>Fly to Sydney slowly</button>
+      <button $click={:stop}>Stop</button>
+      <button $click={:toggle_panel}>{Demo.CameraPage.panel_label(@panel)}</button>
+      <button $click={:fit_beside_panel}>Fit the Caribbean beside the panel</button>
+      <span>{Demo.CameraPage.panel_of(@panel)}</span>
     </div>
 
     <HoloMap.Map cid="camera" style={@style} center={{0.0, 20.0}} zoom={2}
@@ -111,6 +130,66 @@ defmodule Demo.CameraPage do
     put_state(component, :last, "jumped to 0, 0")
   end
 
+  def action(:zoom_in, _params, component) do
+    HoloMap.API.zoom_in("camera", duration: 300)
+    put_state(component, :last, "zoomed in")
+  end
+
+  def action(:zoom_out, _params, component) do
+    HoloMap.API.zoom_out("camera", duration: 300)
+    put_state(component, :last, "zoomed out")
+  end
+
+  def action(:pan_east, _params, component) do
+    HoloMap.API.pan_by("camera", {200, 0}, duration: 300)
+    put_state(component, :last, "panned 200 pixels east")
+  end
+
+  def action(:rotate, _params, component) do
+    HoloMap.API.rotate_to("camera", 90, duration: 500, easing: :ease_out)
+    put_state(component, :last, "rotated east up")
+  end
+
+  def action(:roll, _params, component) do
+    HoloMap.API.ease_to("camera", roll: 20, pitch: 40, duration: 500)
+    put_state(component, :last, "rolled 20 degrees")
+  end
+
+  def action(:level, _params, component) do
+    HoloMap.API.reset_north_pitch("camera", duration: 500)
+    put_state(component, :last, "north up and level")
+  end
+
+  def action(:far, _params, component) do
+    HoloMap.API.fly_to("camera", center: {151.21, -33.87}, zoom: 9, duration: 12_000)
+    put_state(component, :last, "flying to Sydney")
+  end
+
+  def action(:stop, _params, component) do
+    HoloMap.API.stop("camera")
+    put_state(component, :last, "stopped")
+  end
+
+  # A side panel 320 pixels wide would cover the map's left side. The padding
+  # moves the centre into what it leaves.
+  def action(:toggle_panel, _params, component) do
+    panel = !component.state.panel
+    HoloMap.API.set_padding("camera", Demo.CameraPage.panel_padding(panel))
+    put_state(component, :panel, panel)
+  end
+
+  def action(:fit_beside_panel, _params, component) do
+    HoloMap.API.fit_bounds("camera", [-85.0, 10.0, -60.0, 27.0],
+      padding: %{left: 320, top: 20, right: 20, bottom: 20},
+      absolute_padding: true,
+      duration: 1_000
+    )
+
+    component
+    |> put_state(:panel, true)
+    |> put_state(:last, "fitted the Caribbean beside the panel")
+  end
+
   def action(:toggle_width, _params, component) do
     put_state(component, :narrow, !component.state.narrow)
   end
@@ -125,6 +204,18 @@ defmodule Demo.CameraPage do
 
     put_state(component, :last, "fitted the world")
   end
+
+  @doc false
+  def panel_label(true), do: "Close the side panel"
+  def panel_label(false), do: "Open a side panel"
+
+  @doc false
+  def panel_of(true), do: "320 px of padding on the left"
+  def panel_of(false), do: "no padding"
+
+  @doc false
+  def panel_padding(true), do: %{left: 320}
+  def panel_padding(false), do: %{top: 0, bottom: 0, left: 0, right: 0}
 
   @doc false
   def width_label(true), do: "Widen the container"

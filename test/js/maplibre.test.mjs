@@ -944,6 +944,146 @@ describe("the fake's zoom and pitch limits", () => {
   });
 });
 
+// The camera's roll, centre elevation, padding and field of view, and the
+// camera methods HoloMap.API sends: jumpTo, setPadding, setRoll,
+// setCenterElevation and setVerticalFieldOfView in src/ui/camera.ts, setFov
+// and setPadding in src/camera/camera_updates.ts, interpolatePadding in
+// src/camera/camera_view_state.ts.
+describe("the fake's camera", () => {
+  const cameraMap = (options = {}) =>
+    new maplibre.Map({ container: document.createElement("div"), style: FIRST, ...options });
+
+  // The events `map` fires, by type, while `fn` runs.
+  function eventsDuring(map, fn) {
+    const types = ["movestart", "move", "moveend", "rollstart", "roll", "rollend", "zoomend"];
+    const fired = [];
+    const listeners = types.map((type) => [type, () => fired.push(type)]);
+    listeners.forEach(([type, listener]) => map.on(type, listener));
+    fn();
+    listeners.forEach(([type, listener]) => map.off(type, listener));
+    return fired;
+  }
+
+  test("starts with the roll and the elevation it is built with, no padding, and MapLibre's field of view", () => {
+    const map = cameraMap({ roll: 12, elevation: 300 });
+
+    assert.equal(map.getRoll(), 12);
+    assert.equal(map.getCenterElevation(), 300);
+    assert.deepEqual(map.getPadding(), { top: 0, bottom: 0, left: 0, right: 0 });
+    assert.ok(Math.abs(map.getVerticalFieldOfView() - 36.8699) < 1e-4);
+    assert.equal(map.getCenterClampedToGround(), true);
+    assert.equal(cameraMap({ centerClampedToGround: false }).getCenterClampedToGround(), false);
+  });
+
+  test("jumps to a roll with its events, and to an elevation and a padding with a move's alone", () => {
+    const map = cameraMap();
+
+    assert.deepEqual(
+      eventsDuring(map, () => map.jumpTo({ roll: 20 })),
+      ["movestart", "move", "rollstart", "roll", "rollend", "moveend"],
+    );
+    assert.deepEqual(
+      eventsDuring(map, () => map.jumpTo({ elevation: 120, padding: { left: 300 } })),
+      ["movestart", "move", "moveend"],
+    );
+    assert.deepEqual([map.getRoll(), map.getCenterElevation()], [20, 120]);
+  });
+
+  test("sets the padding's sides given, keeps the others, and hands out a copy", () => {
+    const map = cameraMap();
+
+    map.setPadding({ left: 300, top: 40 });
+    map.setPadding({ top: 10 });
+
+    const padding = map.getPadding();
+    assert.deepEqual(padding, { top: 10, bottom: 0, left: 300, right: 0 });
+    padding.left = 0;
+    assert.equal(map.getPadding().left, 300);
+  });
+
+  test("sets the roll and the centre elevation as jumps do, with the event data given", () => {
+    const map = cameraMap();
+    const data = [];
+    map.on("rollend", (event) => data.push(event.holoMapReconciled));
+
+    map.setRoll(15, { holoMapReconciled: true });
+    map.setCenterElevation(80);
+
+    assert.deepEqual(
+      map.callsTo("jumpTo").map(([camera]) => camera),
+      [{ roll: 15 }, { elevation: 80 }],
+    );
+    assert.deepEqual(data, [true]);
+  });
+
+  test("keeps the field of view between 0.1 and 150 degrees, with a move only for another value", () => {
+    const map = cameraMap();
+
+    assert.deepEqual(eventsDuring(map, () => map.setVerticalFieldOfView(30)), [
+      "movestart",
+      "move",
+      "moveend",
+    ]);
+    assert.equal(map.getVerticalFieldOfView(), 30);
+    assert.deepEqual(
+      eventsDuring(map, () => map.setVerticalFieldOfView(30)),
+      [],
+    );
+
+    map.setVerticalFieldOfView(200);
+    assert.equal(map.getVerticalFieldOfView(), 150);
+    map.setVerticalFieldOfView(0);
+    assert.equal(map.getVerticalFieldOfView(), 0.1);
+  });
+
+  test("records the animated moves with their arguments, and leaves the camera where it is", () => {
+    const map = cameraMap({ center: [10, 20], zoom: 3 });
+    const easing = (t) => t;
+    map.calls.length = 0;
+
+    map.panBy([0, -200], { easing });
+    map.panTo([1, 2], { duration: 300 });
+    map.zoomTo(5, { around: [10, 20] });
+    map.rotateTo(90);
+    map.zoomIn();
+    map.zoomOut({ duration: 0 });
+    map.resetNorth();
+    map.resetNorthPitch();
+    map.snapToNorth();
+    map.fitScreenCoordinates([0, 0], [100, 100], 45, { padding: 20 });
+    map.stop();
+
+    assert.deepEqual(
+      map.calls.map(([name, ...args]) => [name, ...args.slice(0, -1)]),
+      [
+        ["panBy", [0, -200], { easing }],
+        ["panTo", [1, 2], { duration: 300 }],
+        ["zoomTo", 5, { around: [10, 20] }],
+        ["rotateTo", 90, undefined],
+        ["zoomIn", undefined],
+        ["zoomOut", { duration: 0 }],
+        ["resetNorth", undefined],
+        ["resetNorthPitch", undefined],
+        ["snapToNorth", undefined],
+        ["fitScreenCoordinates", [0, 0], [100, 100], 45, { padding: 20 }],
+        ["stop"],
+      ],
+    );
+    assert.deepEqual(map.getCenter().toArray(), [10, 20]);
+    assert.equal(map.getZoom(), 3);
+  });
+
+  test("keeps whether the centre is clamped to the ground, which moves nothing", () => {
+    const map = cameraMap();
+
+    assert.deepEqual(
+      eventsDuring(map, () => map.setCenterClampedToGround(false)),
+      [],
+    );
+    assert.equal(map.getCenterClampedToGround(), false);
+  });
+});
+
 // The runtime's reply channel turns what these return into plain data for
 // Elixir, so the fake returns MapLibre's own types where MapLibre does
 // (LngLat in src/geo/lng_lat.ts, LngLatBounds in src/geo/lng_lat_bounds.ts,
@@ -1100,6 +1240,27 @@ describe("the fake's queries and camera math", () => {
     assert.deepEqual([turned.zoom, turned.bearing], [1.5, 30]);
 
     assert.equal(map.cameraForBounds([0, 0, 20, 10], { padding: 500 }), undefined);
+  });
+
+  // The box fits inside the viewport less the padding given and the map's
+  // own padding, or with absolutePadding less the padding given alone, which
+  // the camera then carries, every side of it (_cameraForBoxAndBearing in
+  // src/ui/camera.ts).
+  test("fits bounds within the map's padding too, unless absolutePadding replaces it", () => {
+    const map = cameraMap();
+    map.setPadding({ left: 400 });
+
+    // Half the viewport's width left, so the box fits a level further out.
+    const added = map.cameraForBounds([0, 0, 20, 10]);
+    assert.equal(added.zoom, -1);
+    assert.equal(added.padding, undefined);
+
+    const replaced = map.cameraForBounds([0, 0, 20, 10], {
+      padding: { top: 10 },
+      absolutePadding: true,
+    });
+    assert.ok(replaced.zoom < 0 && replaced.zoom > -1, String(replaced.zoom));
+    assert.deepEqual(replaced.padding, { top: 10, bottom: 0, left: 0, right: 0 });
   });
 
   test("keeps feature state per feature, and reports a source it lacks as an error", () => {

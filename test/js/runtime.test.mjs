@@ -709,6 +709,77 @@ describe("camera easing", () => {
 
     assert.deepEqual(handle.map.callsTo("flyTo"), [[{ zoom: 4, duration: 800 }, {}]]);
   });
+
+  // HoloMap.API's camera methods send their options after the method's own
+  // arguments: panBy(offset, options), zoomIn(options),
+  // fitScreenCoordinates(p0, p1, bearing, options).
+  test("builds the easing of a camera method's options, wherever they come among its arguments", () => {
+    const handle = mountMap();
+    handle.map.loadStyle();
+
+    invoke(handle.cid, "panBy", [[0, -200], { duration: 300, easing: "linear" }]);
+    invoke(handle.cid, "zoomIn", [{ easing: "ease-in-out" }]);
+    invoke(handle.cid, "fitScreenCoordinates", [
+      [0, 0],
+      [400, 200],
+      45,
+      { padding: 20, easing: ["cubic-bezier", 0.25, 0.1, 0.25, 1] },
+    ]);
+
+    const [[offset, panOptions]] = handle.map.callsTo("panBy");
+    assert.deepEqual(offset, [0, -200]);
+    assert.equal(panOptions.duration, 300);
+    assertCurve(panOptions.easing, TIMES);
+
+    const [[zoomOptions]] = handle.map.callsTo("zoomIn");
+    assertCurve(zoomOptions.easing, [0.019722, 0.129162, 0.5, 0.870838, 0.980278]);
+
+    const [[first, second, bearing, fitOptions]] = handle.map.callsTo("fitScreenCoordinates");
+    assert.deepEqual([first, second, bearing, fitOptions.padding], [[0, 0], [400, 200], 45, 20]);
+    assertCurve(fitOptions.easing, [0.094796, 0.408511, 0.802403, 0.960459, 0.994316]);
+    assert.deepEqual(logged.warnings, []);
+  });
+});
+
+// The camera methods HoloMap.API sends with no options: the setters and
+// stop. Each reaches MapLibre as it is, and a move one makes is the
+// application's, reported as one fly_to/2 makes is.
+describe("camera methods", () => {
+  const MOVES = {
+    moveend: { action: "moved", target: "page" },
+    rollend: { action: "rolled", target: "page" },
+  };
+
+  test("reports the moves the camera setters make to the map's move events", () => {
+    const handle = mountMap({ events: MOVES });
+    handle.map.loadStyle();
+
+    invoke(handle.cid, "setRoll", [15]);
+    invoke(handle.cid, "setPadding", [{ left: 320 }]);
+    invoke(handle.cid, "setCenterElevation", [120]);
+    invoke(handle.cid, "setVerticalFieldOfView", [30]);
+
+    assert.equal(handle.map.getRoll(), 15);
+    assert.deepEqual(handle.map.getPadding(), { top: 0, bottom: 0, left: 320, right: 0 });
+    assert.equal(handle.map.getCenterElevation(), 120);
+    assert.equal(handle.map.getVerticalFieldOfView(), 30);
+    assert.deepEqual(
+      dispatched.map(([action]) => action),
+      ["rolled", "moved", "moved", "moved", "moved"],
+    );
+  });
+
+  test("hands stop and setCenterClampedToGround their arguments, and reports nothing", () => {
+    const handle = mountMap({ events: MOVES });
+    handle.map.loadStyle();
+
+    invoke(handle.cid, "setCenterClampedToGround", [false]);
+    invoke(handle.cid, "stop", []);
+
+    assert.equal(handle.map.getCenterClampedToGround(), false);
+    assert.deepEqual(handle.map.callsTo("stop"), [[]]);
+    assert.deepEqual(dispatched, []);
+  });
 });
 
 describe("update", () => {
@@ -1509,6 +1580,53 @@ describe("update", () => {
       [{ center: [10, 20] }, { holoMapReconciled: true }],
     ]);
     assert.deepEqual(handle.map.callsTo("setStyle"), []);
+  });
+
+  // roll and elevation are camera props as center, zoom, bearing and pitch
+  // are: MapLibre is built with them, and a change jumps the camera, marked
+  // as the runtime's own move, so no camera event reports it.
+  test("jumps to a new roll and elevation, reporting neither move", async () => {
+    const spec = { style: STYLE, roll: 10, elevation: 50 };
+    const handle = mountMap({
+      spec,
+      events: {
+        moveend: { action: "moved", target: "page" },
+        rollend: { action: "rolled", target: "page" },
+      },
+    });
+    assert.deepEqual([handle.map.getRoll(), handle.map.getCenterElevation()], [10, 50]);
+
+    handle.setSpec("map", { ...spec, roll: 25 });
+    await settle();
+    handle.setSpec("map", { ...spec, roll: 25, elevation: 300 });
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("jumpTo"), [
+      [{ roll: 25 }, { holoMapReconciled: true }],
+      [{ elevation: 300 }, { holoMapReconciled: true }],
+    ]);
+    assert.deepEqual([handle.map.getRoll(), handle.map.getCenterElevation()], [25, 300]);
+    assert.deepEqual(dispatched, []);
+    assert.deepEqual(logged.warnings, []);
+
+    // The user's next roll is reported.
+    handle.map.jumpTo({ roll: 5 });
+    assert.deepEqual(
+      dispatched.map(([action]) => action),
+      ["rolled", "moved"],
+    );
+  });
+
+  // Like the other camera props, one set back to nil leaves the camera
+  // where it is.
+  test("leaves the roll and the elevation as they are when their props are set back to nil", async () => {
+    const handle = mountMap({ spec: { style: STYLE, roll: 10, elevation: 50 } });
+
+    handle.setSpec("map", { style: STYLE });
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("jumpTo"), []);
+    assert.deepEqual([handle.map.getRoll(), handle.map.getCenterElevation()], [10, 50]);
   });
 
   // Every render that changes one definition reconciles them all. The drag

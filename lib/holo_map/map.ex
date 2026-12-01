@@ -57,8 +57,9 @@ defmodule HoloMap.Map do
 
   ## Declarative camera versus animated camera
 
-  `center`, `zoom`, `bearing` and `pitch` are state. Changing one jumps the
-  camera there, and panning the map by hand does *not* write back into them:
+  `center`, `zoom`, `bearing`, `pitch`, `roll` and `elevation` are state.
+  Changing one jumps the camera there, and panning the map by hand does *not*
+  write back into them:
   the props describe where the application thinks the camera should be, not
   where the user dragged it. Nothing re-renders while the user interacts, so
   there is no fight between the two.
@@ -423,6 +424,8 @@ defmodule HoloMap.Map do
   | `style` | string or map | Applies | **Required.** Style URL or inline style object. See [Changing the style](#module-changing-the-style) |
   | `center` | `{lng, lat}` | Applies | Camera centre |
   | `zoom` / `bearing` / `pitch` | number | Applies | Camera attitude |
+  | `roll` | number | Applies | The camera's turn about the line it looks along, in degrees |
+  | `elevation` | number | Applies | The centre's elevation, in metres above sea level. Over terrain, MapLibre puts the centre back on the ground on the next move, unless `HoloMap.API.set_center_clamped_to_ground/2` turned that off |
   | `min_zoom` / `max_zoom` / `min_pitch` / `max_pitch` | number | Applies | Camera constraints. `nil` lifts one |
   | `max_bounds` | bounds | Applies | Pan constraint, in any shape `HoloMap.Spec.bounds/1` accepts. `nil` lifts it |
   | `interactive` | boolean | Applies | `false` for a static, non-navigable map. See [Interaction](#module-interaction) |
@@ -569,6 +572,8 @@ defmodule HoloMap.Map do
     zoom: "zoom",
     bearing: "bearing",
     pitch: "pitch",
+    roll: "roll",
+    elevation: "elevation",
     min_zoom: "minZoom",
     max_zoom: "maxZoom",
     min_pitch: "minPitch",
@@ -611,6 +616,8 @@ defmodule HoloMap.Map do
   prop :zoom, :any, default: nil
   prop :bearing, :any, default: nil
   prop :pitch, :any, default: nil
+  prop :roll, :any, default: nil
+  prop :elevation, :any, default: nil
   prop :min_zoom, :any, default: nil
   prop :max_zoom, :any, default: nil
   prop :min_pitch, :any, default: nil
@@ -754,6 +761,8 @@ defmodule HoloMap.Map do
             zoom: @zoom,
             bearing: @bearing,
             pitch: @pitch,
+            roll: @roll,
+            elevation: @elevation,
             min_zoom: @min_zoom,
             max_zoom: @max_zoom,
             min_pitch: @min_pitch,
