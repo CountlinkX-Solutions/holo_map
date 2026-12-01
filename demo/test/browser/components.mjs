@@ -63,6 +63,73 @@ record("basic: three controls attached", r.controls >= 3, `found ${r.controls}`)
 record("basic: the map is reachable from plain JavaScript",
   await page.evaluate(() => Boolean(window.HoloMap?.map?.("basic"))));
 
+// --- basic page: the settings MapLibre keeps for the whole page -------------
+// The basic page's map sets worker_count={2} and prewarm, among others, which
+// the browser runtime hands MapLibre before it builds the map. The page here
+// is a fresh one, whose MapLibre starts its workers for this map: the
+// workers it constructs are counted as the page's scripts make them.
+await step("page settings: MapLibre started the workers worker_count asks for", async () => {
+  const fresh = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await fresh.addInitScript(() => {
+    const Native = window.Worker;
+    window.__workers = 0;
+    window.Worker = class extends Native {
+      constructor(...args) {
+        super(...args);
+        window.__workers += 1;
+      }
+    };
+  });
+  await fresh.goto(`${BASE}/basic`, { waitUntil: "domcontentloaded" });
+  await fresh.waitForFunction(() => window.HoloMap?.map?.("basic")?.loaded(), null, { timeout: 20000 });
+  const workers = await fresh.evaluate(() => window.__workers);
+  record("page settings: MapLibre started two workers, as worker_count asks", workers === 2,
+    `${workers} workers`);
+  await fresh.close();
+});
+
+// On a page that enforces Trusted Types, MapLibre's worker URL and its
+// attribution's markup need a policy, which trusted_types_policy="holo-map"
+// has the browser runtime create before MapLibre builds the map. Hologram's
+// own code and bundles go through the page's default policy, as the
+// Installation guide shows. The page's response gets the header here.
+await step("page settings: the map draws on a page that enforces Trusted Types", async () => {
+  const strict = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await strict.addInitScript(() => {
+    window.__violations = [];
+    document.addEventListener("securitypolicyviolation", (event) =>
+      window.__violations.push(`${event.violatedDirective}: ${(event.sample || "").slice(0, 60)}`));
+    trustedTypes.createPolicy("default", {
+      createScript: (code) => code,
+      createScriptURL: (url) => {
+        if (new URL(url, location.href).pathname.startsWith("/hologram/")) return url;
+        throw new TypeError(`Blocked script URL ${url}`);
+      },
+    });
+  });
+  await strict.route(`${BASE}/basic`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      headers: {
+        ...response.headers(),
+        "content-security-policy": "require-trusted-types-for 'script'; trusted-types default holo-map",
+      },
+    });
+  });
+  await strict.goto(`${BASE}/basic`, { waitUntil: "domcontentloaded" });
+  const drawn = await strict.waitForFunction(() => {
+    const map = window.HoloMap?.map?.("basic");
+    return map && map.isStyleLoaded() && map.areTilesLoaded();
+  }, null, { timeout: 20000 }).then(() => true, () => false);
+  const violations = await strict.evaluate(() => window.__violations);
+  record("page settings: under Trusted Types, the map loaded its style and its tiles through its workers",
+    drawn, String(drawn));
+  record("page settings: under Trusted Types, nothing was refused", violations.length === 0,
+    violations.slice(0, 2).join(" | "));
+  await strict.close();
+});
+
 // --- basic page: a limit set and lifted from state, the map locked ----------
 // What the page logs is what on_move_end reported, so an unchanged log means
 // no move reached the application.

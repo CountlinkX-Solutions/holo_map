@@ -285,6 +285,46 @@ defmodule HoloMap.MapTest do
     end
   end
 
+  describe "settings for the whole page" do
+    test "send each under MapLibre's name, a bare prewarm meaning true" do
+      html =
+        render(HoloMap.Map,
+          cid: "m",
+          style: "s.json",
+          worker_count: 2,
+          max_parallel_image_requests: 32,
+          trusted_types_policy: "holo-map",
+          prewarm: ""
+        )
+
+      assert Map.delete(spec_for(html, "map"), "style") == %{
+               "workerCount" => 2,
+               "maxParallelImageRequests" => 32,
+               "trustedTypesPolicy" => "holo-map",
+               "prewarm" => true
+             }
+    end
+
+    test "raise for a value MapLibre does not take" do
+      bad = [
+        {:worker_count, 0, ~r/expected worker_count to be a positive integer, got: 0/},
+        {:worker_count, 1.5, ~r/expected worker_count to be a positive integer/},
+        {:max_parallel_image_requests, -1,
+         ~r/expected max_parallel_image_requests to be a positive integer, got: -1/},
+        {:trusted_types_policy, "holo map",
+         ~r/expected trusted_types_policy to be a Trusted Types policy name/},
+        {:trusted_types_policy, "", ~r/expected trusted_types_policy to be a Trusted Types/},
+        {:prewarm, "sometimes", ~r/expected a boolean/}
+      ]
+
+      for {prop, value, message} <- bad do
+        assert_raise ArgumentError, message, fn ->
+          render(HoloMap.Map, [{:cid, "m"}, {:style, "s.json"}, {prop, value}])
+        end
+      end
+    end
+  end
+
   describe "interaction handlers" do
     @handler_keys ~w(dragRotate dragPan scrollZoom doubleClickZoom boxZoom keyboard
                      touchZoomRotate touchPitch)

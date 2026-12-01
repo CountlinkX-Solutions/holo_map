@@ -53,7 +53,41 @@ defmodule HoloMap.Map do
   MapLibre keeps one worker URL per page, and the first map to boot sets it. A
   later map that asks for another one, its own `worker_url` or the default,
   runs on the page's worker, and the browser runtime logs a warning once for
-  each other URL. Give every map on a page the same `worker_url`.
+  each other URL. Give every map on a page the same `worker_url`. The other
+  settings MapLibre keeps for the whole page follow the same rule (see
+  [Settings for the whole page](#module-settings-for-the-whole-page)).
+
+  ## Settings for the whole page
+
+  MapLibre keeps a few settings in its module, for every map it draws, and
+  takes each before it builds the first map:
+
+  | Prop | MapLibre | What it sets |
+  | ---- | -------- | ------------ |
+  | `worker_url` | `setWorkerUrl` | Where the workers start from (see [The worker URL](#module-the-worker-url)) |
+  | `worker_count` | `setWorkerCount` | How many workers parse tiles. MapLibre's default is 1, and up to 3 in Safari |
+  | `max_parallel_image_requests` | `setMaxParallelImageRequests` | The most images, raster tiles among them, requested at a time. MapLibre's default is 16 |
+  | `trusted_types_policy` | `setTrustedTypesPolicy` | The name of the Trusted Types policy the browser runtime creates for MapLibre, on a page that enforces Trusted Types. See the [Installation guide](installation.html#trusted-types) |
+  | `prewarm` | `prewarm` | Start the workers before the map is built, and keep them for the next map once the last one is gone |
+
+  The first map to boot sets them, before MapLibre builds it, in that order:
+  `prewarm` starts the workers, so it comes after what they are built with. A
+  later map runs with the settings in place: one that asks for another value
+  of a setting logs a warning in the browser console, once for each value,
+  naming the setting, and a change to one on a map that is built logs one as
+  well. A map that leaves a setting out asks for nothing, except `worker_url`,
+  whose default is a URL of its own.
+
+  The rule holds for each copy of MapLibre: every Hologram page bundle
+  carries its own (see the
+  [Registering JavaScript guide](javascript.html#why-not-js_import)), and the
+  first map of a page whose bundle the browser had not loaded yet sets that
+  copy's settings. Give every map of the application the same values, or
+  leave them out, rather than setting them on one page only.
+
+  `prewarm` suits an application that moves between pages with maps: MapLibre
+  ends its workers when the last map of its copy goes, and starts them again
+  for the next one, unless they were prewarmed.
 
   ## Declarative camera versus animated camera
 
@@ -526,6 +560,9 @@ defmodule HoloMap.Map do
   | `logo_position` | string | Build only | The corner of `maplibre_logo`: `"top-left"`, `"top-right"`, `"bottom-left"` or `"bottom-right"`. Default `"bottom-left"` |
   | `options` | map | Build only, but see above | Raw MapLibre constructor options, merged last. Keys must be MapLibre's own camelCase names: `options={%{"maplibreLogo" => true}}`. A typed prop is the better choice where there is one. A `"canvasContextAttributes"` map given here is merged with `antialias`, and its keys win |
   | `worker_url` | string | Build only | Where the application serves `maplibre-gl-worker.mjs`. Default `"/assets/maplibre-gl-worker.mjs?v=<MapLibre version>"`. See [The worker URL](#module-the-worker-url) |
+  | `worker_count` / `max_parallel_image_requests` | positive integer | Once per page | MapLibre's worker count and the most image requests it makes at a time. See [Settings for the whole page](#module-settings-for-the-whole-page) |
+  | `trusted_types_policy` | string | Once per page | The name of a Trusted Types policy for MapLibre. See [Settings for the whole page](#module-settings-for-the-whole-page) |
+  | `prewarm` | boolean | Once per page | Start MapLibre's workers early, and keep them between maps. See [Settings for the whole page](#module-settings-for-the-whole-page) |
   | `class` | string | Applies | CSS classes for the wrapper element |
   | `height` / `width` | string | Applies | Inline size for the canvas. `nil` opts out and leaves sizing to CSS |
 
@@ -647,7 +684,8 @@ defmodule HoloMap.Map do
     :show_tile_boundaries,
     :show_collision_boxes,
     :show_overdraw_inspector,
-    :show_padding
+    :show_padding,
+    :prewarm
   ]
 
   @option_keys [
@@ -715,7 +753,11 @@ defmodule HoloMap.Map do
     show_tile_boundaries: "showTileBoundaries",
     show_collision_boxes: "showCollisionBoxes",
     show_overdraw_inspector: "showOverdrawInspector",
-    show_padding: "showPadding"
+    show_padding: "showPadding",
+    worker_count: "workerCount",
+    max_parallel_image_requests: "maxParallelImageRequests",
+    trusted_types_policy: "trustedTypesPolicy",
+    prewarm: "prewarm"
   ]
 
   prop :style, :any, required: true
@@ -788,6 +830,10 @@ defmodule HoloMap.Map do
   prop :show_collision_boxes, :any, default: nil
   prop :show_overdraw_inspector, :any, default: nil
   prop :show_padding, :any, default: nil
+  prop :worker_count, :any, default: nil
+  prop :max_parallel_image_requests, :any, default: nil
+  prop :trusted_types_policy, :string, default: nil
+  prop :prewarm, :any, default: nil
 
   prop :options, :map, default: %{}
   prop :class, :string, default: nil
@@ -954,6 +1000,10 @@ defmodule HoloMap.Map do
             show_collision_boxes: @show_collision_boxes,
             show_overdraw_inspector: @show_overdraw_inspector,
             show_padding: @show_padding,
+            worker_count: @worker_count,
+            max_parallel_image_requests: @max_parallel_image_requests,
+            trusted_types_policy: @trusted_types_policy,
+            prewarm: @prewarm,
             options: @options
           })}
           data-hm-events={HoloMap.Map.__events__(
@@ -1067,6 +1117,12 @@ defmodule HoloMap.Map do
     |> Map.put(:max_canvas_size, max_canvas_size(props.max_canvas_size))
     |> Map.put(:terrain_skirt_length, terrain_skirt_length(props.terrain_skirt_length))
     |> Map.put(:logo_position, logo_position(props.logo_position))
+    |> Map.put(:worker_count, positive_integer(props.worker_count, :worker_count))
+    |> Map.put(
+      :max_parallel_image_requests,
+      positive_integer(props.max_parallel_image_requests, :max_parallel_image_requests)
+    )
+    |> Map.put(:trusted_types_policy, trusted_types_policy(props.trusted_types_policy))
     |> Spec.take(@option_keys)
     |> Map.merge(options)
     |> Map.put("canvasContextAttributes", canvas_context_attributes(props.antialias, options))
@@ -1106,6 +1162,37 @@ defmodule HoloMap.Map do
   defp terrain_skirt_length(other) do
     raise ArgumentError,
           ~s(expected terrain_skirt_length to be "auto" or "none", got: #{inspect(other)})
+  end
+
+  # A count MapLibre takes for the whole page, such as its workers'.
+  defp positive_integer(nil, _prop), do: nil
+  defp positive_integer(count, _prop) when is_integer(count) and count > 0, do: count
+
+  defp positive_integer(other, prop) do
+    raise ArgumentError, "expected #{prop} to be a positive integer, got: #{inspect(other)}"
+  end
+
+  # The name of a Trusted Types policy, as a page's Content Security Policy
+  # names the policies it allows (tt-policy-name in the Trusted Types
+  # specification).
+  @policy_name ~r/\A[A-Za-z0-9\-#=_\/@.%]+\z/
+
+  defp trusted_types_policy(nil), do: nil
+
+  defp trusted_types_policy(name) when is_binary(name) do
+    if Regex.match?(@policy_name, name) do
+      name
+    else
+      trusted_types_policy(:invalid, name)
+    end
+  end
+
+  defp trusted_types_policy(other), do: trusted_types_policy(:invalid, other)
+
+  defp trusted_types_policy(:invalid, value) do
+    raise ArgumentError,
+          "expected trusted_types_policy to be a Trusted Types policy name, made of letters, " <>
+            "digits and - # = _ / @ . %, got: #{inspect(value)}"
   end
 
   # The corner MapLibre adds its logo in, one a control can take.
