@@ -133,6 +133,24 @@ defmodule HoloMap.Map do
   is off, through its own prop or `interactive`, keeps its rotation and rates
   for when it turns on.
 
+  ## Debug toggles
+
+  `show_tile_boundaries`, `show_collision_boxes`, `show_overdraw_inspector`
+  and `show_padding` turn on MapLibre's rendering debug views: an outline and
+  the id of each tile, boxes around the labels and icons that show which were
+  placed and which collided, a shade for how many times each pixel was
+  drawn, and the camera's padding. Each applies as it changes, so a debug
+  switch can be state:
+
+      <HoloMap.Map cid="dev" style={@style} show_tile_boundaries={@debug}
+                   show_collision_boxes={@debug} />
+
+  They are properties of MapLibre's map rather than options, and the browser
+  runtime sets them once the map is built and as they change. MapLibre draws
+  collision boxes from the style's tiles, so `show_collision_boxes` waits for
+  the style, as a layer does, while one loads or the WebGL context is lost.
+  Each is off unless set.
+
   ## Global state
 
   A style can read named values with MapLibre's `global-state` expression,
@@ -452,8 +470,8 @@ defmodule HoloMap.Map do
   `bounds`, `fit_bounds_options`, `rotate_speed`, `pitch_speed`,
   `roll_enabled`, `reduce_motion`, `click_tolerance`, `max_canvas_size`,
   `max_tile_cache_zoom_levels`, `zoom_levels_to_overscale`,
-  `terrain_skirt_length`, `cross_source_collisions` and
-  `refresh_expired_tiles`.
+  `terrain_skirt_length`, `cross_source_collisions`,
+  `refresh_expired_tiles`, `maplibre_logo` and `logo_position`.
   A change to one leaves the map as it was built, and the browser runtime logs
   a console warning that names the MapLibre option, once for each option on
   each map. A key of `options` is build only as well, unless it is the
@@ -503,6 +521,9 @@ defmodule HoloMap.Map do
   | `terrain_skirt_length` | `"auto"` or `"none"` | Build only | `"none"` leaves out the skirts along terrain tiles' edges, which can show as lines under a see-through background, at the cost of hairline gaps between tiles. Default `"auto"` |
   | `cross_source_collisions` | boolean | Build only | `false` lets labels of different sources overlap. Default true |
   | `refresh_expired_tiles` | boolean | Build only | `false` keeps tiles past the expiry their server gave them. Default true |
+  | `show_tile_boundaries` / `show_collision_boxes` / `show_overdraw_inspector` / `show_padding` | boolean | Applies | MapLibre's rendering debug views. See [Debug toggles](#module-debug-toggles) |
+  | `maplibre_logo` | boolean | Build only | Show MapLibre's logo. Default false. `HoloMap.Control.Logo` adds it as a component instead, which can change |
+  | `logo_position` | string | Build only | The corner of `maplibre_logo`: `"top-left"`, `"top-right"`, `"bottom-left"` or `"bottom-right"`. Default `"bottom-left"` |
   | `options` | map | Build only, but see above | Raw MapLibre constructor options, merged last. Keys must be MapLibre's own camelCase names: `options={%{"maplibreLogo" => true}}`. A typed prop is the better choice where there is one. A `"canvasContextAttributes"` map given here is merged with `antialias`, and its keys win |
   | `worker_url` | string | Build only | Where the application serves `maplibre-gl-worker.mjs`. Default `"/assets/maplibre-gl-worker.mjs?v=<MapLibre version>"`. See [The worker URL](#module-the-worker-url) |
   | `class` | string | Applies | CSS classes for the wrapper element |
@@ -621,7 +642,12 @@ defmodule HoloMap.Map do
     :roll_enabled,
     :cancel_pending_tile_requests_while_zooming,
     :cross_source_collisions,
-    :refresh_expired_tiles
+    :refresh_expired_tiles,
+    :maplibre_logo,
+    :show_tile_boundaries,
+    :show_collision_boxes,
+    :show_overdraw_inspector,
+    :show_padding
   ]
 
   @option_keys [
@@ -683,7 +709,13 @@ defmodule HoloMap.Map do
     zoom_levels_to_overscale: "zoomLevelsToOverscale",
     terrain_skirt_length: "terrainSkirtLength",
     cross_source_collisions: "crossSourceCollisions",
-    refresh_expired_tiles: "refreshExpiredTiles"
+    refresh_expired_tiles: "refreshExpiredTiles",
+    maplibre_logo: "maplibreLogo",
+    logo_position: "logoPosition",
+    show_tile_boundaries: "showTileBoundaries",
+    show_collision_boxes: "showCollisionBoxes",
+    show_overdraw_inspector: "showOverdrawInspector",
+    show_padding: "showPadding"
   ]
 
   prop :style, :any, required: true
@@ -750,6 +782,12 @@ defmodule HoloMap.Map do
   prop :terrain_skirt_length, :any, default: nil
   prop :cross_source_collisions, :any, default: nil
   prop :refresh_expired_tiles, :any, default: nil
+  prop :maplibre_logo, :any, default: nil
+  prop :logo_position, :string, default: nil
+  prop :show_tile_boundaries, :any, default: nil
+  prop :show_collision_boxes, :any, default: nil
+  prop :show_overdraw_inspector, :any, default: nil
+  prop :show_padding, :any, default: nil
 
   prop :options, :map, default: %{}
   prop :class, :string, default: nil
@@ -910,6 +948,12 @@ defmodule HoloMap.Map do
             terrain_skirt_length: @terrain_skirt_length,
             cross_source_collisions: @cross_source_collisions,
             refresh_expired_tiles: @refresh_expired_tiles,
+            maplibre_logo: @maplibre_logo,
+            logo_position: @logo_position,
+            show_tile_boundaries: @show_tile_boundaries,
+            show_collision_boxes: @show_collision_boxes,
+            show_overdraw_inspector: @show_overdraw_inspector,
+            show_padding: @show_padding,
             options: @options
           })}
           data-hm-events={HoloMap.Map.__events__(
@@ -1022,6 +1066,7 @@ defmodule HoloMap.Map do
     |> Map.put(:fit_bounds_options, fit_bounds_options(props.fit_bounds_options))
     |> Map.put(:max_canvas_size, max_canvas_size(props.max_canvas_size))
     |> Map.put(:terrain_skirt_length, terrain_skirt_length(props.terrain_skirt_length))
+    |> Map.put(:logo_position, logo_position(props.logo_position))
     |> Spec.take(@option_keys)
     |> Map.merge(options)
     |> Map.put("canvasContextAttributes", canvas_context_attributes(props.antialias, options))
@@ -1061,6 +1106,19 @@ defmodule HoloMap.Map do
   defp terrain_skirt_length(other) do
     raise ArgumentError,
           ~s(expected terrain_skirt_length to be "auto" or "none", got: #{inspect(other)})
+  end
+
+  # The corner MapLibre adds its logo in, one a control can take.
+  defp logo_position(nil), do: nil
+
+  defp logo_position(position) do
+    if position in HoloMap.Control.positions() do
+      position
+    else
+      raise ArgumentError,
+            ~s(expected logo_position to be "top-left", "top-right", "bottom-left" or ) <>
+              ~s("bottom-right", got: #{inspect(position)})
+    end
   end
 
   # The interaction handlers, each with the settings a map may give it in

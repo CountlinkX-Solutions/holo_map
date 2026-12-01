@@ -9,12 +9,33 @@ defmodule HoloMap.Control.Fullscreen do
   | Prop | Type | Notes |
   | ---- | ---- | ----- |
   | `position` | string | Corner to place the control in. Default `"top-right"` |
+  | `container` | string | The id of the element to make fullscreen in place of the map's container |
+  | `pseudo` | boolean | Fill the browser's window with CSS rather than through the browser's fullscreen API. Default false |
 
   The button expands the map's own container, so anything rendered outside it,
   such as a sidebar or a legend in your own markup, is not part of the
   fullscreen view.
   Put controls that should survive fullscreen inside the map as `HoloMap.Control`
-  components.
+  components, or name an element that holds both the map and that markup in
+  `container`:
+
+      <div id="dashboard">
+        <aside>...</aside>
+        <HoloMap.Map cid="fleet" style={@style}>
+          <HoloMap.Control.Fullscreen container="dashboard" />
+        </HoloMap.Map>
+      </div>
+
+  A prop cannot carry an element, so `container` names one by its id, which
+  the browser runtime looks up when it adds the control. The element must be
+  on the page by then: an id no element has is warned about once in the
+  browser console, and the control makes the map's own container fullscreen.
+  A change to either prop builds the control again, as for any control.
+
+  `pseudo` fills the window through MapLibre's CSS class rather than the
+  browser's fullscreen API, which is quicker to enter and leave, and lets two
+  maps in two windows each fill their own. MapLibre uses it on its own on a
+  browser without the fullscreen API.
 
   ## Events
 
@@ -32,11 +53,14 @@ defmodule HoloMap.Control.Fullscreen do
 
   use HoloMap.Def
 
-  @keys []
+  @keys [container: "container", pseudo: "pseudo"]
 
   prop :position, :string,
     default: "top-right",
     values: ["top-left", "top-right", "bottom-left", "bottom-right"]
+
+  prop :container, :string, default: nil
+  prop :pseudo, :any, default: nil
 
   prop :on_enter, :any, default: nil
   prop :on_exit, :any, default: nil
@@ -48,7 +72,7 @@ defmodule HoloMap.Control.Fullscreen do
       data-hm="control"
       data-hm-key={"control:fullscreen:" <> @position}
       data-hm-map={HoloMap.Def.map_cid!(@map_cid)}
-      data-hm-spec={HoloMap.Control.build(%{}, HoloMap.Control.Fullscreen.__keys__(), "fullscreen", @position)}
+      data-hm-spec={HoloMap.Control.build(%{container: @container, pseudo: @pseudo}, HoloMap.Control.Fullscreen.__keys__(), "fullscreen", @position, [:pseudo])}
       data-hm-events={HoloMap.Def.events(fullscreenstart: @on_enter, fullscreenend: @on_exit)}
     ></div>
     """

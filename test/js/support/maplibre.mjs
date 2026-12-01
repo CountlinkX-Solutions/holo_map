@@ -507,6 +507,8 @@ class FakeMap extends Evented {
     this.markers = new Set();
     this.popups = new Set();
     this.removed = false;
+    // The debug toggles that have been set (see showTileBoundaries).
+    this.debug = {};
 
     this.limits = {};
     Object.entries(DEFAULT_LIMITS).forEach(([name, value]) => {
@@ -569,6 +571,12 @@ class FakeMap extends Evented {
 
     if (attributionControl) {
       this.placeControl(new AttributionControl(), "bottom-right");
+    }
+
+    // And with `maplibreLogo`, the logo, in `logoPosition` or the logo's own
+    // corner.
+    if (options.maplibreLogo) {
+      this.placeControl(new LogoControl(), options.logoPosition ?? "bottom-left");
     }
 
     // The constructor asks for its style last, and a style given by URL goes
@@ -705,6 +713,69 @@ class FakeMap extends Evented {
 
   getCanvasContainer() {
     return this.canvasContainer;
+  }
+
+  getContainer() {
+    return this.container;
+  }
+
+  // --- debug toggles ---------------------------------------------------------
+  //
+  // Properties of the map, false until set, with no option and no setter
+  // method (src/ui/map.ts). Each records a new value, which MapLibre draws
+  // again for. Turning showCollisionBoxes on generates the boxes for the
+  // style's tiles (style._generateCollisionBoxes), which throws a TypeError
+  // while the map has no style, once the property is set.
+
+  get showTileBoundaries() {
+    return Boolean(this.debug.showTileBoundaries);
+  }
+
+  set showTileBoundaries(value) {
+    this.toggleDebug("showTileBoundaries", value);
+  }
+
+  get showPadding() {
+    return Boolean(this.debug.showPadding);
+  }
+
+  set showPadding(value) {
+    this.toggleDebug("showPadding", value);
+  }
+
+  get showOverdrawInspector() {
+    return Boolean(this.debug.showOverdrawInspector);
+  }
+
+  set showOverdrawInspector(value) {
+    this.toggleDebug("showOverdrawInspector", value);
+  }
+
+  get showCollisionBoxes() {
+    return Boolean(this.debug.showCollisionBoxes);
+  }
+
+  set showCollisionBoxes(value) {
+    if (!this.toggleDebug("showCollisionBoxes", value) || !value) {
+      return;
+    }
+
+    if (!this.style) {
+      throw new TypeError("Cannot read properties of null (reading '_generateCollisionBoxes')");
+    }
+
+    this.record("generateCollisionBoxes");
+  }
+
+  // Sets a debug toggle to `value`, unless it holds it. Says whether it did.
+  toggleDebug(name, value) {
+    if (this.debug[name] === value) {
+      return false;
+    }
+
+    this.debug[name] = value;
+    this.record(name, value);
+    return true;
   }
 
   getCanvas() {
@@ -3402,8 +3473,10 @@ export class Marker extends Evented {
     this.calls = [];
 
     // What the setters below change, starting where MapLibre's constructor
-    // leaves it.
-    this.opacity = options.opacity === undefined ? "1" : String(options.opacity);
+    // leaves it: it hands setOpacity the options' two opacities.
+    this.opacity = undefined;
+    this.opacityWhenCovered = undefined;
+    this.applyOpacity(options.opacity, options.opacityWhenCovered);
     this.rotationAlignment = options.rotationAlignment || "auto";
     this.pitchAlignment = pitchAlignmentFor(options.pitchAlignment, this.rotationAlignment);
     this.subpixelPositioning = options.subpixelPositioning || false;
@@ -3530,11 +3603,28 @@ export class Marker extends Evented {
     return this;
   }
 
-  // Called with no opacity, MapLibre resets it to its default.
-  setOpacity(opacity) {
-    this.calls.push(["setOpacity", opacity]);
-    this.opacity = opacity === undefined ? "1" : String(opacity);
+  setOpacity(opacity, opacityWhenCovered) {
+    this.calls.push(["setOpacity", opacity, opacityWhenCovered]);
+    this.applyOpacity(opacity, opacityWhenCovered);
     return this;
+  }
+
+  // setOpacity in src/ui/marker.ts: the opacities it is given, as strings,
+  // over MapLibre's defaults, "1" in clear view and "0.2" covered, which it
+  // puts back when given neither, and starts from when the marker is built.
+  applyOpacity(opacity, opacityWhenCovered) {
+    if (this.opacity === undefined || (opacity === undefined && opacityWhenCovered === undefined)) {
+      this.opacity = "1";
+      this.opacityWhenCovered = "0.2";
+    }
+
+    if (opacity !== undefined) {
+      this.opacity = String(opacity);
+    }
+
+    if (opacityWhenCovered !== undefined) {
+      this.opacityWhenCovered = String(opacityWhenCovered);
+    }
   }
 
   setRotationAlignment(alignment) {
@@ -3575,11 +3665,40 @@ export class Popup extends Evented {
     // How many times MapLibre moved keyboard focus into the popup (see
     // focusFirstElement).
     this.focusMoves = 0;
+    // Whether the popup follows the pointer rather than its coordinate.
+    this.tracking = false;
   }
 
+  // Anchors the popup to a coordinate, and stops it following the pointer
+  // (setLngLat in src/ui/popup.ts).
   setLngLat(lngLat) {
     this.lngLat = lngLat;
+    this.tracking = false;
+    this.markTracking();
     return this;
+  }
+
+  // Makes the popup follow the pointer instead of its coordinate, which it
+  // keeps (trackPointer in src/ui/popup.ts).
+  trackPointer() {
+    this.calls.push(["trackPointer"]);
+    this.tracking = true;
+    this.markTracking();
+    return this;
+  }
+
+  // MapLibre puts `maplibregl-track-pointer` on the canvas container while a
+  // popup that follows the pointer is open, and takes it off when the popup
+  // stops following it or closes.
+  markTracking() {
+    if (this.map) {
+      this.map.getCanvasContainer().classList.toggle("maplibregl-track-pointer", this.tracking);
+    }
+  }
+
+  // Returns nothing in MapLibre, unlike most setters.
+  setPadding(padding) {
+    this.options.padding = padding;
   }
 
   // MapLibre replaces the content node's children, which loses whatever the
@@ -3645,6 +3764,7 @@ export class Popup extends Evented {
     // container, so two spaces in a row reach classList as an empty name.
     const names = this.options.className ? this.options.className.split(" ") : [];
     this.classes = new Set(names.map(classToken));
+    this.markTracking();
     this.focusFirstElement();
     this.fire("open");
     return this;
@@ -3658,6 +3778,7 @@ export class Popup extends Evented {
   remove() {
     if (this.map) {
       ["click", "move", "remove"].forEach((type) => this.map.off(type, this.onClose));
+      this.map.getCanvasContainer().classList.remove("maplibregl-track-pointer");
       this.map.popups.delete(this);
       this.map = null;
       this.classes = null;
@@ -3936,10 +4057,30 @@ export class GeolocateControl extends EventedControl {
 // `fullscreenstart` when its container goes fullscreen and `fullscreenend`
 // when it leaves, neither with data of its own (_handleFullscreenChange). A
 // test plays the browser's change with toggle().
+//
+// Its container is the element the options give, and otherwise, once the
+// control is added, the map's container; one that is not an element is warned
+// about and left out (the constructor and onAdd). `pseudo` is false unless
+// given.
 export class FullscreenControl extends EventedControl {
   constructor(options = {}) {
     super(options);
     this.fullscreen = false;
+    this.pseudo = options.pseudo ?? false;
+    this.container = null;
+
+    if (options.container) {
+      if (typeof options.container === "object" && "tagName" in options.container) {
+        this.container = options.container;
+      } else {
+        console.warn("Full screen control 'container' must be a DOM element.");
+      }
+    }
+  }
+
+  onAdd(map) {
+    this.container ||= map.getContainer();
+    return super.onAdd(map);
   }
 
   toggle() {
@@ -3965,5 +4106,12 @@ export class ScaleControl extends Control {
 export class AttributionControl extends Control {
   getDefaultPosition() {
     return "bottom-right";
+  }
+}
+
+// The logo (src/ui/control/logo_control.ts), whose corner is the bottom left.
+export class LogoControl extends Control {
+  getDefaultPosition() {
+    return "bottom-left";
   }
 }

@@ -113,6 +113,30 @@ defmodule HoloMap.OverlayTest do
              }
     end
 
+    test "converts popup_options' padding and location_occluded_opacity as HoloMap.Popup does" do
+      html =
+        render_def(HoloMap.Marker,
+          id: "m",
+          lng_lat: {0, 0},
+          popup_html: {:expr, "Hi"},
+          popup_options: %{padding: [top: 8], location_occluded_opacity: "0.3"}
+        )
+
+      assert spec_for(html, "m")["popup"]["options"] == %{
+               "padding" => %{"top" => 8},
+               "locationOccludedOpacity" => "0.3"
+             }
+
+      assert_raise ArgumentError, ~r/padding's sides/, fn ->
+        render_def(HoloMap.Marker,
+          id: "m",
+          lng_lat: {0, 0},
+          popup_html: {:expr, "Hi"},
+          popup_options: %{padding: %{middle: 1}}
+        )
+      end
+    end
+
     test "passes popup_options string keys, and keys it does not know, through as given" do
       html =
         render_def(HoloMap.Marker,
@@ -190,6 +214,39 @@ defmodule HoloMap.OverlayTest do
              )
     end
 
+    test "carries opacity_when_covered, as a number or a string, under MapLibre's name" do
+      for value <- [0.3, "0.3"] do
+        html = render_def(HoloMap.Marker, id: "m", lng_lat: {0, 0}, opacity_when_covered: value)
+
+        assert spec_for(html, "m") == %{"lngLat" => [0, 0], "opacityWhenCovered" => value}
+      end
+    end
+
+    test "nests popup_open, a bare attribute meaning true, with the popup it opens" do
+      for {value, sent} <- [{true, true}, {"", true}, {false, false}] do
+        html =
+          render_def(HoloMap.Marker,
+            id: "m",
+            lng_lat: {0, 0},
+            popup_text: {:expr, "Depot"},
+            popup_open: value
+          )
+
+        assert spec_for(html, "m")["popup"] == %{
+                 "text" => "Depot",
+                 "options" => %{},
+                 "open" => sent
+               }
+      end
+
+      html = render_def(HoloMap.Marker, id: "m", lng_lat: {0, 0}, popup_text: {:expr, "Depot"})
+      refute Map.has_key?(spec_for(html, "m")["popup"], "open")
+
+      # Without a popup there is nothing to open.
+      html = render_def(HoloMap.Marker, id: "m", lng_lat: {0, 0}, popup_open: true)
+      refute Map.has_key?(spec_for(html, "m"), "popup")
+    end
+
     test "renders a content holder for slot markup" do
       # The reconciler decides between MapLibre's default pin and a custom
       # element by whether this holder has content, so it must always exist.
@@ -231,6 +288,63 @@ defmodule HoloMap.OverlayTest do
                "closeOnClick" => true,
                "maxWidth" => "320px"
              }
+    end
+
+    test "carries padding and location_occluded_opacity under MapLibre's names" do
+      html =
+        render_def(HoloMap.Popup,
+          id: "p",
+          lng_lat: {0, 0},
+          padding: %{top: 8, left: 24},
+          location_occluded_opacity: 0.4
+        )
+
+      assert spec_for(html, "p") == %{
+               "lngLat" => [0, 0],
+               "padding" => %{"top" => 8, "left" => 24},
+               "locationOccludedOpacity" => 0.4
+             }
+    end
+
+    test "takes padding as a keyword list, and raises for a side or an inset MapLibre does not take" do
+      html = render_def(HoloMap.Popup, id: "p", lng_lat: {0, 0}, padding: [bottom: 12])
+
+      assert spec_for(html, "p")["padding"] == %{"bottom" => 12}
+
+      assert_raise ArgumentError, ~r/padding's sides to be :top, :bottom, :left and :right/, fn ->
+        render_def(HoloMap.Popup, id: "p", lng_lat: {0, 0}, padding: %{middle: 4})
+      end
+
+      assert_raise ArgumentError, ~r/the padding's :top/, fn ->
+        render_def(HoloMap.Popup, id: "p", lng_lat: {0, 0}, padding: %{top: "8px"})
+      end
+
+      assert_raise ArgumentError,
+                   ~r/padding to be a map of :top, :bottom, :left and :right/,
+                   fn ->
+                     render_def(HoloMap.Popup, id: "p", lng_lat: {0, 0}, padding: 8)
+                   end
+    end
+
+    test "track_pointer, a bare attribute meaning true, makes lng_lat optional" do
+      for value <- [true, ""] do
+        html = render_def(HoloMap.Popup, id: "hover", track_pointer: value, html: {:expr, "Hi"})
+
+        assert spec_for(html, "hover") == %{"trackPointer" => true, "html" => "Hi"}
+      end
+
+      # A coordinate given as well travels with it, for the popup to go back
+      # to when track_pointer turns off.
+      html = render_def(HoloMap.Popup, id: "hover", track_pointer: true, lng_lat: {1, 2})
+      assert spec_for(html, "hover") == %{"trackPointer" => true, "lngLat" => [1, 2]}
+    end
+
+    test "raises for a popup with neither lng_lat nor track_pointer" do
+      for props <- [[id: "lost"], [id: "lost", track_pointer: false]] do
+        assert_raise ArgumentError, ~r/HoloMap.Popup "lost" needs a lng_lat/, fn ->
+          render_def(HoloMap.Popup, props)
+        end
+      end
     end
 
     test "accepts html instead of slot content" do

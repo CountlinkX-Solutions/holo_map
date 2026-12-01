@@ -1215,6 +1215,31 @@ describe("update", () => {
     assert.equal(marker.subpixelPositioning, false);
   });
 
+  // MapLibre's setOpacity changes only the opacities it is given, and puts
+  // both back to its defaults when given neither.
+  test("applies a marker's opacity_when_covered in place, back to MapLibre's default once taken out", async () => {
+    const handle = mountMap({
+      defs: [{ kind: "marker", key: "pin", spec: { lngLat: [0, 0], opacityWhenCovered: "0.3" } }],
+    });
+    const [marker] = handle.map.markers;
+    assert.deepEqual([marker.opacity, marker.opacityWhenCovered], ["1", "0.3"]);
+
+    handle.setSpec("pin", { lngLat: [0, 0], opacity: "0.8", opacityWhenCovered: "0.5" });
+    await settle();
+
+    assert.deepEqual([...handle.map.markers], [marker]);
+    assert.deepEqual([marker.opacity, marker.opacityWhenCovered], ["0.8", "0.5"]);
+
+    handle.setSpec("pin", { lngLat: [0, 0], opacityWhenCovered: "0.5" });
+    await settle();
+    assert.deepEqual([marker.opacity, marker.opacityWhenCovered], ["1", "0.5"]);
+
+    handle.setSpec("pin", { lngLat: [0, 0], opacity: "0.8" });
+    await settle();
+    assert.deepEqual([marker.opacity, marker.opacityWhenCovered], ["0.8", "0.2"]);
+    assert.deepEqual([...handle.map.markers], [marker]);
+  });
+
   test("attaches, updates and detaches a marker's popup as its html changes", async () => {
     const handle = mountMap({ defs: [{ kind: "marker", key: "pin", spec: { lngLat: [0, 0] } }] });
     const [marker] = handle.map.markers;
@@ -1459,6 +1484,155 @@ describe("update", () => {
     });
   });
 
+  // popup_open opens and closes a marker's popup from the application's
+  // state, with MapLibre's togglePopup, when it changes. A click on the
+  // marker still toggles the popup, as the user's choice, until popup_open
+  // changes again.
+  describe("a marker's popup_open", () => {
+    const pin = (open, extra = {}) => ({
+      lngLat: [0, 0],
+      color: "#e11d48",
+      popup: { html: "<p>Depot</p>", options: {}, ...(open === undefined ? {} : { open }) },
+      ...extra,
+    });
+
+    const mountPin = (open) =>
+      mountMap({ defs: [{ kind: "marker", key: "pin", spec: pin(open) }] });
+
+    const popupOf = (handle) => [...handle.map.markers][0].getPopup();
+
+    test("opens the popup of a marker built with it, taking focus as an open of the application's", () => {
+      const handle = mountPin(true);
+      const popup = popupOf(handle);
+
+      assert.ok(popup.isOpen());
+      assert.equal(popup.focusMoves, 1);
+      assert.deepEqual([...handle.map.popups], [popup]);
+    });
+
+    test("opens and closes the popup in place as it changes", async () => {
+      const handle = mountPin(false);
+      const [marker] = handle.map.markers;
+      const popup = marker.getPopup();
+      assert.ok(!popup.isOpen());
+
+      handle.setSpec("pin", pin(true));
+      await settle();
+
+      assert.deepEqual([...handle.map.markers], [marker]);
+      assert.equal(marker.getPopup(), popup);
+      assert.ok(popup.isOpen());
+      assert.equal(popup.focusMoves, 1);
+      // The content is not written again, which would move focus once more.
+      assert.deepEqual(popup.calls, [["setHTML", "<p>Depot</p>"]]);
+
+      handle.setSpec("pin", pin(false));
+      await settle();
+
+      assert.equal(marker.getPopup(), popup);
+      assert.ok(!popup.isOpen());
+      assert.equal(popup.focusMoves, 1);
+    });
+
+    test("leaves the user's clicks alone until it changes", async () => {
+      const handle = mountPin(true);
+      const [marker] = handle.map.markers;
+
+      await userClick(marker.getElement());
+      assert.ok(!marker.getPopup().isOpen());
+
+      handle.setSpec("pin", pin(true, { lngLat: [1, 1] }));
+      await settle();
+      assert.ok(!marker.getPopup().isOpen());
+
+      handle.setSpec("pin", pin(false, { lngLat: [1, 1] }));
+      await settle();
+      await userClick(marker.getElement());
+      assert.ok(marker.getPopup().isOpen());
+
+      // Taken out, it leaves the popup as it is.
+      handle.setSpec("pin", pin(undefined, { lngLat: [1, 1] }));
+      await settle();
+      assert.ok(marker.getPopup().isOpen());
+
+      // Set to true over a popup the user opened, it opens nothing again.
+      const moves = marker.getPopup().focusMoves;
+      handle.setSpec("pin", pin(true, { lngLat: [1, 1] }));
+      await settle();
+      assert.ok(marker.getPopup().isOpen());
+      assert.equal(marker.getPopup().focusMoves, moves);
+    });
+
+    test("keeps a marker built again as its popup was, without moving focus, when it does not change", async () => {
+      const handle = mountPin(true);
+      const before = [...handle.map.markers][0];
+
+      handle.setSpec("pin", pin(true, { color: "#2563eb" }));
+      await settle();
+
+      const [after] = handle.map.markers;
+      assert.notEqual(after, before);
+      assert.ok(after.getPopup().isOpen());
+      assert.equal(after.getPopup().focusMoves, 0);
+
+      // A popup the user closed stays closed on the next marker.
+      await userClick(after.getElement());
+      handle.setSpec("pin", pin(true, { color: "#16a34a" }));
+      await settle();
+      assert.ok(!popupOf(handle).isOpen());
+    });
+
+    test("opens or closes the popup of a marker built again in the render that changes it", async () => {
+      const handle = mountPin(false);
+
+      handle.setSpec("pin", pin(true, { color: "#2563eb" }));
+      await settle();
+
+      assert.ok(popupOf(handle).isOpen());
+      assert.equal(popupOf(handle).focusMoves, 1);
+
+      handle.setSpec("pin", pin(false, { color: "#16a34a" }));
+      await settle();
+      assert.ok(!popupOf(handle).isOpen());
+      assert.deepEqual([...handle.map.popups], []);
+    });
+
+    test("opens a popup given new options in the render that sets it, and keeps one open without focus otherwise", async () => {
+      const handle = mountPin(false);
+      const withOptions = (open, options) => ({
+        ...pin(open),
+        popup: { ...pin(open).popup, options },
+      });
+
+      handle.setSpec("pin", withOptions(true, { maxWidth: "320px" }));
+      await settle();
+
+      const opened = popupOf(handle);
+      assert.ok(opened.isOpen());
+      assert.equal(opened.options.maxWidth, "320px");
+      assert.equal(opened.focusMoves, 1);
+
+      handle.setSpec("pin", withOptions(true, { maxWidth: "400px" }));
+      await settle();
+
+      const rebuilt = popupOf(handle);
+      assert.notEqual(rebuilt, opened);
+      assert.ok(rebuilt.isOpen());
+      assert.equal(rebuilt.focusMoves, 0);
+      assert.deepEqual([...handle.map.popups], [rebuilt]);
+    });
+
+    test("opens a popup the marker is given in the render that sets it", async () => {
+      const handle = mountMap({ defs: [{ kind: "marker", key: "pin", spec: { lngLat: [0, 0] } }] });
+
+      handle.setSpec("pin", pin(true));
+      await settle();
+
+      assert.ok(popupOf(handle).isOpen());
+      assert.equal(popupOf(handle).focusMoves, 1);
+    });
+  });
+
   test("applies a popup's width, offset, class and subpixel changes in place", async () => {
     const spec = { lngLat: [0, 0], html: "<p>Hi</p>" };
     const handle = mountMap({
@@ -1492,6 +1666,123 @@ describe("update", () => {
     assert.deepEqual([...popup.classes], []);
     assert.equal(popup.options.subpixelPositioning, false);
     assert.deepEqual(dispatched, []);
+  });
+
+  // MapLibre's setPadding sets the padding the popup keeps from the map's
+  // edges as it picks its anchor, and takes nothing for none.
+  test("sets a popup's padding in place as it changes", async () => {
+    const spec = { lngLat: [0, 0], html: "<p>Hi</p>" };
+    const handle = mountMap({ defs: [{ ...INFO, spec: { ...spec, padding: { top: 8 } } }] });
+    const [popup] = handle.map.popups;
+    dispatched.length = 0;
+
+    assert.deepEqual(popup.options.padding, { top: 8 });
+
+    handle.setSpec("info", { ...spec, padding: { left: 24, right: 24 } });
+    await settle();
+
+    assert.deepEqual([...handle.map.popups], [popup]);
+    assert.deepEqual(popup.options.padding, { left: 24, right: 24 });
+
+    handle.setSpec("info", spec);
+    await settle();
+
+    assert.deepEqual([...handle.map.popups], [popup]);
+    assert.equal(popup.options.padding, undefined);
+    assert.equal(popup.focusMoves, 1);
+    assert.deepEqual(dispatched, []);
+  });
+
+  // MapLibre has no setter for locationOccludedOpacity, the opacity of a
+  // popup whose coordinate is behind the globe.
+  test("replaces an open popup whose location_occluded_opacity changes, reporting no close or open", async () => {
+    const handle = mountMap({ defs: [INFO] });
+    const [before] = handle.map.popups;
+    dispatched.length = 0;
+
+    handle.setSpec("info", { ...INFO.spec, locationOccludedOpacity: 0.3 });
+    await settle();
+
+    const [after] = handle.map.popups;
+    assert.notEqual(after, before);
+    assert.ok(after.isOpen());
+    assert.equal(after.options.locationOccludedOpacity, 0.3);
+    assert.equal(after.focusMoves, 0);
+    assert.deepEqual(dispatched, []);
+  });
+
+  // trackPointer() makes a popup follow the pointer in place of its
+  // coordinate, and setLngLat() anchors it again, each in place (trackPointer
+  // and setLngLat in src/ui/popup.ts).
+  describe("a popup that follows the pointer", () => {
+    const HOVER = { trackPointer: true, html: "<p>Hover</p>" };
+    const trackPointerCalls = (popup) => popup.calls.filter(([name]) => name === "trackPointer");
+
+    test("follows the pointer, and hands MapLibre no trackPointer option", () => {
+      const handle = mountMap({ defs: [{ kind: "popup", key: "hover", spec: HOVER }] });
+      const [popup] = handle.map.popups;
+
+      assert.ok(popup.isOpen());
+      assert.equal(popup.tracking, true);
+      assert.equal(popup.html, "<p>Hover</p>");
+      assert.deepEqual(popup.options, {});
+      assert.ok(handle.map.getCanvasContainer().classList.contains("maplibregl-track-pointer"));
+    });
+
+    test("goes on following it through changes to its content and coordinate", async () => {
+      const handle = mountMap({ defs: [{ kind: "popup", key: "hover", spec: HOVER }] });
+      const [popup] = handle.map.popups;
+
+      handle.setSpec("hover", {
+        ...HOVER,
+        lngLat: [3, 4],
+        html: "<p>Moved</p>",
+        padding: { top: 8 },
+      });
+      await settle();
+
+      assert.deepEqual([...handle.map.popups], [popup]);
+      assert.equal(popup.tracking, true);
+      assert.equal(popup.html, "<p>Moved</p>");
+      assert.equal(trackPointerCalls(popup).length, 1);
+    });
+
+    test("goes to its coordinate without track_pointer, and back to the pointer with it, in place", async () => {
+      const handle = mountMap({ defs: [{ kind: "popup", key: "hover", spec: HOVER }] });
+      const [popup] = handle.map.popups;
+
+      handle.setSpec("hover", { lngLat: [3, 4], html: "<p>Hover</p>" });
+      await settle();
+
+      assert.deepEqual([...handle.map.popups], [popup]);
+      assert.equal(popup.tracking, false);
+      assert.deepEqual(popup.lngLat, [3, 4]);
+
+      handle.setSpec("hover", { ...HOVER, lngLat: [3, 4] });
+      await settle();
+
+      assert.deepEqual([...handle.map.popups], [popup]);
+      assert.equal(popup.tracking, true);
+      assert.equal(trackPointerCalls(popup).length, 2);
+      assert.equal(popup.focusMoves, 1);
+    });
+
+    test("built again for new options, follows the pointer still, and leaves focus where it is", async () => {
+      const handle = mountMap({ defs: [{ ...INFO, key: "info", spec: HOVER }] });
+      const [before] = handle.map.popups;
+      dispatched.length = 0;
+
+      handle.setSpec("info", { ...HOVER, closeOnClick: false, closeButton: false });
+      await settle();
+
+      const [after] = handle.map.popups;
+      assert.notEqual(after, before);
+      assert.ok(after.isOpen());
+      assert.equal(after.tracking, true);
+      assert.equal(after.focusMoves, 0);
+      assert.deepEqual(after.options, { closeOnClick: false, closeButton: false });
+      assert.deepEqual(dispatched, []);
+    });
   });
 
   // setHTML rebuilds the content, so a popup following a moving feature would
@@ -4062,6 +4353,10 @@ describe("map options after boot", () => {
       cooperativeGestures: true,
       renderWorldCopies: false,
       pixelRatio: 2,
+      showTileBoundaries: true,
+      showCollisionBoxes: true,
+      showOverdrawInspector: true,
+      showPadding: true,
       ...Object.fromEntries(HANDLERS.map((name) => [name, false])),
     });
     await settle();
@@ -4069,6 +4364,78 @@ describe("map options after boot", () => {
     await settle();
 
     assert.deepEqual(logged.warnings, []);
+  });
+
+  // MapLibre's debug toggles are properties of the map, with no option: each
+  // is assigned, as it changes.
+  describe("debug toggles", () => {
+    const TOGGLES = [
+      "showTileBoundaries",
+      "showCollisionBoxes",
+      "showOverdrawInspector",
+      "showPadding",
+    ];
+    const toggles = (map) => TOGGLES.map((name) => map[name]);
+    const debugCalls = (map) =>
+      map.calls.filter(([name]) => TOGGLES.includes(name) || name === "generateCollisionBoxes");
+
+    test("are set on a map built with them, the collision boxes once its style has loaded", () => {
+      const spec = { style: STYLE, showTileBoundaries: true, showCollisionBoxes: true };
+      const handle = mountMap({ spec });
+
+      assert.deepEqual(toggles(handle.map), [true, false, false, false]);
+      assert.equal("showTileBoundaries" in handle.map.options, false);
+      assert.equal("showCollisionBoxes" in handle.map.options, false);
+
+      handle.map.loadStyle();
+
+      assert.deepEqual(toggles(handle.map), [true, true, false, false]);
+      assert.deepEqual(debugCalls(handle.map), [
+        ["showTileBoundaries", true],
+        ["showCollisionBoxes", true],
+        ["generateCollisionBoxes"],
+      ]);
+    });
+
+    test("switch on and off as they change, without a warning", async () => {
+      const handle = mountMap();
+      handle.map.loadStyle();
+
+      handle.setSpec("map", { style: STYLE, showOverdrawInspector: true, showPadding: true });
+      await settle();
+      assert.deepEqual(toggles(handle.map), [false, false, true, true]);
+
+      handle.setSpec("map", { style: STYLE, showCollisionBoxes: true, showPadding: false });
+      await settle();
+      assert.deepEqual(toggles(handle.map), [false, true, false, false]);
+
+      // Rendered again as they are, they are not set again.
+      handle.map.calls.length = 0;
+      handle.setSpec("map", { style: STYLE, showCollisionBoxes: true, zoom: 3 });
+      await settle();
+      assert.deepEqual(debugCalls(handle.map), []);
+
+      handle.setSpec("map", { style: STYLE });
+      await settle();
+      assert.deepEqual(toggles(handle.map), [false, false, false, false]);
+      assert.deepEqual(logged.warnings, []);
+    });
+
+    // MapLibre generates collision boxes from the style's tiles, and the map
+    // has no style while the WebGL context is lost.
+    test("turn the collision boxes on once a lost WebGL context is back", async () => {
+      const handle = mountMap();
+      handle.map.loadStyle();
+      handle.map.loseContext();
+
+      handle.setSpec("map", { style: STYLE, showCollisionBoxes: true, showTileBoundaries: true });
+      await settle();
+      assert.deepEqual(toggles(handle.map), [true, false, false, false]);
+
+      handle.map.restoreContext();
+      handle.map.loadStyle();
+      assert.deepEqual(toggles(handle.map), [true, true, false, false]);
+    });
   });
 });
 

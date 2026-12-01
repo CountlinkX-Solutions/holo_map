@@ -253,6 +253,12 @@ defmodule HoloMap.API do
   @spec __fit_options__(keyword()) :: Spec.t()
   def __fit_options__(opts), do: move_options(opts, @fit_keys)
 
+  # The padding a HoloMap.Popup keeps clear of the map's edges, which is
+  # MapLibre's PaddingOptions, as set_padding/2's is.
+  @doc false
+  @spec __padding__(map() | keyword()) :: map()
+  def __padding__(padding), do: padding(padding)
+
   # --- camera methods ---------------------------------------------------------
 
   # The options of MapLibre's EaseToOptions that the methods built on easeTo

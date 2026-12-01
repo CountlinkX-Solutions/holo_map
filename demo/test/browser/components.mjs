@@ -314,7 +314,7 @@ await page.goto(`${BASE}/markers`, { waitUntil: "domcontentloaded" });
 await waitForMap("markers");
 await page.waitForTimeout(1500);
 r = await mapReport("markers");
-record("markers: four markers on the map", r.markers === 4, `found ${r.markers}`);
+record("markers: five markers on the map", r.markers === 5, `found ${r.markers}`);
 record("markers: custom slot markup was cloned into a marker",
   await page.locator(".maplibregl-marker .chip").count() === 1);
 
@@ -529,6 +529,191 @@ await step("popup focus: a HoloMap.Popup the state opens, and one built again", 
   record('popup focus: "Turn the note over" opens the HoloMap.Popup again and leaves focus on the button',
     turned.popups === 1 && turned.top && !turned.inPopup && turned.what === "Turn the note over",
     JSON.stringify(turned));
+});
+
+// --- markers page: a popup that follows the pointer --------------------------
+// HoloMap.Popup's track_pointer hands MapLibre trackPointer(): the popup
+// moves with the pointer over the map, by as much as the pointer moves, and
+// MapLibre's stylesheet hides it once the pointer leaves the map. It takes no
+// keyboard focus, with focus_after_open={false}.
+//
+// MapLibre hears the pointer through its canvas container, so a pointer over
+// a popup, this one included, moves nothing. The pointer goes down and to the
+// right, away from this popup, which opens above it, through the west of the
+// map, where none of the popups opened above is.
+const pointerPopup = () => page.evaluate(() => {
+  const popups = document.querySelectorAll(".maplibregl-popup.pointer-popup");
+  const tip = popups[0] && popups[0].querySelector(".maplibregl-popup-tip");
+  const box = tip && tip.getBoundingClientRect();
+  const active = document.activeElement;
+  return {
+    popups: popups.length,
+    display: popups[0] ? getComputedStyle(popups[0]).display : null,
+    tracking: document.querySelector("#hm--markers .maplibregl-canvas-container")
+      .classList.contains("maplibregl-track-pointer"),
+    tip: box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null,
+    text: popups[0] ? popups[0].textContent : null,
+    what: active ? (active.textContent || active.tagName).trim() : null,
+  };
+});
+
+await step("pointer popup: a track_pointer popup follows the pointer over the map", async () => {
+  await page.getByRole("button", { name: "Popup follows the pointer", exact: true }).click();
+  await page.waitForTimeout(900);
+
+  // Both positions must be in the viewport, where the browser sends the
+  // pointer's moves, and the popup is read once it has had the last one.
+  await page.locator("#hm--markers").scrollIntoViewIfNeeded();
+  const box = await page.locator("#hm--markers").boundingBox();
+  const first = { x: Math.round(box.x + box.width * 0.15), y: Math.round(box.y + box.height * 0.45) };
+  const second = { x: first.x + 130, y: first.y + 70 };
+  const reaches = (point) => page.waitForFunction((point) => {
+    const tip = document.querySelector(".maplibregl-popup.pointer-popup .maplibregl-popup-tip");
+    const box = tip && tip.getBoundingClientRect();
+    return box && Math.hypot(box.left + box.width / 2 - point.x, box.top + box.height / 2 - point.y) < 12;
+  }, point, { timeout: 3000 }).catch(() => null);
+
+  await page.mouse.move(first.x, first.y, { steps: 4 });
+  await reaches(first);
+  const atFirst = await pointerPopup();
+  await page.mouse.move(second.x, second.y, { steps: 4 });
+  await reaches(second);
+  const atSecond = await pointerPopup();
+
+  const moved = atFirst.tip && atSecond.tip && {
+    x: Math.round(atSecond.tip.x - atFirst.tip.x),
+    y: Math.round(atSecond.tip.y - atFirst.tip.y),
+  };
+
+  record("pointer popup: one popup, shown while the pointer is over the map",
+    atFirst.popups === 1 && atFirst.display !== "none" && atFirst.tracking &&
+      atFirst.text === "Following the pointer",
+    JSON.stringify(atFirst));
+  record("pointer popup: it moved as far as the pointer did",
+    Boolean(moved) && Math.abs(moved.x - 130) <= 2 && Math.abs(moved.y - 70) <= 2,
+    JSON.stringify(moved));
+  record("pointer popup: its tip stays by the pointer",
+    Boolean(atSecond.tip) && Math.hypot(atSecond.tip.x - second.x, atSecond.tip.y - second.y) < 12,
+    JSON.stringify({ tip: atSecond.tip, pointer: second }));
+  record("pointer popup: keyboard focus stayed on the button that rendered it",
+    atSecond.what === "Stop the pointer popup", String(atSecond.what));
+
+  await page.mouse.move(box.x + box.width / 2, box.y - 40);
+  await page.waitForTimeout(300);
+  const away = await pointerPopup();
+  record("pointer popup: MapLibre hides it once the pointer leaves the map",
+    away.popups === 1 && away.display === "none", JSON.stringify(away));
+
+  await page.getByRole("button", { name: "Stop the pointer popup", exact: true }).click();
+  await page.waitForTimeout(900);
+  const stopped = await pointerPopup();
+  record("pointer popup: taken out of the page, it leaves the map and the canvas's class",
+    stopped.popups === 0 && !stopped.tracking, JSON.stringify(stopped));
+});
+
+// --- markers page: a marker's popup opened from state -----------------------
+// popup_open opens the blue pin's popup with MapLibre's togglePopup when it
+// changes, taking focus as focus_after_open says, and closes it; a click on
+// the pin still toggles it in between.
+const depotPopup = () => page.evaluate(() => {
+  const popups = document.querySelectorAll(".maplibregl-popup.depot-popup");
+  const active = document.activeElement;
+  return {
+    popups: popups.length,
+    inPopup: Boolean(active && active.closest(".maplibregl-popup.depot-popup")),
+  };
+});
+
+await step("popup_open: the depot's popup opens and closes from state", async () => {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+
+  await button("Open the depot's popup").click();
+  await page.waitForTimeout(900);
+  const opened = await depotPopup();
+  record("popup_open: true opens the marker's popup, which takes keyboard focus",
+    opened.popups === 1 && opened.inPopup, JSON.stringify(opened));
+
+  await button("Close the depot's popup").click();
+  await page.waitForTimeout(900);
+  const closed = await depotPopup();
+  record("popup_open: false closes it", closed.popups === 0, JSON.stringify(closed));
+
+  await page.locator(".maplibregl-marker.depot-pin").click({ timeout: 5000 });
+  await page.waitForTimeout(600);
+  const clicked = await depotPopup();
+  await button("Open the depot's popup").click();
+  await page.waitForTimeout(900);
+  const asked = await depotPopup();
+  record("popup_open: a click on the pin still opens it, and true over it opens no second one",
+    clicked.popups === 1 && asked.popups === 1, JSON.stringify({ clicked, asked }));
+
+  await button("Close the depot's popup").click();
+  await page.waitForTimeout(900);
+  record("popup_open: false closes the popup the user opened", (await depotPopup()).popups === 0);
+});
+
+record("markers: nothing errored on the markers page", consoleErrors.length === 0,
+  consoleErrors.slice(0, 2).join(" | "));
+
+// --- vector page: MapLibre's debug views switched from state ----------------
+// show_tile_boundaries and show_collision_boxes are MapLibre map properties
+// the browser runtime assigns as they change. Tile boundaries draw in red,
+// which nothing else on the page is, so the red pixels read back from the
+// canvas show them drawn and gone.
+const redPixels = (cid) => page.evaluate((cid) => new Promise((resolve) => {
+  const map = window.HoloMap.map(cid);
+  map.once("render", () => {
+    const canvas = map.getCanvas();
+    const copy = document.createElement("canvas");
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    const context = copy.getContext("2d");
+    context.drawImage(canvas, 0, 0);
+    const { data } = context.getImageData(0, 0, copy.width, copy.height);
+    let red = 0;
+    for (let at = 0; at < data.length; at += 4) {
+      if (data[at] > 180 && data[at + 1] < 80 && data[at + 2] < 80) red += 1;
+    }
+    resolve(red);
+  });
+  map.triggerRepaint();
+}), cid);
+
+const debugState = () => page.evaluate(() => {
+  const map = window.HoloMap.map("vector");
+  return [map.showTileBoundaries, map.showCollisionBoxes, map.showOverdrawInspector, map.showPadding];
+});
+
+await step("debug views: tile boundaries and collision boxes switch live", async () => {
+  await page.goto(`${BASE}/vector`, { waitUntil: "domcontentloaded" });
+  await waitForMap("vector");
+  await page.waitForFunction(() => window.HoloMap.map("vector").loaded(), null, { timeout: 20000 });
+  const errorsBefore = consoleErrors.length;
+  await page.evaluate(() => { window.__vectorCanvas = window.HoloMap.map("vector").getCanvas(); });
+  const before = await redPixels("vector");
+
+  await page.getByRole("button", { name: "Show debug views", exact: true }).click();
+  await page.waitForTimeout(1500);
+  const on = await debugState();
+  const shown = await redPixels("vector");
+  const sameCanvas = await page.evaluate(
+    () => window.HoloMap.map("vector").getCanvas() === window.__vectorCanvas);
+
+  await page.getByRole("button", { name: "Hide debug views", exact: true }).click();
+  await page.waitForTimeout(1500);
+  const off = await debugState();
+  const hidden = await redPixels("vector");
+
+  record("debug views: both toggles reached the live map, and the other two stayed off",
+    JSON.stringify(on) === JSON.stringify([true, true, false, false]), JSON.stringify(on));
+  record("debug views: the tile boundaries drew on the canvas",
+    shown > before + 500, `red pixels ${before} -> ${shown}`);
+  record("debug views: turned off, both left the map and the canvas",
+    JSON.stringify(off) === JSON.stringify([false, false, false, false]) && hidden <= before + 50,
+    `${JSON.stringify(off)}, red pixels ${hidden}`);
+  record("debug views: the map was not rebuilt", sameCanvas === true, String(sameCanvas));
+  record("debug views: nothing errored", consoleErrors.length === errorsBefore,
+    consoleErrors.slice(errorsBefore, errorsBefore + 2).join(" | "));
 });
 
 // --- clustering: a cluster radius change made in place ----------------------
@@ -1548,13 +1733,30 @@ await step("controls: a prop change rebuilds the control, and its events still a
 await step("controls: fullscreen", async () => {
   await controlsPage.locator("button.maplibregl-ctrl-fullscreen").click();
   await logReads(/^fullscreen enter/);
-  const entered = await controlsPage.evaluate(() =>
-    document.fullscreenElement === document.getElementById("hm--controls"));
+  // The control's container names the element that holds the status line
+  // and the map, which goes fullscreen in place of the map's container.
+  const entered = await controlsPage.evaluate(() => {
+    const frame = document.getElementById("controls-frame");
+    return document.fullscreenElement === frame && frame.contains(document.getElementById("hm--controls"));
+  });
   await controlsPage.locator("button.maplibregl-ctrl-shrink").click();
   await logReads(/^fullscreen exit/);
   const left = await controlsPage.evaluate(() => document.fullscreenElement === null);
-  record("controls: the fullscreen button reported on_enter, then on_exit",
+  record("controls: the fullscreen button made its container fullscreen, reporting on_enter, then on_exit",
     entered && left, `entered ${entered}, left ${left}`);
+});
+
+await step("controls: MapLibre's logo", async () => {
+  const logo = await controlsPage.evaluate(() => {
+    const anchors = document.querySelectorAll("#hm--controls .maplibregl-ctrl-bottom-left a.maplibregl-ctrl-logo");
+    return {
+      logos: anchors.length,
+      compact: anchors.length === 1 && anchors[0].classList.contains("maplibregl-compact"),
+      href: anchors[0]?.href ?? null,
+    };
+  });
+  record("controls: HoloMap.Control.Logo put one compact MapLibre logo in the bottom-left corner",
+    logo.logos === 1 && logo.compact && logo.href === "https://maplibre.org/", JSON.stringify(logo));
 });
 await located.close();
 

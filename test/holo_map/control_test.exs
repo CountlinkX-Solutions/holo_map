@@ -17,6 +17,25 @@ defmodule HoloMap.ControlTest do
            }
   end
 
+  test "navigation carries visualize_roll, a bare attribute meaning true" do
+    for {value, sent} <- [{"", true}, {false, false}] do
+      html = render_def(HoloMap.Control.Navigation, visualize_roll: value)
+
+      assert spec_for(html, "control:navigation:top-right")["visualizeRoll"] == sent
+    end
+  end
+
+  test "fullscreen carries the id of the element to make fullscreen, and pseudo" do
+    html = render_def(HoloMap.Control.Fullscreen, container: "dashboard", pseudo: "")
+
+    assert spec_for(html, "control:fullscreen:top-right") == %{
+             "control" => "fullscreen",
+             "position" => "top-right",
+             "container" => "dashboard",
+             "pseudo" => true
+           }
+  end
+
   test "controls default to the top-right corner" do
     html = render_def(HoloMap.Control.Fullscreen, [])
 
@@ -154,7 +173,8 @@ defmodule HoloMap.ControlTest do
           {HoloMap.Control.Fullscreen, []},
           {HoloMap.Control.Attribution, []},
           {HoloMap.Control.Globe, []},
-          {HoloMap.Control.Terrain, [source: "dem"]}
+          {HoloMap.Control.Terrain, [source: "dem"]},
+          {HoloMap.Control.Logo, []}
         ] do
       {:position, :string, opts} = List.keyfind(control.__props__(), :position, 0)
       assert opts[:values] == HoloMap.Control.positions(), "#{inspect(control)} values:"
@@ -185,6 +205,33 @@ end
 
 defmodule HoloMap.NewControlTest do
   use HoloMap.RenderCase, async: true
+
+  describe "Logo" do
+    # MapLibre's LogoControl names the bottom-left corner as its own
+    # (getDefaultPosition), and so does the map's logoPosition.
+    test "defaults to MapLibre's bottom-left corner, with no options" do
+      html = render_def(HoloMap.Control.Logo, [])
+
+      assert spec_for(html, "control:logo:bottom-left") == %{
+               "control" => "logo",
+               "position" => "bottom-left"
+             }
+    end
+
+    test "carries compact, true or false, a bare attribute meaning true" do
+      for {value, sent} <- [{"", true}, {true, true}, {false, false}] do
+        html = render_def(HoloMap.Control.Logo, position: "top-left", compact: value)
+
+        assert spec_for(html, "control:logo:top-left")["compact"] == sent
+      end
+    end
+
+    test "requires a surrounding map" do
+      assert_raise ArgumentError, ~r/outside a <HoloMap.Map>/, fn ->
+        render(HoloMap.Control.Logo, [])
+      end
+    end
+  end
 
   describe "Globe" do
     test "carries no options beyond its position" do

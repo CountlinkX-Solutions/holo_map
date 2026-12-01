@@ -1755,6 +1755,39 @@ describe("the fake's cluster index", () => {
   });
 });
 
+// A marker has two opacities, one in clear view and one while terrain or the
+// globe covers it, "1" and "0.2" unless its options say otherwise. setOpacity
+// changes the ones it is given, as strings, and given neither, puts both back
+// to those defaults (setOpacity in src/ui/marker.ts, which the constructor
+// calls with the options' two).
+describe("the fake's marker opacity", () => {
+  test("starts from the options, or MapLibre's defaults", () => {
+    const plain = new maplibre.Marker();
+    const given = new maplibre.Marker({ opacity: 0.8, opacityWhenCovered: 0.5 });
+
+    assert.deepEqual([plain.opacity, plain.opacityWhenCovered], ["1", "0.2"]);
+    assert.deepEqual([given.opacity, given.opacityWhenCovered], ["0.8", "0.5"]);
+  });
+
+  test("changes the opacities setOpacity is given, and puts both back given neither", () => {
+    const marker = new maplibre.Marker();
+
+    assert.equal(marker.setOpacity(undefined, 0.4), marker);
+    assert.deepEqual([marker.opacity, marker.opacityWhenCovered], ["1", "0.4"]);
+
+    marker.setOpacity("0.6");
+    assert.deepEqual([marker.opacity, marker.opacityWhenCovered], ["0.6", "0.4"]);
+
+    marker.setOpacity();
+    assert.deepEqual([marker.opacity, marker.opacityWhenCovered], ["1", "0.2"]);
+    assert.deepEqual(marker.calls, [
+      ["setOpacity", undefined, 0.4],
+      ["setOpacity", "0.6", undefined],
+      ["setOpacity", undefined, undefined],
+    ]);
+  });
+});
+
 // MapLibre's setHTML parses its string as markup, and setText puts its string
 // in a text node. Either replaces whatever the popup showed (setHTML,
 // setText and setDOMContent in src/ui/popup.ts), so the fake keeps the one
@@ -1821,6 +1854,47 @@ describe("the fake's popup focus", () => {
     popup.remove();
     popup.addTo(map);
     assert.equal(popup.focusMoves, 1);
+  });
+});
+
+// A popup follows the pointer from trackPointer() until setLngLat() anchors it
+// to a coordinate again, each replacing the other (trackPointer and setLngLat
+// in src/ui/popup.ts). While a popup that follows the pointer is open, the
+// canvas container carries `maplibregl-track-pointer`, which MapLibre's
+// stylesheet uses to show the popup only while the pointer is over the map.
+// setPadding writes the popup's padding option and returns nothing.
+describe("the fake's popup position", () => {
+  test("follows the pointer from trackPointer() until setLngLat()", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const popup = new maplibre.Popup();
+    const tracking = () => map.getCanvasContainer().classList.contains("maplibregl-track-pointer");
+
+    assert.equal(popup.trackPointer(), popup);
+    assert.equal(popup.tracking, true);
+
+    popup.addTo(map);
+    assert.equal(tracking(), true);
+
+    popup.setLngLat([1, 2]);
+    assert.equal(popup.tracking, false);
+    assert.deepEqual(popup.lngLat, [1, 2]);
+    assert.equal(tracking(), false);
+
+    popup.trackPointer();
+    assert.equal(tracking(), true);
+
+    popup.remove();
+    assert.equal(tracking(), false);
+  });
+
+  test("keeps the padding setPadding gives it in its options", () => {
+    const popup = new maplibre.Popup({ padding: { top: 4 } });
+
+    assert.equal(popup.setPadding({ left: 12 }), undefined);
+    assert.deepEqual(popup.options.padding, { left: 12 });
+
+    popup.setPadding(undefined);
+    assert.equal(popup.options.padding, undefined);
   });
 });
 
@@ -2291,6 +2365,108 @@ describe("the fake's fullscreen control", () => {
     control.toggle();
 
     assert.deepEqual(fired, ["fullscreenstart", "fullscreenend"]);
+  });
+
+  // The constructor keeps a container that is an element, and warns about
+  // one that is not, making the map's container fullscreen instead, as it
+  // does without one (the constructor and onAdd in
+  // src/ui/control/fullscreen_control.ts). `pseudo` is false unless given.
+  test("makes its container fullscreen, an element given or the map's own, pseudo or not", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const dashboard = document.createElement("div");
+    const warnings = logged.warnings.length;
+
+    const given = new maplibre.FullscreenControl({ container: dashboard, pseudo: true });
+    const plain = new maplibre.FullscreenControl();
+    const named = new maplibre.FullscreenControl({ container: "dashboard" });
+    [given, plain, named].forEach((control) => map.addControl(control));
+
+    assert.deepEqual([given.container, given.pseudo], [dashboard, true]);
+    assert.deepEqual([plain.container, plain.pseudo], [map.getContainer(), false]);
+    assert.equal(named.container, map.getContainer());
+    assert.deepEqual(logged.warnings.slice(warnings), [
+      "Full screen control 'container' must be a DOM element.",
+    ]);
+    logged.warnings.length = warnings;
+  });
+});
+
+// The debug toggles are properties of the map, false unless set, with no
+// option and no setter method. Each assignment of a new value draws again,
+// and turning showCollisionBoxes on generates the boxes for the style's
+// tiles, which throws while the map has no style, as after a WebGL context
+// loss, once the property is set (showTileBoundaries, showPadding,
+// showCollisionBoxes and showOverdrawInspector in src/ui/map.ts).
+describe("the fake's debug toggles", () => {
+  const TOGGLES = ["showTileBoundaries", "showCollisionBoxes", "showOverdrawInspector", "showPadding"];
+
+  test("are false until set, and record each new value", () => {
+    const { map } = loadedMap();
+    map.calls.length = 0;
+
+    TOGGLES.forEach((name) => assert.equal(map[name], false, name));
+
+    TOGGLES.forEach((name) => {
+      map[name] = true;
+      map[name] = true;
+    });
+    map.showPadding = false;
+
+    TOGGLES.forEach((name) => assert.equal(map[name], name !== "showPadding", name));
+    assert.deepEqual(map.calls, [
+      ["showTileBoundaries", true],
+      ["showCollisionBoxes", true],
+      ["generateCollisionBoxes"],
+      ["showOverdrawInspector", true],
+      ["showPadding", true],
+      ["showPadding", false],
+    ]);
+  });
+
+  test("throw turning collision boxes on while the map has no style, having set the property", () => {
+    const { map } = loadedMap();
+    map.loseContext();
+
+    assert.throws(() => {
+      map.showCollisionBoxes = true;
+    }, TypeError);
+    assert.equal(map.showCollisionBoxes, true);
+
+    map.showCollisionBoxes = false;
+    assert.equal(map.showCollisionBoxes, false);
+  });
+});
+
+// MapLibre's LogoControl names the bottom-left corner as its own, and the map
+// adds one there, or in `logoPosition`, when it is built with `maplibreLogo`
+// (getDefaultPosition in src/ui/control/logo_control.ts, the Map constructor
+// in src/ui/map.ts).
+describe("the fake's logo", () => {
+  test("is added in its own corner, or where the control is put", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const logo = new maplibre.LogoControl({ compact: true });
+    const other = new maplibre.LogoControl();
+
+    map.addControl(logo);
+    map.addControl(other, "top-right");
+
+    assert.deepEqual(logo.options, { compact: true });
+    assert.deepEqual(map.controlsIn("bottom-left"), [logo]);
+    assert.deepEqual(map.controlsIn("top-right"), [other]);
+  });
+
+  test("is added by a map built with maplibreLogo, in logoPosition or the bottom left", () => {
+    const logos = (map, corner) =>
+      map.controlsIn(corner).filter((control) => control instanceof maplibre.LogoControl);
+    const build = (options) =>
+      new maplibre.Map({ container: document.createElement("div"), style: FIRST, ...options });
+
+    assert.equal(logos(build({}), "bottom-left").length, 0);
+    assert.equal(logos(build({ maplibreLogo: true }), "bottom-left").length, 1);
+    assert.equal(
+      logos(build({ maplibreLogo: true, logoPosition: "top-left" }), "top-left").length,
+      1,
+    );
   });
 });
 

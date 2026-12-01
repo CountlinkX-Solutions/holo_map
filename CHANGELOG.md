@@ -178,6 +178,44 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   URL or whose features lack ids, and a diff that adds a feature without an
   id change nothing and log a console warning. A diff of the wrong shape
   raises `ArgumentError`.
+- `HoloMap.Popup`'s `track_pointer`, which makes the popup follow the
+  pointer over the map with MapLibre's `trackPointer()`, in place of
+  `lng_lat`, which it then does not need. It switches either way in place,
+  and a popup built again for new options goes on following the pointer.
+  Also `padding`, the pixels MapLibre keeps between the popup and the map's
+  edges as it picks the side the popup opens on, set in place with
+  `setPadding`, and `location_occluded_opacity`, the popup's opacity while
+  its coordinate is behind the globe, which builds the popup again, as
+  MapLibre has no setter for it. `HoloMap.Marker`'s `popup_options` take
+  both. A `padding` that is not a map of `:top`, `:bottom`, `:left` and
+  `:right` to numbers raises `ArgumentError`, and so does a `HoloMap.Popup`
+  with neither `lng_lat` nor `track_pointer`.
+- `HoloMap.Marker`'s `opacity_when_covered`, the marker's opacity while
+  terrain or the globe covers it, set in place with MapLibre's `setOpacity`
+  with `opacity`, each back to MapLibre's default once taken out, and
+  `popup_open`, which opens and closes the marker's popup from state with
+  `togglePopup` when the marker is built with it and when it changes. An
+  open it asks for takes keyboard focus as `focus_after_open` says; a marker
+  or popup built again keeps its popup as it was, without moving focus,
+  unless `popup_open` changes in the same render. The user's clicks still
+  toggle the popup in between.
+- `HoloMap.Control.Logo`, MapLibre's logo as a control, with `compact`, in
+  MapLibre's bottom-left corner unless `position` says otherwise, and
+  `HoloMap.Map`'s `maplibre_logo` and `logo_position`, which have MapLibre
+  add the logo as it builds the map, and are build only. A `logo_position`
+  that is not a corner raises `ArgumentError`.
+- `HoloMap.Control.Navigation`'s `visualize_roll`, and
+  `HoloMap.Control.Fullscreen`'s `pseudo` and `container`, the id of the
+  element to make fullscreen in place of the map's container, which the
+  browser runtime looks up as it adds the control. An id no element on the
+  page has is warned about once, and the control makes the map's container
+  fullscreen.
+- `HoloMap.Map`'s debug toggles, `show_tile_boundaries`,
+  `show_collision_boxes`, `show_overdraw_inspector` and `show_padding`,
+  which the browser runtime assigns to MapLibre's map properties of the same
+  names once the map is built and as they change. `show_collision_boxes`
+  waits for a style, as a layer does, since MapLibre draws the boxes from the
+  style's tiles and throws turning them on while the WebGL context is lost.
 
 ### Changed
 

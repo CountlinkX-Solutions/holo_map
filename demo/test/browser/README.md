@@ -84,7 +84,13 @@ keyboard focus moving into a marker's popup the user opens, and staying on
 the button that rebuilt the marker, or gave its popup new options, while the
 popup opens again, and moving into a `HoloMap.Popup` the page's state opens,
 and staying on the button that turns it to another anchor while it opens
-again; a
+again; a `track_pointer` popup moving as far as the pointer moves over the
+map, with its tip by the pointer, hidden once the pointer leaves the map and
+taking no focus; a marker's popup opened, with focus, and closed through
+`popup_open`, a click on the pin still opening it in between; on the vector
+page, `show_tile_boundaries` and `show_collision_boxes` switched from a
+button, the tile boundaries' red read back from the canvas as they come and
+go, with the map not rebuilt; a
 cluster radius change made in place with `setClusterOptions`, the source and
 its three layers kept as the same objects, then a mouse click on a cluster,
 which `expand_cluster_on_click` must ease to the zoom and point MapLibre's
@@ -132,7 +138,9 @@ must be reported while following, a click on the button must report
 `on_track_end`, a `zoom_to_user_accuracy` change must rebuild the control
 with its events still arriving and the zoom kept, and in a context refused
 the permission `on_error` must carry code 1 and the browser's message; the
-fullscreen button reporting `on_enter` and `on_exit`; on the events page,
+fullscreen button making the element its `container` names fullscreen and
+reporting `on_enter` and `on_exit`; `HoloMap.Control.Logo` putting one
+compact MapLibre logo in its corner; on the events page,
 `on_source_data_loading` and `on_source_data` leaving every source, the
 page's own among them, loaded, `on_style_image_missing` naming the icon no
 image provides, a drag where `on_move` with `throttle: 250` must dispatch at

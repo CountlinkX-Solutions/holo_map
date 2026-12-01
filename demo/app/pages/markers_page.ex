@@ -35,6 +35,8 @@ defmodule Demo.MarkersPage do
       note_color: hd(@note_colors),
       note_popup_width: hd(@note_popup_widths),
       note_anchor: hd(@note_anchors),
+      pointer_popup: false,
+      depot_open: false,
       pin: [-69.93, 18.48],
       drag_events: 0,
       drag_phase: "idle",
@@ -64,6 +66,12 @@ defmodule Demo.MarkersPage do
       opens again on the new one, and keyboard focus stays where it was: you opened nothing.
       A popup you open takes focus, as <code>focus_after_open</code> asks by default.
     </p>
+    <p>
+      The pointer button renders a <code>HoloMap.Popup</code> with <code>track_pointer</code>,
+      which follows the pointer while it is over the map and needs no coordinate. The depot
+      button opens and closes the blue pin's popup through <code>popup_open</code>; a click on
+      the pin still toggles it in between.
+    </p>
 
     <div class="controls">
       <span>draggable pin: {Demo.MarkersPage.format(@pin)} · {@drag_phase} · {@drag_events} drag events</span>
@@ -73,6 +81,8 @@ defmodule Demo.MarkersPage do
       <button $click={:recolour_note_pin}>Recolour the note pin</button>
       <button $click={:widen_note_popup}>Widen the note's popup</button>
       <button $click={:turn_note_over}>Turn the note over</button>
+      <button $click={:toggle_pointer_popup}>{Demo.MarkersPage.pointer_label(@pointer_popup)}</button>
+      <button $click={:toggle_depot}>{Demo.MarkersPage.depot_label(@depot_open)}</button>
     </div>
 
     <HoloMap.Map
@@ -120,6 +130,28 @@ defmodule Demo.MarkersPage do
           max_width: @note_popup_width
         }}
       />
+
+      <HoloMap.Marker
+        id="depot-pin"
+        lng_lat={{-71.65, 19.85}}
+        color="#2563eb"
+        class_name="depot-pin"
+        popup_text="Monte Cristi depot: open from 6:00 to 22:00"
+        popup_options={%{class_name: "depot-popup", close_on_move: false}}
+        popup_open={@depot_open}
+      />
+
+      {%if @pointer_popup}
+        <HoloMap.Popup
+          id="pointer"
+          track_pointer
+          class_name="pointer-popup"
+          close_button={false}
+          close_on_click={false}
+          focus_after_open={false}
+          text="Following the pointer"
+        />
+      {/if}
 
       {%if @note_open}
         <HoloMap.Popup
@@ -204,6 +236,14 @@ defmodule Demo.MarkersPage do
   end
 
   @doc false
+  def pointer_label(true), do: "Stop the pointer popup"
+  def pointer_label(false), do: "Popup follows the pointer"
+
+  @doc false
+  def depot_label(true), do: "Close the depot's popup"
+  def depot_label(false), do: "Open the depot's popup"
+
+  @doc false
   def format([lng, lat]), do: "#{Float.round(lng * 1.0, 4)}, #{Float.round(lat * 1.0, 4)}"
 
   def action(:select, params, component) do
@@ -265,6 +305,14 @@ defmodule Demo.MarkersPage do
 
   def action(:turn_note_over, _params, component) do
     put_state(component, :note_anchor, other(@note_anchors, component.state.note_anchor))
+  end
+
+  def action(:toggle_pointer_popup, _params, component) do
+    put_state(component, :pointer_popup, !component.state.pointer_popup)
+  end
+
+  def action(:toggle_depot, _params, component) do
+    put_state(component, :depot_open, !component.state.depot_open)
   end
 
   def action(:set_icon_size, params, component) do
