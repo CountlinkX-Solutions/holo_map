@@ -4353,6 +4353,10 @@ describe("map options after boot", () => {
       cooperativeGestures: true,
       renderWorldCopies: false,
       pixelRatio: 2,
+      showTileBoundaries: true,
+      showCollisionBoxes: true,
+      showOverdrawInspector: true,
+      showPadding: true,
       ...Object.fromEntries(HANDLERS.map((name) => [name, false])),
     });
     await settle();
@@ -4360,6 +4364,78 @@ describe("map options after boot", () => {
     await settle();
 
     assert.deepEqual(logged.warnings, []);
+  });
+
+  // MapLibre's debug toggles are properties of the map, with no option: each
+  // is assigned, as it changes.
+  describe("debug toggles", () => {
+    const TOGGLES = [
+      "showTileBoundaries",
+      "showCollisionBoxes",
+      "showOverdrawInspector",
+      "showPadding",
+    ];
+    const toggles = (map) => TOGGLES.map((name) => map[name]);
+    const debugCalls = (map) =>
+      map.calls.filter(([name]) => TOGGLES.includes(name) || name === "generateCollisionBoxes");
+
+    test("are set on a map built with them, the collision boxes once its style has loaded", () => {
+      const spec = { style: STYLE, showTileBoundaries: true, showCollisionBoxes: true };
+      const handle = mountMap({ spec });
+
+      assert.deepEqual(toggles(handle.map), [true, false, false, false]);
+      assert.equal("showTileBoundaries" in handle.map.options, false);
+      assert.equal("showCollisionBoxes" in handle.map.options, false);
+
+      handle.map.loadStyle();
+
+      assert.deepEqual(toggles(handle.map), [true, true, false, false]);
+      assert.deepEqual(debugCalls(handle.map), [
+        ["showTileBoundaries", true],
+        ["showCollisionBoxes", true],
+        ["generateCollisionBoxes"],
+      ]);
+    });
+
+    test("switch on and off as they change, without a warning", async () => {
+      const handle = mountMap();
+      handle.map.loadStyle();
+
+      handle.setSpec("map", { style: STYLE, showOverdrawInspector: true, showPadding: true });
+      await settle();
+      assert.deepEqual(toggles(handle.map), [false, false, true, true]);
+
+      handle.setSpec("map", { style: STYLE, showCollisionBoxes: true, showPadding: false });
+      await settle();
+      assert.deepEqual(toggles(handle.map), [false, true, false, false]);
+
+      // Rendered again as they are, they are not set again.
+      handle.map.calls.length = 0;
+      handle.setSpec("map", { style: STYLE, showCollisionBoxes: true, zoom: 3 });
+      await settle();
+      assert.deepEqual(debugCalls(handle.map), []);
+
+      handle.setSpec("map", { style: STYLE });
+      await settle();
+      assert.deepEqual(toggles(handle.map), [false, false, false, false]);
+      assert.deepEqual(logged.warnings, []);
+    });
+
+    // MapLibre generates collision boxes from the style's tiles, and the map
+    // has no style while the WebGL context is lost.
+    test("turn the collision boxes on once a lost WebGL context is back", async () => {
+      const handle = mountMap();
+      handle.map.loadStyle();
+      handle.map.loseContext();
+
+      handle.setSpec("map", { style: STYLE, showCollisionBoxes: true, showTileBoundaries: true });
+      await settle();
+      assert.deepEqual(toggles(handle.map), [true, false, false, false]);
+
+      handle.map.restoreContext();
+      handle.map.loadStyle();
+      assert.deepEqual(toggles(handle.map), [true, true, false, false]);
+    });
   });
 });
 

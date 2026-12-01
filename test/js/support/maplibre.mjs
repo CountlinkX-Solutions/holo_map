@@ -507,6 +507,8 @@ class FakeMap extends Evented {
     this.markers = new Set();
     this.popups = new Set();
     this.removed = false;
+    // The debug toggles that have been set (see showTileBoundaries).
+    this.debug = {};
 
     this.limits = {};
     Object.entries(DEFAULT_LIMITS).forEach(([name, value]) => {
@@ -715,6 +717,65 @@ class FakeMap extends Evented {
 
   getContainer() {
     return this.container;
+  }
+
+  // --- debug toggles ---------------------------------------------------------
+  //
+  // Properties of the map, false until set, with no option and no setter
+  // method (src/ui/map.ts). Each records a new value, which MapLibre draws
+  // again for. Turning showCollisionBoxes on generates the boxes for the
+  // style's tiles (style._generateCollisionBoxes), which throws a TypeError
+  // while the map has no style, once the property is set.
+
+  get showTileBoundaries() {
+    return Boolean(this.debug.showTileBoundaries);
+  }
+
+  set showTileBoundaries(value) {
+    this.toggleDebug("showTileBoundaries", value);
+  }
+
+  get showPadding() {
+    return Boolean(this.debug.showPadding);
+  }
+
+  set showPadding(value) {
+    this.toggleDebug("showPadding", value);
+  }
+
+  get showOverdrawInspector() {
+    return Boolean(this.debug.showOverdrawInspector);
+  }
+
+  set showOverdrawInspector(value) {
+    this.toggleDebug("showOverdrawInspector", value);
+  }
+
+  get showCollisionBoxes() {
+    return Boolean(this.debug.showCollisionBoxes);
+  }
+
+  set showCollisionBoxes(value) {
+    if (!this.toggleDebug("showCollisionBoxes", value) || !value) {
+      return;
+    }
+
+    if (!this.style) {
+      throw new TypeError("Cannot read properties of null (reading '_generateCollisionBoxes')");
+    }
+
+    this.record("generateCollisionBoxes");
+  }
+
+  // Sets a debug toggle to `value`, unless it holds it. Says whether it did.
+  toggleDebug(name, value) {
+    if (this.debug[name] === value) {
+      return false;
+    }
+
+    this.debug[name] = value;
+    this.record(name, value);
+    return true;
   }
 
   getCanvas() {

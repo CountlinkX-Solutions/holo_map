@@ -2391,6 +2391,52 @@ describe("the fake's fullscreen control", () => {
   });
 });
 
+// The debug toggles are properties of the map, false unless set, with no
+// option and no setter method. Each assignment of a new value draws again,
+// and turning showCollisionBoxes on generates the boxes for the style's
+// tiles, which throws while the map has no style, as after a WebGL context
+// loss, once the property is set (showTileBoundaries, showPadding,
+// showCollisionBoxes and showOverdrawInspector in src/ui/map.ts).
+describe("the fake's debug toggles", () => {
+  const TOGGLES = ["showTileBoundaries", "showCollisionBoxes", "showOverdrawInspector", "showPadding"];
+
+  test("are false until set, and record each new value", () => {
+    const { map } = loadedMap();
+    map.calls.length = 0;
+
+    TOGGLES.forEach((name) => assert.equal(map[name], false, name));
+
+    TOGGLES.forEach((name) => {
+      map[name] = true;
+      map[name] = true;
+    });
+    map.showPadding = false;
+
+    TOGGLES.forEach((name) => assert.equal(map[name], name !== "showPadding", name));
+    assert.deepEqual(map.calls, [
+      ["showTileBoundaries", true],
+      ["showCollisionBoxes", true],
+      ["generateCollisionBoxes"],
+      ["showOverdrawInspector", true],
+      ["showPadding", true],
+      ["showPadding", false],
+    ]);
+  });
+
+  test("throw turning collision boxes on while the map has no style, having set the property", () => {
+    const { map } = loadedMap();
+    map.loseContext();
+
+    assert.throws(() => {
+      map.showCollisionBoxes = true;
+    }, TypeError);
+    assert.equal(map.showCollisionBoxes, true);
+
+    map.showCollisionBoxes = false;
+    assert.equal(map.showCollisionBoxes, false);
+  });
+});
+
 // MapLibre's LogoControl names the bottom-left corner as its own, and the map
 // adds one there, or in `logoPosition`, when it is built with `maplibreLogo`
 // (getDefaultPosition in src/ui/control/logo_control.ts, the Map constructor

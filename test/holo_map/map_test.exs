@@ -227,6 +227,25 @@ defmodule HoloMap.MapTest do
              }
     end
 
+    test "send the debug toggles under MapLibre's property names, a bare attribute meaning true" do
+      html =
+        render(HoloMap.Map,
+          cid: "m",
+          style: "s.json",
+          show_tile_boundaries: "",
+          show_collision_boxes: true,
+          show_overdraw_inspector: false,
+          show_padding: "true"
+        )
+
+      assert Map.delete(spec_for(html, "map"), "style") == %{
+               "showTileBoundaries" => true,
+               "showCollisionBoxes" => true,
+               "showOverdrawInspector" => false,
+               "showPadding" => true
+             }
+    end
+
     test "send maplibre_logo and logo_position under MapLibre's names" do
       for position <- HoloMap.Control.positions() do
         html =

@@ -210,6 +210,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   browser runtime looks up as it adds the control. An id no element on the
   page has is warned about once, and the control makes the map's container
   fullscreen.
+- `HoloMap.Map`'s debug toggles, `show_tile_boundaries`,
+  `show_collision_boxes`, `show_overdraw_inspector` and `show_padding`,
+  which the browser runtime assigns to MapLibre's map properties of the same
+  names once the map is built and as they change. `show_collision_boxes`
+  waits for a style, as a layer does, since MapLibre draws the boxes from the
+  style's tiles and throws turning them on while the WebGL context is lost.
 
 ### Changed
 
