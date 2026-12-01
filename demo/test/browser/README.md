@@ -88,7 +88,15 @@ its three layers kept as the same objects, then a mouse click on a cluster,
 which `expand_cluster_on_click` must ease to the zoom and point MapLibre's
 `getClusterExpansionZoom` and the cluster give, while the layer's `on_click`
 lists the first ten points `HoloMap.API.get_cluster_leaves/4` delivers, which
-must be the ones MapLibre's `getClusterLeaves` holds, in its order; a raster
+must be the ones MapLibre's `getClusterLeaves` holds, in its order; on the
+live data page, fifty of fifteen hundred vehicles moved through state
+reaching `updateData` as fifty updates on the same source, with
+`incremental`, a feed sent with `HoloMap.API.update_geojson/3` moving fifty
+others away from the page's data, the next move putting every vehicle back
+where the state has it with one diff, a move without `incremental` going
+through `setData`, and the WebGL context lost while MapLibre's worker has a
+diff, which MapLibre's snapshot leaves out and the source it builds again
+must still hold; a raster
 source's `tiles` switched to another tile server and back with `setTiles`,
 the source and its layer kept as the same objects;
 a style change between two OpenFreeMap basemaps that MapLibre diffs, keeping
@@ -169,6 +177,12 @@ against WCAG 2 A and AA. Contrast is the reason this is a tool and not a
 calculation: Tailwind v4 emits `oklch()`, which a hand-written luminance
 formula parses into nonsense. Two hand-rolled attempts here produced
 contradictory numbers before axe-core gave the real answer.
+
+`measure_geojson.mjs` is not part of `npm test`: it prints how long a
+GeoJSON data change takes, from the change to the map at rest, with and
+without `incremental`, measured the same way for both. It drives the browser
+runtime directly with three and ten thousand vehicles, then clicks the live
+data page's buttons, Hologram's render included.
 
 `navigation.mjs` runs twenty page transitions in a row, asserting zero
 uncaught errors and exactly one live map and one canvas at the end.

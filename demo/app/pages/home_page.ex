@@ -34,6 +34,8 @@ defmodule Demo.HomePage do
      "Six thousand earthquakes, fading between a heat surface and individual circles."},
     {Demo.ClusteringPage, "Clustering",
      "A clustered source with separate cluster and single-point layers."},
+    {Demo.LiveDataPage, "Live data",
+     "Fifteen hundred vehicles, of which the ones that move reach MapLibre as a diff."},
     {Demo.MarkersPage, "Markers and popups",
      "Default pins, custom slot markup, dragging, and a popup driven by state."},
     {Demo.ControlsPage, "Controls",
