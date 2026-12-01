@@ -227,8 +227,27 @@ defmodule HoloMap.MapTest do
              }
     end
 
+    test "send maplibre_logo and logo_position under MapLibre's names" do
+      for position <- HoloMap.Control.positions() do
+        html =
+          render(HoloMap.Map,
+            cid: "m",
+            style: "s.json",
+            maplibre_logo: "",
+            logo_position: position
+          )
+
+        spec = spec_for(html, "map")
+
+        assert spec["maplibreLogo"] == true
+        assert spec["logoPosition"] == position
+      end
+    end
+
     test "raise for a value MapLibre does not take" do
       bad = [
+        {:logo_position, "middle",
+         ~r/expected logo_position to be "top-left", "top-right", "bottom-left" or "bottom-right"/},
         {:bounds, "Caribbean", ~r/expected a \{south_west, north_east\} pair/},
         {:fit_bounds_options, %{center: {0, 0}}, ~r/unknown keys \[:center\]/},
         {:fit_bounds_options, %{easing: :bounce}, ~r/expected :easing/},

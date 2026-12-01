@@ -2366,6 +2366,62 @@ describe("the fake's fullscreen control", () => {
 
     assert.deepEqual(fired, ["fullscreenstart", "fullscreenend"]);
   });
+
+  // The constructor keeps a container that is an element, and warns about
+  // one that is not, making the map's container fullscreen instead, as it
+  // does without one (the constructor and onAdd in
+  // src/ui/control/fullscreen_control.ts). `pseudo` is false unless given.
+  test("makes its container fullscreen, an element given or the map's own, pseudo or not", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const dashboard = document.createElement("div");
+    const warnings = logged.warnings.length;
+
+    const given = new maplibre.FullscreenControl({ container: dashboard, pseudo: true });
+    const plain = new maplibre.FullscreenControl();
+    const named = new maplibre.FullscreenControl({ container: "dashboard" });
+    [given, plain, named].forEach((control) => map.addControl(control));
+
+    assert.deepEqual([given.container, given.pseudo], [dashboard, true]);
+    assert.deepEqual([plain.container, plain.pseudo], [map.getContainer(), false]);
+    assert.equal(named.container, map.getContainer());
+    assert.deepEqual(logged.warnings.slice(warnings), [
+      "Full screen control 'container' must be a DOM element.",
+    ]);
+    logged.warnings.length = warnings;
+  });
+});
+
+// MapLibre's LogoControl names the bottom-left corner as its own, and the map
+// adds one there, or in `logoPosition`, when it is built with `maplibreLogo`
+// (getDefaultPosition in src/ui/control/logo_control.ts, the Map constructor
+// in src/ui/map.ts).
+describe("the fake's logo", () => {
+  test("is added in its own corner, or where the control is put", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const logo = new maplibre.LogoControl({ compact: true });
+    const other = new maplibre.LogoControl();
+
+    map.addControl(logo);
+    map.addControl(other, "top-right");
+
+    assert.deepEqual(logo.options, { compact: true });
+    assert.deepEqual(map.controlsIn("bottom-left"), [logo]);
+    assert.deepEqual(map.controlsIn("top-right"), [other]);
+  });
+
+  test("is added by a map built with maplibreLogo, in logoPosition or the bottom left", () => {
+    const logos = (map, corner) =>
+      map.controlsIn(corner).filter((control) => control instanceof maplibre.LogoControl);
+    const build = (options) =>
+      new maplibre.Map({ container: document.createElement("div"), style: FIRST, ...options });
+
+    assert.equal(logos(build({}), "bottom-left").length, 0);
+    assert.equal(logos(build({ maplibreLogo: true }), "bottom-left").length, 1);
+    assert.equal(
+      logos(build({ maplibreLogo: true, logoPosition: "top-left" }), "top-left").length,
+      1,
+    );
+  });
 });
 
 // addProtocol and removeProtocol (src/source/protocol_crud.ts) keep a load

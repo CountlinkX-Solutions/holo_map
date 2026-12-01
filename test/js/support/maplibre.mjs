@@ -571,6 +571,12 @@ class FakeMap extends Evented {
       this.placeControl(new AttributionControl(), "bottom-right");
     }
 
+    // And with `maplibreLogo`, the logo, in `logoPosition` or the logo's own
+    // corner.
+    if (options.maplibreLogo) {
+      this.placeControl(new LogoControl(), options.logoPosition ?? "bottom-left");
+    }
+
     // The constructor asks for its style last, and a style given by URL goes
     // through the request transform before the constructor returns (see
     // requestStyle).
@@ -705,6 +711,10 @@ class FakeMap extends Evented {
 
   getCanvasContainer() {
     return this.canvasContainer;
+  }
+
+  getContainer() {
+    return this.container;
   }
 
   getCanvas() {
@@ -3986,10 +3996,30 @@ export class GeolocateControl extends EventedControl {
 // `fullscreenstart` when its container goes fullscreen and `fullscreenend`
 // when it leaves, neither with data of its own (_handleFullscreenChange). A
 // test plays the browser's change with toggle().
+//
+// Its container is the element the options give, and otherwise, once the
+// control is added, the map's container; one that is not an element is warned
+// about and left out (the constructor and onAdd). `pseudo` is false unless
+// given.
 export class FullscreenControl extends EventedControl {
   constructor(options = {}) {
     super(options);
     this.fullscreen = false;
+    this.pseudo = options.pseudo ?? false;
+    this.container = null;
+
+    if (options.container) {
+      if (typeof options.container === "object" && "tagName" in options.container) {
+        this.container = options.container;
+      } else {
+        console.warn("Full screen control 'container' must be a DOM element.");
+      }
+    }
+  }
+
+  onAdd(map) {
+    this.container ||= map.getContainer();
+    return super.onAdd(map);
   }
 
   toggle() {
@@ -4015,5 +4045,12 @@ export class ScaleControl extends Control {
 export class AttributionControl extends Control {
   getDefaultPosition() {
     return "bottom-right";
+  }
+}
+
+// The logo (src/ui/control/logo_control.ts), whose corner is the bottom left.
+export class LogoControl extends Control {
+  getDefaultPosition() {
+    return "bottom-left";
   }
 }

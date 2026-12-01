@@ -247,7 +247,15 @@ A popup in the template is open; closing it means not rendering it:
 ```
 
 There is no imperative open/close, because "which popup is open" is application
-state.
+state. A popup that follows the pointer, for a hover readout, takes
+`track_pointer` in place of `lng_lat`. A marker's own popup, given with
+`popup_html` or `popup_text`, opens when the marker is clicked, and
+`popup_open` opens and closes it from state as well:
+
+```elixir
+<HoloMap.Marker id="depot" lng_lat={@depot} popup_text="Main depot"
+                popup_open={@selected == "depot"} />
+```
 
 ## Flying somewhere
 

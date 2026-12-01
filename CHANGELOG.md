@@ -199,6 +199,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   or popup built again keeps its popup as it was, without moving focus,
   unless `popup_open` changes in the same render. The user's clicks still
   toggle the popup in between.
+- `HoloMap.Control.Logo`, MapLibre's logo as a control, with `compact`, in
+  MapLibre's bottom-left corner unless `position` says otherwise, and
+  `HoloMap.Map`'s `maplibre_logo` and `logo_position`, which have MapLibre
+  add the logo as it builds the map, and are build only. A `logo_position`
+  that is not a corner raises `ArgumentError`.
+- `HoloMap.Control.Navigation`'s `visualize_roll`, and
+  `HoloMap.Control.Fullscreen`'s `pseudo` and `container`, the id of the
+  element to make fullscreen in place of the map's container, which the
+  browser runtime looks up as it adds the control. An id no element on the
+  page has is warned about once, and the control makes the map's container
+  fullscreen.
 
 ### Changed
 

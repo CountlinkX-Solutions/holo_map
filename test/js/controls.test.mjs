@@ -315,6 +315,88 @@ describe("fullscreen control events", () => {
   });
 });
 
+// HoloMap.Control.Fullscreen's container names an element by its id, which
+// the runtime hands MapLibre as the element.
+describe("fullscreen control options", () => {
+  const fullscreen = (spec) => ({
+    kind: "control",
+    key: "control:fullscreen:top-right",
+    spec: { control: "fullscreen", position: "top-right", ...spec },
+  });
+
+  test("makes the element container names fullscreen, pseudo or not", () => {
+    const dashboard = document.createElement("div");
+    dashboard.id = "dashboard";
+    document.body.appendChild(dashboard);
+
+    try {
+      const handle = mountMap({ defs: [fullscreen({ container: "dashboard", pseudo: true })] });
+      const [control] = handle.map.controlsIn("top-right");
+
+      assert.equal(control.container, dashboard);
+      assert.equal(control.pseudo, true);
+      assert.deepEqual(logged.warnings, []);
+    } finally {
+      dashboard.remove();
+    }
+  });
+
+  test("makes the map fullscreen for a container no element has, warning once", async () => {
+    const handle = mountMap({ defs: [fullscreen({ container: "missing" })] });
+    const [control] = handle.map.controlsIn("top-right");
+
+    assert.equal(control.container, handle.map.getContainer());
+    assert.equal(logged.warnings.length, 1);
+    assert.match(logged.warnings[0], /fullscreen control of the map "map\d+"/);
+    assert.match(logged.warnings[0], /no element with the id "missing"/);
+    assert.match(logged.warnings[0], /makes the map's own container fullscreen/);
+
+    // Built again for another prop, it warns no more.
+    handle.setSpec(
+      "control:fullscreen:top-right",
+      { control: "fullscreen", position: "top-right", container: "missing", pseudo: true },
+    );
+    await settle();
+    assert.equal(logged.warnings.length, 1);
+  });
+});
+
+describe("navigation and logo controls", () => {
+  test("hand MapLibre visualizeRoll and compact", () => {
+    const handle = mountMap({
+      defs: [
+        {
+          kind: "control",
+          key: "control:navigation:top-right",
+          spec: { control: "navigation", position: "top-right", visualizeRoll: false },
+        },
+        {
+          kind: "control",
+          key: "control:logo:bottom-left",
+          spec: { control: "logo", position: "bottom-left", compact: true },
+        },
+      ],
+    });
+    const [navigation] = handle.map.controlsIn("top-right");
+    const [logo] = handle.map.controlsIn("bottom-left");
+
+    assert.ok(navigation instanceof maplibre.NavigationControl);
+    assert.deepEqual(navigation.options, { visualizeRoll: false });
+    assert.ok(logo instanceof maplibre.LogoControl);
+    assert.deepEqual(logo.options, { compact: true });
+  });
+
+  test("a map built with maplibreLogo shows MapLibre's logo in logoPosition", () => {
+    const handle = mountMap({
+      spec: { style: "https://tiles.test/style.json", maplibreLogo: true, logoPosition: "top-left" },
+    });
+    const [logo] = handle.map.controlsIn("top-left");
+
+    assert.ok(logo instanceof maplibre.LogoControl);
+    assert.equal(handle.map.options.maplibreLogo, true);
+  });
+});
+
 describe("trigger_geolocate", () => {
   test("triggers the map's geolocate control, once the style has loaded", async () => {
     const handle = mountMap({ defs: [geolocateDef({})] });

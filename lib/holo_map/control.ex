@@ -8,8 +8,9 @@ defmodule HoloMap.Control do
       </HoloMap.Map>
 
   Every control takes a `position`: `"top-left"`, `"top-right"`,
-  `"bottom-left"` or `"bottom-right"`, defaulting to `"top-right"`. Several
-  controls in the same corner stack in the order they are declared.
+  `"bottom-left"` or `"bottom-right"`, defaulting to `"top-right"`, except
+  `HoloMap.Control.Logo`, which defaults to MapLibre's `"bottom-left"`.
+  Several controls in the same corner stack in the order they are declared.
 
   ## Available controls
 
@@ -20,6 +21,7 @@ defmodule HoloMap.Control do
     * `HoloMap.Control.Attribution`: data attribution
     * `HoloMap.Control.Globe`: switch between mercator and a globe
     * `HoloMap.Control.Terrain`: let the user toggle 3D terrain
+    * `HoloMap.Control.Logo`: MapLibre's logo
     * `HoloMap.Control.Custom`: a control the application builds in
       JavaScript
 
