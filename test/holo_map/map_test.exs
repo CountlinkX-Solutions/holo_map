@@ -332,6 +332,101 @@ defmodule HoloMap.MapTest do
     end
   end
 
+  describe "request rules" do
+    defp rules_spec(rules) do
+      spec_for(render(HoloMap.Map, cid: "m", style: "s.json", request_rules: rules), "map")
+    end
+
+    @secret "Bearer secret-token-123"
+
+    test "sends each rule's url_prefix, headers as written, and credentials, in order" do
+      rules = [
+        %{url_prefix: "https://tiles.example.com/", headers: %{"Authorization" => @secret}},
+        %{"url_prefix" => "/tiles/", "credentials" => "include"},
+        %{url_prefix: "https://cdn.example.com/", headers: %{x_api_key: "k"}, credentials: nil}
+      ]
+
+      assert rules_spec(rules)["requestRules"] == [
+               %{
+                 "urlPrefix" => "https://tiles.example.com/",
+                 "headers" => %{"Authorization" => @secret}
+               },
+               %{"urlPrefix" => "/tiles/", "credentials" => "include"},
+               %{"urlPrefix" => "https://cdn.example.com/", "headers" => %{"x_api_key" => "k"}}
+             ]
+    end
+
+    test "takes both credentials MapLibre knows, and a rule that adds nothing" do
+      rules = [
+        %{url_prefix: "https://a.example.com/", credentials: "same-origin"},
+        %{url_prefix: "https://b.example.com/", headers: %{}}
+      ]
+
+      assert rules_spec(rules)["requestRules"] == [
+               %{"urlPrefix" => "https://a.example.com/", "credentials" => "same-origin"},
+               %{"urlPrefix" => "https://b.example.com/"}
+             ]
+    end
+
+    test "leaves out a header set to nil, as an unset prop is" do
+      rules = [
+        %{
+          url_prefix: "https://a.example.com/",
+          headers: %{"Authorization" => nil, "X-Key" => "1"}
+        },
+        %{url_prefix: "https://b.example.com/", headers: %{"Authorization" => nil}}
+      ]
+
+      assert rules_spec(rules)["requestRules"] == [
+               %{"urlPrefix" => "https://a.example.com/", "headers" => %{"X-Key" => "1"}},
+               %{"urlPrefix" => "https://b.example.com/"}
+             ]
+    end
+
+    test "leaves out request_rules that are not set, or empty" do
+      for rules <- [nil, []] do
+        assert Map.keys(rules_spec(rules)) == ["style"]
+      end
+    end
+
+    test "raises for request_rules that are not a list of rules it can send" do
+      invalid = [
+        %{url_prefix: "https://a.example.com/"},
+        [[url_prefix: "https://a.example.com/"]],
+        [%{headers: %{"X-Key" => "1"}}],
+        [%{url_prefix: ""}],
+        [%{url_prefix: :tiles}],
+        [%{url_prefix: "https://a.example.com/", header: %{"X-Key" => "1"}}],
+        [%{url_prefix: "https://a.example.com/", headers: [{"X-Key", "1"}]}],
+        [%{url_prefix: "https://a.example.com/", headers: %{"X-Key" => 1}}],
+        [%{url_prefix: "https://a.example.com/", headers: %{"X Key" => "1"}}],
+        [%{url_prefix: "https://a.example.com/", headers: %{1 => "1"}}],
+        [%{url_prefix: "https://a.example.com/", credentials: "omit"}],
+        [%{url_prefix: "https://a.example.com/", credentials: :include}]
+      ]
+
+      for rules <- invalid do
+        assert_raise ArgumentError, ~r/request_rules|request rule/, fn -> rules_spec(rules) end
+      end
+    end
+
+    # The rules are rendered into the page, and a token among them should
+    # not travel further, into a log or an error page, through the message.
+    test "names what is wrong without a rule's values" do
+      for rules <- [
+            [[url_prefix: "https://a.example.com/", headers: %{"Authorization" => @secret}]],
+            [%{url_prefix: "https://a.example.com/", headers: %{"Authorization" => {@secret}}}],
+            [%{url_prefix: {@secret}}],
+            [%{url_prefix: "https://a.example.com/", credentials: @secret}],
+            {:rules, @secret}
+          ] do
+        error = assert_raise ArgumentError, fn -> rules_spec(rules) end
+
+        refute error.message =~ "secret-token"
+      end
+    end
+  end
+
   describe "events" do
     test "encodes only the handlers that are set" do
       html =

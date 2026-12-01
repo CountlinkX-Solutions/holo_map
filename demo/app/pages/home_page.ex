@@ -26,6 +26,8 @@ defmodule Demo.HomePage do
      "One source feeding several layers, with live paint changes, filters and click events."},
     {Demo.VectorPage, "Vector tiles",
      "A vector source with fill and line layers over an inline style, plus a runtime filter."},
+    {Demo.PMTilesPage, "PMTiles and request rules",
+     "Vector tiles from an archive the demo serves, and a header added to its own requests."},
     {Demo.RasterPage, "Raster and image sources",
      "OpenStreetMap tiles with a radar image pinned on top, stepped frame by frame."},
     {Demo.HeatmapPage, "Heatmap",

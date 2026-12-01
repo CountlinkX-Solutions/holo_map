@@ -238,6 +238,23 @@ nor `"viewport"`. Its light has no evented parent (`_load` in its
 `src/style/style.ts`), so the error reaches no listener of the map:
 MapLibre logs it to the browser console, and `on_error` does not hear it.
 
+## Request rules
+
+`HoloMap.Map`'s `request_rules` change the requests MapLibre makes, through
+its request transform. What they do not do:
+
+- **They do not reach a request MapLibre does not make.** A protocol's load
+  function is handed the headers and credentials with the rest of the
+  request, and the requests it makes itself are its own: PMTiles' protocol
+  fetches its archive without them. Nor do they reach what the browser loads
+  for the page's own elements, such as an `<img>` in a marker's slot.
+- **A change does not load anything again.** It applies from MapLibre's next
+  request. Tiles MapLibre has loaded stay, and so does the style, until
+  MapLibre requests them again.
+- **They are in the page.** Every value is written into the page's HTML, so
+  a secret that must stay on the server cannot be a rule's value (see
+  "Request rules" in `HoloMap.Map`).
+
 ## Registered JavaScript
 
 The [Registering JavaScript guide](javascript.html) covers how it works. What

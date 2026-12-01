@@ -25,6 +25,7 @@ defmodule Demo.MainLayout do
      [
        {:geojson, "GeoJSON", Demo.GeoJSONPage},
        {:vector, "Vector", Demo.VectorPage},
+       {:pmtiles, "PMTiles", Demo.PMTilesPage},
        {:raster, "Raster", Demo.RasterPage},
        {:heatmap, "Heatmap", Demo.HeatmapPage},
        {:clustering, "Clustering", Demo.ClusteringPage}
@@ -51,6 +52,7 @@ defmodule Demo.MainLayout do
         <title>{@page_title}</title>
         <link rel="stylesheet" href="/assets/maplibre-gl.css" />
         <link rel="stylesheet" href="/assets/app.css" />
+        <script src="/assets/pmtiles.js"></script>
         <script src="/assets/holo_map_extensions.js"></script>
         <Runtime />
       </head>

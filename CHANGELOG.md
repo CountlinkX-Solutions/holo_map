@@ -55,6 +55,39 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `update` or `onRemove` throws is reported through `on_error`, and the
   control's element leaves the page with its component even if `onRemove`
   leaves it there.
+- `HoloMap.Map`'s `request_rules`: a list of rules, each a `url_prefix` with
+  `headers` or `credentials` to add to the requests MapLibre makes whose URL
+  starts with it, the style's first. The first rule that matches applies.
+  Prefixes and URLs are compared resolved against the page, so a relative
+  prefix matches either way, and a prefix that names a host ends there. The
+  rules apply as they change, from MapLibre's next request, and before
+  `transform_request`, whose function receives the request they made as
+  `request` in its third argument, to sign it or answer another; what it
+  answers wins, and nothing, or a promise of nothing, keeps the rules'
+  request. A rule MapLibre cannot take raises `ArgumentError`, with a
+  message that names the key and not its value. The rules are rendered into
+  the page, so the Installation guide and `HoloMap.Map` say which
+  credentials belong there.
+- A console warning for a source component whose `url`, `tiles` or `data`
+  names a scheme with no protocol registered for it, such as a `pmtiles://`
+  source on a page that does not load the script registering PMTiles'
+  protocol. MapLibre reports those requests as failed fetches, which do not
+  say what is missing. The warning comes once for each scheme on each map,
+  and names the source and the scheme, not the URL.
+- PMTiles archives, through PMTiles' own protocol registered with
+  `register.protocol`. `HoloMap` does not import the `pmtiles` package, so
+  an application that does not use PMTiles builds without it: the
+  Installation guide's new section, PMTiles archives, serves the package's
+  browser build with a script tag of its own, and the Registering
+  JavaScript guide shows the registration and an archive that needs a
+  header. There is no `protocols` prop on `HoloMap.Map`: MapLibre's
+  protocols belong to the page, and registering one covers every map.
+- The demo's PMTiles and request rules page: vector tiles from a PMTiles
+  archive the demo writes at build time and serves itself, read with range
+  requests, and a request rule whose header reaches the towns' GeoJSON and
+  not the sprite, with a new key applied from MapLibre's next request. The
+  browser suites check each, and the page is in the layers, accessibility
+  and navigation suites.
 
 ### Changed
 

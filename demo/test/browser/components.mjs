@@ -1303,6 +1303,113 @@ record("javascript: nothing errored, and on_error heard nothing",
   consoleErrors.length === 0 && (await page.getByRole("alert").count()) === 0,
   consoleErrors.slice(0, 2).join(" | "));
 
+// --- pmtiles: an archive the demo serves, and request rules -----------------
+// The zones come from zones.pmtiles through PMTiles' protocol, which the
+// layout's pmtiles.js and holo_map_extensions.js register. The map's
+// request_rules add X-Demo-Key to MapLibre's requests under /assets/data/.
+// The requests are read from the browser context, which sees the fetches
+// MapLibre's worker makes as well as the page's.
+const dataRequests = [];
+const onDataRequest = async (request) => {
+  const path = new URL(request.url()).pathname;
+  if (path.startsWith("/assets/data/") || path.startsWith("/assets/sprites/")) {
+    const response = await request.response().catch(() => null);
+    const headers = await request.allHeaders();
+    dataRequests.push({
+      path,
+      key: headers["x-demo-key"] ?? null,
+      range: headers.range ?? null,
+      status: response ? response.status() : null,
+    });
+  }
+};
+page.context().on("requestfinished", onDataRequest);
+const errorsBeforePMTiles = consoleErrors.length;
+
+await page.goto(`${BASE}/pmtiles`, { waitUntil: "domcontentloaded" });
+await page.waitForFunction(() => window.HoloMap?.map?.("pmtiles")?.isStyleLoaded(), null,
+  { timeout: 30000 });
+await page.waitForFunction(() =>
+  window.HoloMap.map("pmtiles").queryRenderedFeatures({ layers: ["zones"] }).length > 0,
+  null, { timeout: 20000 }).catch(() => {});
+await page.waitForTimeout(1000);
+
+// The middle of the Cibao zone, away from the towns, and its colour,
+// #2563eb at 0.55 over the paper's #f8fafc.
+const CIBAO = [-69.95, 19.45];
+const CIBAO_COLOUR = [132, 167, 243];
+
+await step("pmtiles: the archive, the rules and a new key", async () => {
+  const drawn = await page.evaluate(() => {
+    const map = window.HoloMap.map("pmtiles");
+    return {
+      zones: [...new Set(map.queryRenderedFeatures({ layers: ["zones"] })
+        .map((feature) => feature.properties.name))].sort(),
+      towns: map.queryRenderedFeatures({ layers: ["towns"] }).length,
+      url: map.getSource("zones").url,
+    };
+  });
+  record("pmtiles: the zones of the demo's PMTiles archive reached MapLibre through pmtiles://",
+    JSON.stringify(drawn.zones) === JSON.stringify(["Cibao", "Northwest", "Southeast", "Southwest"])
+      && drawn.url === "pmtiles:///assets/data/zones.pmtiles",
+    JSON.stringify(drawn));
+
+  const cibao = await page.evaluate((lngLat) => new Promise((resolve) => {
+    const map = window.HoloMap.map("pmtiles");
+    map.once("render", () => {
+      const canvas = map.getCanvas();
+      const ratio = canvas.width / canvas.clientWidth;
+      const point = map.project(lngLat);
+      const copy = document.createElement("canvas");
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      const context = copy.getContext("2d");
+      context.drawImage(canvas, 0, 0);
+      const [red, green, blue] =
+        context.getImageData(Math.round(point.x * ratio), Math.round(point.y * ratio), 1, 1).data;
+      resolve([red, green, blue]);
+    });
+    map.triggerRepaint();
+  }), CIBAO);
+  record("pmtiles: a zone drew its colour from the archive's tiles", closeTo(cibao, CIBAO_COLOUR),
+    JSON.stringify(cibao));
+
+  const archive = dataRequests.filter(({ path }) => path === "/assets/data/zones.pmtiles");
+  record("pmtiles: PMTiles read the archive with range requests the demo's server answered",
+    archive.length >= 2 && archive.every(({ range, status }) => range && [200, 206].includes(status))
+      && archive.some(({ status }) => status === 206),
+    JSON.stringify(archive));
+
+  const towns = dataRequests.filter(({ path }) => path === "/assets/data/towns.geojson");
+  record("pmtiles: the request rule's header reached the matching request, the towns' GeoJSON",
+    towns.length === 1 && towns[0].key === "demo-key-1" && drawn.towns === 6,
+    JSON.stringify({ towns, drawn: drawn.towns }));
+
+  const sprite = dataRequests.filter(({ path }) => path.startsWith("/assets/sprites/"));
+  record("pmtiles: and not the sprite's, which no rule matches, nor PMTiles' own archive reads",
+    sprite.length >= 2 && sprite.every(({ key }) => key === null)
+      && archive.every(({ key }) => key === null),
+    JSON.stringify(sprite));
+
+  await page.getByRole("button", { name: "New key (now demo-key-1)" }).click();
+  await page.waitForTimeout(800);
+  const before = dataRequests.length;
+  await page.evaluate(() =>
+    window.HoloMap.map("pmtiles").getSource("towns").setData("/assets/data/towns.geojson"));
+  await page.waitForTimeout(1500);
+  const again = dataRequests.slice(before).filter(({ path }) => path === "/assets/data/towns.geojson");
+  const transformed = await page.evaluate(() => window.HoloMap.map("pmtiles")
+    .getTransformRequest()(new URL("/assets/data/towns.geojson", location.href).href, "Source"));
+  record("pmtiles: a new key reached MapLibre's next request, the map not built again",
+    again.length === 1 && again[0].key === "demo-key-2"
+      && transformed.headers["X-Demo-Key"] === "demo-key-2",
+    JSON.stringify({ again, transformed }));
+});
+page.context().off("requestfinished", onDataRequest);
+record("pmtiles: nothing errored, and on_error heard nothing",
+  consoleErrors.length === errorsBeforePMTiles && (await page.getByRole("alert").count()) === 0,
+  consoleErrors.slice(errorsBeforePMTiles, errorsBeforePMTiles + 2).join(" | "));
+
 // --- teardown: navigating away must dispose the WebGL context ---------------
 await page.goto(`${BASE}/basic`, { waitUntil: "domcontentloaded" });
 await waitForMap("basic");

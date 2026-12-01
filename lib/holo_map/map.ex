@@ -254,10 +254,12 @@ defmodule HoloMap.Map do
   MapLibre calls the `transform_request` function just before each request it
   makes, the style's first, with the URL, the kind of resource (`"Style"`,
   `"Source"`, `"Tile"`, `"Glyphs"`, `"SpriteImage"`, `"SpriteJSON"`,
-  `"Image"`) and `%{map, cid}`, in which `map` is `null` for the style's
-  request, made while MapLibre builds the map. It answers the request to make
-  instead, `{url, headers, credentials}`, or nothing to leave it as it is. An
-  error it throws fails that request, which `on_error` hears.
+  `"Image"`) and `%{map, cid, request}`, in which `map` is `null` for the
+  style's request, made while MapLibre builds the map, and `request` is the
+  request the `request_rules` made (see [Request rules](#module-request-rules)),
+  or `{url}`. It answers the request to make instead, `{url, headers,
+  credentials}`, or a promise of one, or nothing to leave `request` as it is.
+  An error it throws fails that request, which `on_error` hears.
 
   MapLibre calls the `missing_image_resolver` function for each image a tile
   needs that neither the style's sprite nor the map holds, with the image's
@@ -273,6 +275,61 @@ defmodule HoloMap.Map do
   registered yet is warned about once in the browser console, and MapLibre
   goes on as it would without the prop until a function is registered under
   it: the name is looked up each time MapLibre calls.
+
+  ## Request rules
+
+  A tile server that wants a header or a cookie on its requests needs no
+  JavaScript: `request_rules` lists what to add to the requests MapLibre
+  makes, by the start of their URL.
+
+      <HoloMap.Map cid="private" style={@style} request_rules={[
+        %{url_prefix: "https://tiles.example.com/", headers: %{"Authorization" => "Bearer " <> @token}},
+        %{url_prefix: "https://cdn.example.com/", credentials: "include"}
+      ]} />
+
+  Each rule is a map with:
+
+    * `url_prefix` - required. The rule applies to a request whose URL
+      starts with it. Both are resolved against the page first, so
+      `"/tiles/"` matches the page's own `/tiles/` whether MapLibre requests
+      it by a relative or an absolute URL, and a prefix that stops at a host,
+      `"https://tiles.example.com"`, ends there: it does not match
+      `https://tiles.example.com.attacker.net/`.
+    * `headers` - a map of header names to string values, sent as written.
+      A header set to `nil` is left out.
+    * `credentials` - `"include"` to send cookies with a request to another
+      origin, or `"same-origin"`, the browser's default.
+
+  The first rule that matches a request applies, and only that one, so a
+  narrower prefix goes before a broader one, and a rule with `url_prefix`
+  alone keeps the rules after it off its requests. MapLibre makes the
+  style's request while it builds the map, and it goes through the rules too.
+  A change to the rules applies from MapLibre's next request, with
+  `setTransformRequest`: what MapLibre has already loaded stays as it is.
+
+  The rules apply before `transform_request`: its function receives the
+  request they made as `request`, to sign it or to answer another, and
+  what it answers wins. A request it throws for is not made, whatever the
+  rules added.
+
+  The rules reach the requests MapLibre makes itself. A protocol registered
+  with `register.protocol` is handed the headers and credentials with the
+  rest of the request, and does with them what it does: PMTiles' protocol
+  makes requests of its own, without them (see the
+  [Registering JavaScript guide](javascript.html#pmtiles)). A header on a
+  request to another origin makes the browser ask the server first, with a
+  CORS preflight, so the server must allow the header.
+
+  > #### The rules are rendered into the page {: .warning}
+  >
+  > Every value in `request_rules`, a token among them, is written into the
+  > page's HTML, where anyone who can open the page can read it. Put there
+  > only what the browser may hold: a token scoped to reading those tiles,
+  > short-lived, or tied to the user who sees the page. A secret that must
+  > stay on the server belongs in a proxy that adds it there. The browser
+  > runtime does not repeat a rule's values in its console warnings or in
+  > what `on_error` receives, and the `ArgumentError` a rule it cannot send
+  > raises names the key, not the value.
 
   ## Changing the style
 
@@ -360,6 +417,7 @@ defmodule HoloMap.Map do
   | `glyphs` | string | Applies | Glyph server URL, with `{fontstack}` and `{range}`. Replaces the style's glyphs. `nil` returns to them. See [Glyphs and font faces](#module-glyphs-and-font-faces) |
   | `font_faces` | map | Applies | Font files by font name, a URL or a list of `%{url: url, unicode_range: ranges}`. Replaces the style's font faces. `nil` returns to them. See [Glyphs and font faces](#module-glyphs-and-font-faces) |
   | `transform_request` | string | Applies | The name of a function registered in JavaScript that MapLibre calls before each request. See [Request transform and missing images](#module-request-transform-and-missing-images) |
+  | `request_rules` | list of maps | Applies | Headers and credentials to add to the requests whose URL starts with a prefix. Rendered into the page. See [Request rules](#module-request-rules) |
   | `missing_image_resolver` | string | Applies | The name of a function registered in JavaScript that adds an image a layer asks for and the map lacks. See [Request transform and missing images](#module-request-transform-and-missing-images) |
   | `fade_duration` / `bearing_snap` / `track_resize` / `pitch_with_rotate` / `max_tile_cache_size` / `local_ideograph_font_family` / `validate_style` / `locale` | various | Build only | Passed straight through to MapLibre |
   | `options` | map | Build only, but see above | Raw MapLibre constructor options, merged last. Keys must be MapLibre's own camelCase names: `options={%{"maxCanvasSize" => [2048, 2048]}}`. A `"canvasContextAttributes"` map given here is merged with `antialias`, and its keys win |
@@ -522,6 +580,7 @@ defmodule HoloMap.Map do
     glyphs: "glyphs",
     font_faces: "fontFaces",
     transform_request: "transformRequest",
+    request_rules: "requestRules",
     missing_image_resolver: "missingImageResolver"
   ]
 
@@ -567,6 +626,7 @@ defmodule HoloMap.Map do
   prop :glyphs, :string, default: nil
   prop :font_faces, :map, default: nil
   prop :transform_request, :string, default: nil
+  prop :request_rules, :list, default: nil
   prop :missing_image_resolver, :string, default: nil
 
   prop :options, :map, default: %{}
@@ -706,6 +766,7 @@ defmodule HoloMap.Map do
             glyphs: @glyphs,
             font_faces: @font_faces,
             transform_request: @transform_request,
+            request_rules: @request_rules,
             missing_image_resolver: @missing_image_resolver,
             options: @options
           })}
@@ -814,6 +875,7 @@ defmodule HoloMap.Map do
     |> Map.put(:global_state, global_state(props.global_state))
     |> Map.put(:projection, projection(props.projection))
     |> Map.put(:font_faces, font_faces(props.font_faces))
+    |> Map.put(:request_rules, request_rules(props.request_rules))
     |> Spec.take(@option_keys)
     |> Map.merge(options)
     |> Map.put("canvasContextAttributes", canvas_context_attributes(props.antialias, options))
@@ -903,6 +965,135 @@ defmodule HoloMap.Map do
           "expected a font face to be a URL, a map with :url and :unicode_range, or a list " <>
             "of such maps, got: #{inspect(other)}"
   end
+
+  # The request rules, in order, each with what it adds under MapLibre's
+  # names: the browser runtime adds the headers and credentials of the first
+  # rule whose url_prefix a request's URL starts with. Header names are sent
+  # as written, and a header set to nil is left out, as an unset prop is.
+  #
+  # The rules are rendered into the page, a token among them, so no message
+  # here repeats a value a rule holds: each says which key is wrong and what
+  # kind of value it found there.
+  @rule_keys ~w(url_prefix headers credentials)
+  @credentials ~w(same-origin include)
+
+  # A header name as fetch takes it: an HTTP token (RFC 9110, section 5.6.2).
+  @header_name ~r/\A[!#$%&'*+.^_`|~0-9A-Za-z-]+\z/
+
+  defp request_rules(nil), do: nil
+  defp request_rules([]), do: nil
+  defp request_rules(rules) when is_list(rules), do: Enum.map(rules, &request_rule/1)
+
+  defp request_rules(other) do
+    raise ArgumentError, "expected request_rules to be a list of maps, got: #{kind(other)}"
+  end
+
+  defp request_rule(rule) when is_map(rule) do
+    rule = Map.new(rule, fn {key, value} -> {rule_key(key), value} end)
+
+    %{
+      "urlPrefix" => url_prefix(rule["url_prefix"]),
+      "headers" => rule_headers(rule["headers"]),
+      "credentials" => credentials(rule["credentials"])
+    }
+    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+    |> Map.new()
+  end
+
+  defp request_rule(other) do
+    raise ArgumentError, "expected each of request_rules to be a map, got: #{kind(other)}"
+  end
+
+  defp rule_key(key) when is_atom(key), do: rule_key(Atom.to_string(key))
+  defp rule_key(key) when key in @rule_keys, do: key
+
+  defp rule_key(key) when is_binary(key) do
+    raise ArgumentError,
+          "expected a request rule's keys to be url_prefix, headers and credentials, " <>
+            "got: #{inspect(key)}"
+  end
+
+  defp rule_key(other) do
+    raise ArgumentError,
+          "expected a request rule's keys to be atoms or strings, got: #{kind(other)}"
+  end
+
+  defp url_prefix(prefix) when is_binary(prefix) and prefix != "", do: prefix
+
+  defp url_prefix(nil) do
+    raise ArgumentError, "expected each of request_rules to have a url_prefix"
+  end
+
+  defp url_prefix(other) do
+    raise ArgumentError,
+          "expected a request rule's url_prefix to be a URL, or the start of one, " <>
+            "got: #{kind(other)}"
+  end
+
+  defp rule_headers(nil), do: nil
+
+  defp rule_headers(headers) when is_map(headers) do
+    named =
+      for {name, value} <- headers, not is_nil(value), into: %{} do
+        rule_header(header_name(name), value)
+      end
+
+    if named == %{}, do: nil, else: named
+  end
+
+  defp rule_headers(other) do
+    raise ArgumentError,
+          "expected a request rule's headers to be a map of header names to values, " <>
+            "got: #{kind(other)}"
+  end
+
+  defp header_name(name) when is_atom(name), do: header_name(Atom.to_string(name))
+
+  # An invalid name is not repeated either: it may be a value written where
+  # a name belongs.
+  defp header_name(name) when is_binary(name) do
+    if Regex.match?(@header_name, name) do
+      name
+    else
+      raise ArgumentError,
+            "expected a request rule's header names to be HTTP header names, such as " <>
+              ~s("Authorization", got: a string with other characters)
+    end
+  end
+
+  defp header_name(other) do
+    raise ArgumentError,
+          "expected a request rule's header names to be strings, got: #{kind(other)}"
+  end
+
+  defp rule_header(name, value) when is_binary(value), do: {name, value}
+
+  defp rule_header(name, other) do
+    raise ArgumentError,
+          "expected the value of the header #{inspect(name)} in a request rule to be a " <>
+            "string, got: #{kind(other)}"
+  end
+
+  defp credentials(nil), do: nil
+  defp credentials(credentials) when credentials in @credentials, do: credentials
+
+  defp credentials(other) do
+    raise ArgumentError,
+          ~s(expected a request rule's credentials to be "same-origin" or "include", ) <>
+            "got: #{kind(other)}"
+  end
+
+  # What kind of value a message names in place of the value itself.
+  defp kind(""), do: "an empty string"
+  defp kind(value) when is_binary(value), do: "a string"
+  defp kind(value) when is_boolean(value), do: "a boolean"
+  defp kind(nil), do: "nil"
+  defp kind(value) when is_atom(value), do: "an atom"
+  defp kind(value) when is_number(value), do: "a number"
+  defp kind(value) when is_list(value), do: "a list"
+  defp kind(value) when is_map(value), do: "a map"
+  defp kind(value) when is_tuple(value), do: "a tuple"
+  defp kind(_value), do: "a value of another type"
 
   # MapLibre 5.0.0 moved `antialias` into `canvasContextAttributes`, the
   # attributes MapLibre asks the WebGL context for. Attributes given through

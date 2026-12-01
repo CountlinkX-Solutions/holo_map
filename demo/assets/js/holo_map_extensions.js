@@ -1,6 +1,7 @@
 // The JavaScript the demo registers with HoloMap, which its JavaScript page
 // names from Elixir: a custom WebGL layer, a custom control, a protocol, a
-// request transform and a resolver for missing images.
+// request transform and a resolver for missing images. The PMTiles page's
+// pmtiles:// source loads through PMTiles' protocol, registered last.
 //
 // A plain script, not a module: the layout loads it with a <script> tag
 // before Hologram's runtime, so the names are registered before any map
@@ -206,5 +207,13 @@
     register.protocol("demo", demoProtocol);
     register.function("signRequests", signRequests);
     register.function("drawDots", drawDots);
+  });
+
+  // PMTiles' protocol, for the PMTiles page's pmtiles:// source. `pmtiles`
+  // is the global that pmtiles.js, PMTiles' browser build, defines, and the
+  // layout loads it before this script. A callback of its own, so that the
+  // registrations above stand even if pmtiles.js did not load.
+  window.HoloMap.registry.push((register) => {
+    register.protocol("pmtiles", new pmtiles.Protocol().tile);
   });
 })();

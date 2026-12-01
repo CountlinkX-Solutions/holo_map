@@ -148,6 +148,62 @@ A request MapLibre made before its protocol was registered has already failed,
 and MapLibre reported it through `on_error`. It is not made again: register
 protocols before the first map boots, as the layout script does.
 
+MapLibre's report of such a request is a failed fetch, which does not say
+that a protocol is missing. So a source component whose `url`, `tiles` or
+`data` names a scheme other than `http`, `https` or `file`, with no protocol
+registered for it when the source is added, is warned about in the browser
+console, once for each scheme on each map. The warning names the source and
+the scheme, not the URL.
+
+### PMTiles
+
+PMTiles' protocol is a protocol like any other. With `pmtiles.js`, the
+`pmtiles` package's browser build, loaded by its own `<script>` tag before
+your script (the [Installation guide](installation.html#pmtiles-archives)
+has the steps):
+
+```javascript
+(window.HoloMap.registry ||= []).push((register) => {
+  register.protocol("pmtiles", new pmtiles.Protocol().tile);
+});
+```
+
+```elixir
+<HoloMap.Source.Vector id="zones" url="pmtiles://https://cdn.example.com/zones.pmtiles" />
+```
+
+`tile` is the protocol's load function, which takes MapLibre's request and
+`AbortController` as MapLibre 6 hands them, and needs no binding. The one
+`Protocol` serves every map on the page, and every copy of MapLibre the
+page's bundles carry, so each archive is opened once. Its own callback
+keeps the other registrations in place when `pmtiles.js` did not load: the
+callback throws a `ReferenceError`, which the console shows.
+
+PMTiles reads the archive with requests of its own, so `request_rules` and
+`transform_request` do not reach them. For an archive that needs a header or
+a cookie, give the protocol the archive with a `FetchSource` that sends it.
+This example is not run by the test suites; it follows the `FetchSource`
+constructor of `pmtiles` 4.5.0, which takes the URL, the headers and the
+credentials:
+
+```javascript
+(window.HoloMap.registry ||= []).push((register) => {
+  const protocol = new pmtiles.Protocol();
+  const archive = "https://tiles.example.com/zones.pmtiles";
+
+  protocol.add(new pmtiles.PMTiles(new pmtiles.FetchSource(
+    archive,
+    new Headers({ Authorization: `Bearer ${window.tileToken}` }),
+    "include",
+  )));
+  register.protocol("pmtiles", protocol.tile);
+});
+```
+
+The protocol finds the archive by the URL after `pmtiles://`, so the source
+names it as `"pmtiles://https://tiles.example.com/zones.pmtiles"`. As with a
+rule, what the browser holds anyone who opens the page can read.
+
 ## Custom layers
 
 `register.layer` takes a factory: a function that receives the component's
@@ -392,12 +448,19 @@ well.
 
 ## Request transform
 
+A header or a cookie on the requests to a tile server needs no JavaScript:
+`HoloMap.Map`'s `request_rules` adds them by the start of the URL (see
+"Request rules" in `HoloMap.Map`). A transform is for what rules cannot
+say, such as a signature computed for each URL, or a token the browser
+fetches and renews itself.
+
 `HoloMap.Map`'s `transform_request` names a function MapLibre calls just
 before each request it makes. It receives MapLibre's two arguments, the URL
 and the kind of resource (`"Style"`, `"Source"`, `"Tile"`, `"Glyphs"`,
-`"SpriteImage"`, `"SpriteJSON"`, `"Image"`), and a third, `{map, cid}`. It
-answers the request to make instead, with `url`, `headers` and
-`credentials`, or nothing to leave the request as it is:
+`"SpriteImage"`, `"SpriteJSON"`, `"Image"`), and a third, `{map, cid,
+request}`. It answers the request to make instead, with `url`, `headers` and
+`credentials`, or a promise of one, which MapLibre awaits, or nothing to
+leave the request as it is:
 
 ```javascript
 (window.HoloMap.registry ||= []).push((register) => {
@@ -421,6 +484,35 @@ takes the transform away.
 An error the function throws fails the request MapLibre was making, which
 MapLibre reports through the map's `error` event, and so `on_error`: a
 request the function was to sign does not go out unsigned.
+
+### With request rules
+
+A map can have both. The rules apply first, and `request` is the request
+they made: the URL with the headers and credentials of the rule that
+matched, or `{url}` alone when none did. The function signs it, or answers
+another, and what it answers is the request MapLibre makes. Nothing, or a
+promise of nothing, leaves the rules' request as it is:
+
+```javascript
+(window.HoloMap.registry ||= []).push((register) => {
+  register.function("signTiles", async (url, resourceType, { request }) => {
+    if (!url.startsWith("https://tiles.example.com/")) return;
+
+    const signature = await window.signUrl(url, request.headers);
+    return { ...request, headers: { ...request.headers, "X-Signature": signature } };
+  });
+});
+```
+
+```elixir
+<HoloMap.Map cid="explorer" style={@style} transform_request="signTiles"
+             request_rules={[%{url_prefix: "https://tiles.example.com/", headers: %{"X-Client" => "web"}}]} />
+```
+
+`request` is the function's own copy, which it may change. While no function
+is registered under the name, the rules' requests go out as they made them.
+An error the function throws still fails the request, whatever the rules
+added.
 
 ## Missing images
 

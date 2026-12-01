@@ -154,6 +154,106 @@ Or, if your application has a CSS pipeline, import it there instead:
 @import "maplibre-gl/dist/maplibre-gl.css";
 ```
 
+## Tile servers that want a header or a cookie
+
+A tile server behind authentication needs nothing installed:
+`HoloMap.Map`'s `request_rules` adds headers and credentials to the requests
+MapLibre makes, by the start of their URL.
+
+```elixir
+<HoloMap.Map cid="private" style={@style} request_rules={[
+  %{url_prefix: "https://tiles.example.com/", headers: %{"Authorization" => "Bearer " <> @tile_token}},
+  %{url_prefix: "https://cdn.example.com/", credentials: "include"}
+]} />
+```
+
+The first rule whose `url_prefix` a request's URL starts with applies. The
+style's own request goes through the rules, and a change to them applies
+from MapLibre's next request. "Request rules" in `HoloMap.Map` has the
+details, and the [Registering JavaScript guide](javascript.html#request-transform)
+covers what rules cannot say, such as a signature computed for each URL.
+
+> #### The rules are rendered into the page {: .warning}
+>
+> Every value in `request_rules`, `@tile_token` above among them, is written
+> into the page's HTML, where anyone who can open the page can read it. Put
+> there only what the browser may hold: a token scoped to reading those
+> tiles, short-lived, or tied to the user who sees the page. A key that must
+> stay secret belongs in a proxy on your server that adds it to the
+> requests, and the map then requests the proxy.
+
+A header on a request to another origin makes the browser send a CORS
+preflight first, so the tile server must allow the header in its
+`Access-Control-Allow-Headers`, and allow credentials for `"include"`.
+
+## PMTiles archives
+
+A PMTiles archive is a whole tileset in one file, which any static server
+that answers HTTP range requests can serve. MapLibre reads it through
+PMTiles' protocol, from the `pmtiles` npm package. `HoloMap` does not import
+that package: Hologram puts every package a page's code imports into the
+page's bundle, and fails the build when one is not installed, so an import
+in `HoloMap` would make every application install it. An application that
+uses PMTiles installs it and registers the protocol itself, in four steps.
+
+1. Install the package:
+
+   ```console
+   $ npm install --prefix assets pmtiles@^4.5.0
+   ```
+
+2. Serve its browser build, `dist/pmtiles.js`, a plain script that defines
+   `window.pmtiles`, as step 3 serves MapLibre's worker:
+
+   ```elixir
+   for file <- ~w(pmtiles.js pmtiles.js.map) do
+     File.cp!(Path.join("assets/node_modules/pmtiles/dist", file), Path.join("priv/static/assets", file))
+   end
+   ```
+
+3. Load it in the layout, before the script that registers your JavaScript
+   (see the [Registering JavaScript guide](javascript.html#loading-your-script)),
+   and register the protocol there:
+
+   ```elixir
+   <script src="/assets/pmtiles.js"></script>
+   <script src="/assets/holo_map_extensions.js"></script>
+   <Runtime />
+   ```
+
+   ```javascript
+   window.HoloMap = window.HoloMap || {};
+   (window.HoloMap.registry ||= []).push((register) => {
+     register.protocol("pmtiles", new pmtiles.Protocol().tile);
+   });
+   ```
+
+4. Name the archive with a `pmtiles://` URL:
+
+   ```elixir
+   <HoloMap.Source.Vector id="zones" url="pmtiles://https://cdn.example.com/zones.pmtiles" />
+   ```
+
+   A path on your own server takes three slashes:
+   `pmtiles:///assets/zones.pmtiles`.
+
+No page bundle imports the package, so it adds nothing to them: the browser
+loads `pmtiles.js`, 20 KB, 8 KB gzipped, once, and Hologram keeps it
+through its navigations. Load it in the layout every map page shares: the
+registration script runs once, when the first page loads, and a page loaded
+first without `pmtiles.js` leaves the protocol unregistered for the rest of
+the visit.
+
+The server must answer range requests, as `Plug.Static` does, with the
+bytes asked for and status 206. PMTiles reads the first 16 KB of the archive
+first, and takes a whole file smaller than that as its answer, which is
+what `Plug.Static` sends for it. A server on another origin must allow
+`Range` requests from the page's origin.
+
+`request_rules` do not reach the archive: PMTiles reads it with requests of
+its own. The [Registering JavaScript guide](javascript.html#pmtiles) shows
+how to send a header with them.
+
 ## Serving the bundles
 
 MapLibre is a big library, and Hologram builds **one bundle per page**. A page
@@ -240,6 +340,8 @@ with no countries in it, step 3 is the one to revisit.
 | ------- | ----- |
 | Background renders, no tiles ever, and "Worker failed to load" in `on_error` or the console | The worker is not being served at `worker_url`, see step 3 |
 | Nothing at all, container has zero height | `height` was set to `nil` without CSS taking over |
+| A `pmtiles://` source draws nothing, and the console warns that no JavaScript has called `register.protocol("pmtiles", load)` | `pmtiles.js`, or the script that registers the protocol, does not load before `<Runtime />`, see [PMTiles archives](#pmtiles-archives) |
+| "Server returned no content-length header or content-length exceeding request" from PMTiles | The server sends the whole archive for a range request, see [PMTiles archives](#pmtiles-archives) |
 | `boolean expected, string found` from MapLibre | A boolean prop this library does not yet coerce. Pass `={true}` explicitly and please report it |
 | `Hologram.CompileError` naming a `HoloMap` component, at build time | A template call site misses a required prop, or gives a prop such as a control's `position` a literal value the component does not accept. The Hologram compiler checks this in a production build or with `HOLOGRAM_START=1` |
 | `Hologram.PropError` naming a `HoloMap` component, as a page renders | The same mistake where the compiler cannot see it: a spread, a dynamic tag, a value computed as the template renders, a component rendered programmatically, or a render in development or test without the compiler |
