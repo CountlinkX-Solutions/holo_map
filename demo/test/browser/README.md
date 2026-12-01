@@ -108,7 +108,11 @@ sprite or glyph a second time, then a style MapLibre cannot diff and a
 `set_style/3` with `diff: false`, each declaring everything again, and a
 style the demo does not serve, whose 404 ends the change: a halo colour
 changed with it waits, then reaches the basemap the map kept, and an error
-of MapLibre's own made while it waits still reaches the console; a
+of MapLibre's own made while it waits still reaches the console, then
+Positron, Bright and Positron asked for in quick succession, Bright's style
+held back longest, where MapLibre forgets the second request once the first
+has ended and the map must still end on Positron, its sources the same
+objects and its layers in place; a
 `global_state` change restyling the layers that read it, where a theme and a
 population threshold must each reach MapLibre as one `setGlobalStateProperty`
 call with no paint, layout or filter sent, the circles a queried feature

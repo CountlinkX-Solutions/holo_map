@@ -1177,6 +1177,65 @@ await step("styles: a style that is not there", async () => {
     unrelatedLogged === 1, `${unrelatedLogged} logged`);
 });
 
+// Positron, Bright and Positron again, asked for in quick succession, with
+// Bright's style answered last. MapLibre aborts the first request when the
+// second change comes, and the aborted request then forgets the second one,
+// so the third change aborts nothing and MapLibre diffs Bright whenever it
+// arrives (_diffStyle in src/ui/map.ts). The map must end on Positron, the
+// last style asked for, with the page's sources and layers in place.
+const QUICK_STYLES = /tiles\.openfreemap\.org\/styles\/(positron|bright)$/;
+
+await step("styles: three quick changes, the second answered last", async () => {
+  await probeStyles();
+  const rebuildsBefore = (await stylesState()).rebuilds;
+  const held = { positron: [300, 200], bright: [2500] };
+  const answered = [];
+
+  await page.route(QUICK_STYLES, async (route) => {
+    const name = route.request().url().endsWith("/positron") ? "positron" : "bright";
+    const delay = held[name].shift() ?? 0;
+    const response = await route.fetch();
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    // MapLibre has aborted the first request by then.
+    await route.fulfill({ response }).catch(() => {});
+    answered.push(name);
+  });
+
+  const forgot = [];
+  for (const [name, wait] of [["Positron", 100], ["Bright", 400], ["Positron", 0]]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    await page.waitForTimeout(wait);
+    forgot.push(await page.evaluate(() => window.HoloMap.map("styles")._diffStyleRequest === null));
+  }
+
+  for (let waited = 0; answered.length < 3 && waited < 15000; waited += 250) {
+    await page.waitForTimeout(250);
+  }
+  await page.waitForTimeout(2500);
+  await page.unroute(QUICK_STYLES);
+
+  const end = await page.evaluate(() => {
+    const map = window.HoloMap.map("styles");
+    return {
+      positron: Boolean(map.getLayer("landuse_residential")),
+      bright: Boolean(map.getLayer("landuse-residential")),
+      asked: document.querySelector(".controls span")?.textContent.trim(),
+    };
+  });
+  const state = await stylesState();
+
+  record("styles: MapLibre forgot the second change's request once the first one's ended",
+    JSON.stringify(forgot) === JSON.stringify([false, true, false]), JSON.stringify(forgot));
+  record("styles: three quick changes end on Positron, the last asked for, though Bright arrived last",
+    answered.length === 3 && answered.at(-1) === "bright" && end.positron && !end.bright &&
+      end.asked === "style positron",
+    JSON.stringify({ answered, ...end }));
+  record("styles: through them the page's sources stayed the same objects, its layers in place",
+    state.rebuilds === rebuildsBefore && state.sameStations && state.sameDem &&
+      placed(state.order, "waterway_line_label") && declared(state),
+    `${state.rebuilds - rebuildsBefore} built; ${state.order.slice(-4).join(", ")}`);
+});
+
 page.off("request", noteRequest);
 page.off("console", noteWarning);
 
