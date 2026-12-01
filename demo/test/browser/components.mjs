@@ -599,6 +599,164 @@ await step("clustering: a click on a cluster zoomed in to where it breaks apart"
     consoleErrors.length === errorsBefore, consoleErrors.slice(errorsBefore, errorsBefore + 2).join(" | "));
 });
 
+// --- live data: incremental GeoJSON and update_geojson/3 ---------------------
+// With `incremental`, a move of fifty vehicles must reach MapLibre's
+// updateData as fifty updates, with no setData, on the same source, and the
+// source must then hold what the page's state says. A feed update through
+// HoloMap.API.update_geojson/3 must reach updateData without changing the
+// page's data, and the next move through state must put every vehicle back
+// where the state has it. Without `incremental`, the move goes through
+// setData.
+await page.goto(`${BASE}/live`, { waitUntil: "domcontentloaded" });
+await waitForMap("fleet");
+await page.waitForFunction(() => window.HoloMap.map("fleet")?.loaded(), null, { timeout: 30000 });
+await page.waitForTimeout(1500);
+const liveBefore = consoleErrors.length;
+
+// Records what the runtime hands the source, and resolves once the source
+// reports its new content and the map is at rest again.
+await page.evaluate(() => {
+  const map = window.HoloMap.map("fleet");
+  const source = map.getSource("fleet");
+  window.__liveSource = source;
+  window.__liveCalls = [];
+
+  for (const method of ["setData", "updateData"]) {
+    const original = source[method];
+    source[method] = function (argument) {
+      window.__liveCalls.push(
+        method === "setData"
+          ? ["setData", argument.features.length]
+          : ["updateData", ["remove", "add", "update"].map((key) => (argument[key] || []).length)],
+      );
+      return original.apply(this, arguments);
+    };
+  }
+
+  window.__liveSettled = () =>
+    new Promise((resolve) => {
+      const onData = (event) => {
+        if (event.sourceId === "fleet" && event.sourceDataType === "content") {
+          map.off("sourcedata", onData);
+          map.once("idle", resolve);
+        }
+      };
+      map.on("sourcedata", onData);
+    });
+});
+
+// What the source holds against what the page declares, vehicle by vehicle.
+const liveState = () =>
+  page.evaluate(async () => {
+    const map = window.HoloMap.map("fleet");
+    const element = document.querySelector('[data-hm="source"][data-hm-map="fleet"]');
+    const declared = JSON.parse(element.getAttribute("data-hm-spec")).data.features;
+    const held = new Map((await map.getSource("fleet").getData()).features.map((f) => [f.id, f]));
+    const differ = declared.filter(
+      (feature) =>
+        JSON.stringify(held.get(feature.id)?.geometry.coordinates) !==
+        JSON.stringify(feature.geometry.coordinates),
+    );
+    const calls = window.__liveCalls.splice(0);
+
+    return {
+      calls,
+      same: map.getSource("fleet") === window.__liveSource,
+      declared: declared.length,
+      held: held.size,
+      differ: differ.length,
+      drawn: map.queryRenderedFeatures({ layers: ["vehicles"] }).length,
+    };
+  });
+
+async function liveClick(name) {
+  const settled = page.evaluate(() => window.__liveSettled());
+  await page.getByRole("button", { name, exact: true }).click();
+  await settled;
+  return liveState();
+}
+
+await step("live data: incremental and update_geojson/3", async () => {
+  const moved = await liveClick("Move 50 vehicles");
+  record("live data: a move of fifty vehicles reaches updateData as fifty updates, with no setData",
+    JSON.stringify(moved.calls) === JSON.stringify([["updateData", [0, 0, 50]]]), JSON.stringify(moved.calls));
+  record("live data: the source stays the same object and holds the state's vehicles",
+    moved.same && moved.held === 1500 && moved.differ === 0, JSON.stringify(moved));
+  record("live data: the vehicles still draw", moved.drawn > 0, String(moved.drawn));
+
+  const fed = await liveClick("Send a feed update");
+  record("live data: a feed update reaches updateData as fifty updates",
+    JSON.stringify(fed.calls) === JSON.stringify([["updateData", [0, 0, 50]]]), JSON.stringify(fed.calls));
+  record("live data: the feed moves fifty vehicles away from the page's data, which stays",
+    fed.differ === 50 && fed.declared === 1500 && fed.held === 1500, JSON.stringify(fed));
+
+  // The move picks up vehicles 100 to 149, and the feed moved 75 to 124:
+  // 75 updates, the feed's vehicles outside the move going back.
+  const back = await liveClick("Move 50 vehicles");
+  record("live data: the next move through state wins, with one diff from what the source held",
+    JSON.stringify(back.calls) === JSON.stringify([["updateData", [0, 0, 75]]]), JSON.stringify(back.calls));
+  record("live data: every vehicle is back where the state has it", back.differ === 0 && back.held === 1500,
+    JSON.stringify(back));
+
+  await page.getByRole("button", { name: "Turn incremental off", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector("#live-mode")?.textContent.includes("off"));
+  const whole = await liveClick("Move 50 vehicles");
+  record("live data: without incremental a move goes through setData",
+    JSON.stringify(whole.calls) === JSON.stringify([["setData", 1500]]), JSON.stringify(whole.calls));
+  record("live data: the source holds the state's vehicles", whole.differ === 0 && whole.same,
+    JSON.stringify(whole));
+
+  // The WebGL context lost while MapLibre's worker has a diff: the snapshot
+  // MapLibre builds the style again from is what serialize() reported at the
+  // loss, which leaves the diff out, and the runtime sets the state's data
+  // again on the rebuilt source. The context goes as soon as updateData
+  // returns, before the worker can answer.
+  await page.getByRole("button", { name: "Turn incremental on", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector("#live-mode")?.textContent.includes("on"));
+  await page.evaluate(() => {
+    const map = window.HoloMap.map("fleet");
+    const source = map.getSource("fleet");
+    const original = source.updateData;
+    window.__liveContext = map.painter.context.gl.getExtension("WEBGL_lose_context");
+    window.__liveRestored = false;
+    map.once("webglcontextrestored", () => map.once("idle", () => { window.__liveRestored = true; }));
+
+    source.updateData = function () {
+      source.updateData = original;
+      const result = original.apply(this, arguments);
+      window.__liveContext.loseContext();
+      return result;
+    };
+  });
+  await page.getByRole("button", { name: "Move 50 vehicles", exact: true }).click();
+  await page.waitForFunction(() => !window.HoloMap.map("fleet").style, null, { timeout: 10000 });
+
+  // How many of the state's vehicles the snapshot has somewhere else.
+  const snapshotDiffers = await page.evaluate(() => {
+    const element = document.querySelector('[data-hm="source"][data-hm-map="fleet"]');
+    const declared = JSON.parse(element.getAttribute("data-hm-spec")).data.features;
+    const snapshot = window.HoloMap.map("fleet")._lostContextSnapshot.style.sources.fleet.data;
+    const held = new Map(snapshot.features.map((feature) => [feature.id, feature]));
+
+    return declared.filter(
+      (feature) =>
+        JSON.stringify(held.get(feature.id)?.geometry.coordinates) !==
+        JSON.stringify(feature.geometry.coordinates),
+    ).length;
+  });
+  record("live data: MapLibre's snapshot at the loss left out the fifty moves in flight",
+    snapshotDiffers === 50, String(snapshotDiffers));
+
+  await page.evaluate(() => window.__liveContext.restoreContext());
+  await page.waitForFunction(() => window.__liveRestored, null, { timeout: 15000 });
+  const restored = await liveState();
+  record("live data: the source MapLibre built again holds the state's vehicles",
+    !restored.same && restored.held === 1500 && restored.differ === 0 && restored.drawn > 0,
+    JSON.stringify(restored));
+});
+record("live data: nothing logged an error", consoleErrors.length === liveBefore,
+  consoleErrors.slice(liveBefore, liveBefore + 2).join(" | "));
+
 // --- raster: tile URLs changed in place --------------------------------------
 // The tile buttons change the raster source's `tiles`, which goes through
 // setTiles: the source and its layer must be the objects MapLibre held

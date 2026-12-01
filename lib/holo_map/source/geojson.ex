@@ -18,11 +18,12 @@ defmodule HoloMap.Source.GeoJSON do
       end
 
   Changing `data` costs nothing structurally. MapLibre's `setData` swaps the
-  features in place, leaving every layer built on top of it untouched. So does
-  a change to `cluster`, `cluster_radius` or `cluster_max_zoom`, which
-  `setClusterOptions` applies, building the clusters again. Any other prop,
-  or a `cluster_radius` or `cluster_max_zoom` set back to `nil`, rebuilds the
-  source (see "Updating a source" in `HoloMap.Source`).
+  features in place, leaving every layer built on top of it untouched, and
+  with `incremental` only the features that changed are sent (see "Changing a
+  few features"). So does a change to `cluster`, `cluster_radius` or
+  `cluster_max_zoom`, which `setClusterOptions` applies, building the clusters
+  again. Any other prop, or a `cluster_radius` or `cluster_max_zoom` set back
+  to `nil`, rebuilds the source (see "Updating a source" in `HoloMap.Source`).
 
   ## Props
 
@@ -43,6 +44,7 @@ defmodule HoloMap.Source.GeoJSON do
   | `promote_id` | string or map | Use a property as the feature id instead |
   | `filter` | list | Filter applied before tiling |
   | `attribution` | string | Attribution text |
+  | `incremental` | boolean | Send a `data` change as the features that changed |
 
   ## Clustering
 
@@ -80,6 +82,48 @@ defmodule HoloMap.Source.GeoJSON do
   `"getStyle"` reads them from there; with `:source` and
   `"getClusterOptions"` it reads the ones in force.
 
+  ## Changing a few features
+
+  `setData` hands MapLibre the whole collection, and its worker tiles every
+  feature again, however few changed. For live data, such as vehicles or
+  sensors, where a few features move between renders, set `incremental`:
+
+      <HoloMap.Source.GeoJSON id="fleet" data={@vehicles} promote_id="vehicle_id" incremental />
+
+  On each `data` change the browser runtime compares the new features with
+  the ones the source holds, by id, and hands MapLibre's `updateData` the
+  difference: the features removed, those added, and for each that changed
+  its new geometry and the properties taken away or set. A feature whose
+  other members change, such as a `bbox`, or whose geometry goes, is sent
+  whole. Nothing is sent when no feature changed. MapLibre then loads again
+  only the tiles the changes touch, or every tile of a clustered source,
+  whose points its worker clusters again. A change to the cluster props
+  in the same render applies first, so the new features are clustered with
+  the new options. Changing `incremental` alone changes nothing on the map.
+
+  The diff names each feature by its id: the property `promote_id` names, or
+  the feature's own `id` without one. So every feature needs one, a number
+  or a string, and no two the same. When a feature of the new data has none,
+  or shares one, the runtime sets the whole data with `setData`, as without
+  `incremental`, and logs one console warning for the source. It does the
+  same, with one warning, for a source with `generate_id`, whose ids
+  MapLibre's worker numbers itself. Data that is not a `FeatureCollection`
+  given inline, such as a URL, is always set whole.
+
+  The worker draws the features a diff added or changed after the others,
+  so in a layer that does not sort its features (`circle_sort_key`,
+  `symbol_sort_key` and the like) they may draw above features they used to
+  be under, and the order of the features MapLibre's `getStyle` reports need
+  not follow `data` either: a feature added comes last. `getStyle` reports a
+  diff once the worker has applied it. The data stays what `data` says
+  through a style change, a style built from scratch and a lost WebGL
+  context.
+
+  An application that already knows which features changed can send them
+  itself with `HoloMap.API.update_geojson/3`, which leaves `data` as it was,
+  with or without `incremental`. The source keeps that change until `data`
+  changes, and then holds exactly the new `data`.
+
   ## Feature state
 
   `HoloMap.API.set_feature_state/3` needs every feature to have an id. GeoJSON
@@ -103,7 +147,8 @@ defmodule HoloMap.Source.GeoJSON do
     line_metrics: "lineMetrics",
     generate_id: "generateId",
     promote_id: "promoteId",
-    filter: "filter"
+    filter: "filter",
+    incremental: "incremental"
   ]
 
   prop :id, :string, required: true
@@ -121,6 +166,7 @@ defmodule HoloMap.Source.GeoJSON do
   prop :promote_id, :any, default: nil
   prop :filter, :list, default: nil
   prop :attribution, :string, default: nil
+  prop :incremental, :any, default: nil
 
   @impl Hologram.Component
   def template do
@@ -143,8 +189,9 @@ defmodule HoloMap.Source.GeoJSON do
         line_metrics: @line_metrics,
         generate_id: @generate_id,
         promote_id: @promote_id,
-        filter: @filter
-      }, HoloMap.Source.GeoJSON.__keys__(), "geojson", [:cluster, :line_metrics, :generate_id])}
+        filter: @filter,
+        incremental: @incremental
+      }, HoloMap.Source.GeoJSON.__keys__(), "geojson", [:cluster, :line_metrics, :generate_id, :incremental])}
     ></div>
     """
   end

@@ -903,6 +903,173 @@ describe("the fake's source setters", () => {
   });
 });
 
+// The runtime hands a GeoJSON source a diff with updateData, and carries the
+// source through a style change, a style built again and a lost context from
+// what serialize() reports. So the fake applies a diff as MapLibre does
+// (updateData, _onWorkerUpdateResult, _applyDiffToSource and serialize in
+// src/source/geojson_source.ts; toUpdateable and applySourceDiff in
+// src/source/geojson_source_diff.ts), the same in 6.20.0: the source's own
+// copy of the data changes once its worker has answered, removals first,
+// then additions, then updates.
+describe("the fake's GeoJSON updateData", () => {
+  const vehicle = (id, coordinates, properties = {}) => ({
+    type: "Feature",
+    id,
+    properties,
+    geometry: { type: "Point", coordinates },
+  });
+
+  const FLEET = {
+    type: "FeatureCollection",
+    features: [
+      vehicle(1, [0, 0], { name: "one" }),
+      vehicle(2, [1, 1], { name: "two", speed: 3 }),
+      vehicle(3, [2, 2], { name: "three" }),
+    ],
+  };
+
+  function fleetMap(spec = {}) {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    map.loadStyle();
+    map.addSource("fleet", { type: "geojson", data: FLEET, ...spec });
+    map.calls.length = 0;
+    return { map, source: map.getSource("fleet") };
+  }
+
+  const dataOf = (map) => map.getStyle().sources.fleet.data;
+
+  test("applies a diff once its worker answers, as serialize() then says", async () => {
+    const { map, source } = fleetMap();
+    const diff = {
+      remove: [1],
+      add: [vehicle(4, [3, 3], { name: "four" })],
+      update: [
+        {
+          id: 2,
+          newGeometry: { type: "Point", coordinates: [5, 5] },
+          removeProperties: ["name"],
+          addOrUpdateProperties: [{ key: "speed", value: 9 }],
+        },
+      ],
+    };
+
+    const done = source.updateData(diff);
+
+    assert.deepEqual(dataOf(map), FLEET);
+
+    source.applyUpdates();
+    await done;
+
+    assert.deepEqual(dataOf(map), {
+      type: "FeatureCollection",
+      features: [
+        vehicle(2, [5, 5], { speed: 9 }),
+        vehicle(3, [2, 2], { name: "three" }),
+        vehicle(4, [3, 3], { name: "four" }),
+      ],
+    });
+    assert.deepEqual(await source.getData(), dataOf(map));
+    assert.deepEqual(map.callsTo("updateData"), [["fleet", diff]]);
+    assert.deepEqual(FLEET.features[1], vehicle(2, [1, 1], { name: "two", speed: 3 }));
+  });
+
+  // An added feature whose id the data holds replaces it where it is; an
+  // update or a removal of an id the data lacks does nothing; removeAll
+  // comes before the additions.
+  test("replaces a feature added again in its place, and ignores ids it lacks", async () => {
+    const { map, source } = fleetMap();
+
+    source.updateData({
+      add: [vehicle(1, [9, 9])],
+      remove: [7],
+      update: [{ id: 8, newGeometry: { type: "Point", coordinates: [0, 0] } }],
+    });
+    source.applyUpdates();
+
+    assert.deepEqual(
+      dataOf(map).features.map((feature) => [feature.id, feature.geometry.coordinates]),
+      [
+        [1, [9, 9]],
+        [2, [1, 1]],
+        [3, [2, 2]],
+      ],
+    );
+
+    source.updateData({ removeAll: true, add: [vehicle(5, [4, 4])] });
+    source.applyUpdates();
+
+    assert.deepEqual(dataOf(map), { type: "FeatureCollection", features: [vehicle(5, [4, 4])] });
+  });
+
+  test("knows a feature by the property promoteId names, when it is a string", async () => {
+    const byProperty = (vid, coordinates) => ({
+      type: "Feature",
+      properties: { vid },
+      geometry: { type: "Point", coordinates },
+    });
+    const { map, source } = fleetMap({
+      data: { type: "FeatureCollection", features: [byProperty("a", [0, 0])] },
+      promoteId: "vid",
+    });
+
+    source.updateData({
+      add: [byProperty("b", [1, 1])],
+      update: [{ id: "a", newGeometry: { type: "Point", coordinates: [2, 2] } }],
+    });
+    source.applyUpdates();
+
+    assert.deepEqual(dataOf(map).features, [byProperty("a", [2, 2]), byProperty("b", [1, 1])]);
+  });
+
+  // _applyDiffToSource throws, and the source reports it through the map's
+  // `error` event; its data stays as it was.
+  test("reports data whose features lack an id or share one, and keeps it", async () => {
+    for (const features of [
+      [vehicle(1, [0, 0]), { ...vehicle(2, [1, 1]), id: undefined }],
+      [vehicle(1, [0, 0]), vehicle(1, [1, 1])],
+    ]) {
+      const data = { type: "FeatureCollection", features };
+      const { map, source } = fleetMap({ data });
+      const errors = [];
+      map.on("error", (event) => errors.push([event.error.message, event.sourceId]));
+
+      source.updateData({ remove: [1] });
+      source.applyUpdates();
+
+      assert.deepEqual(errors, [
+        ['GeoJSONSource "fleet": GeoJSON data is not compatible with updateData', "fleet"],
+      ]);
+      assert.deepEqual(dataOf(map), data);
+    }
+  });
+
+  // A source whose data is a URL has none of its own until the worker sends
+  // back what it loaded, which here never happens.
+  test("leaves data given as a URL as it is", () => {
+    const { map, source } = fleetMap({ data: "https://tiles.test/fleet.geojson" });
+
+    source.updateData({ remove: [1] });
+    source.applyUpdates();
+
+    assert.equal(dataOf(map), "https://tiles.test/fleet.geojson");
+  });
+
+  // setData replaces the updates waiting to be sent, and marks the one being
+  // sent as replaced, whose diff is then not applied (UpdateQueue#replace in
+  // src/util/update_queue.ts).
+  test("drops a diff that setData replaced before the worker answered", async () => {
+    const { map, source } = fleetMap();
+    const replacement = { type: "FeatureCollection", features: [vehicle(9, [9, 9])] };
+
+    const done = source.updateData({ remove: [1, 2] });
+    source.setData(replacement);
+    source.applyUpdates();
+    await done;
+
+    assert.deepEqual(dataOf(map), replacement);
+  });
+});
+
 // The runtime orders the two ends of a zoom or pitch range by what the map
 // holds, so the fake refuses the same limits MapLibre does and reports the
 // limits in force as MapLibre does (setMinZoom, setMaxZoom, setMinPitch,

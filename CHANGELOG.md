@@ -151,6 +151,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and on each on its own. The components suite drags it with the right
   button, presses Shift and the arrow keys, and turns it with two fingers
   in a context with touch.
+- `HoloMap.Source.GeoJSON`'s `incremental`: a `data` change reaches
+  MapLibre's `updateData` as the features that changed, compared by id with
+  the ones the source holds, rather than the whole collection through
+  `setData`, so MapLibre loads again only the tiles the changes touch. Each
+  feature needs a unique id, its own `id` or the property `promote_id`
+  names; data with a feature that has none or shares one, and a source with
+  `generate_id`, is set whole with `setData`, with one console warning for
+  the source. Data that is not a `FeatureCollection` given inline, such as a
+  URL, is set whole. A cluster change in the same render applies first. The
+  data stays the declared one through a style change, a style built from
+  scratch and a lost WebGL context, where the browser runtime sets it again
+  if MapLibre's snapshot left out a diff its worker had not applied.
+- `HoloMap.API.update_geojson/3`, which hands a GeoJSON source's
+  `updateData` a diff, `:add`, `:update`, `:remove` and `:remove_all`, for
+  an application that already knows which features changed, without
+  changing the source's `data` prop. The source keeps the change through a
+  render that leaves `data` as it was, a style change, a style built from
+  scratch, a source rebuilt for another prop and a lost WebGL context. The
+  next change to `data` wins, and the source then holds exactly the new
+  `data`: an `incremental` source gets a diff from what it holds, the call's
+  changes included, and any other the whole data. That holds when the call
+  and a later render both wait for a style or a lost WebGL context: the call
+  applies to the data the source held, and the render's `data` replaces it.
+  A source MapLibre could not apply a diff to, such as one whose data is a
+  URL or whose features lack ids, and a diff that adds a feature without an
+  id change nothing and log a console warning. A diff of the wrong shape
+  raises `ArgumentError`.
 
 ### Changed
 

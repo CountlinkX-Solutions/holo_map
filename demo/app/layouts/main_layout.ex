@@ -28,7 +28,8 @@ defmodule Demo.MainLayout do
        {:pmtiles, "PMTiles", Demo.PMTilesPage},
        {:raster, "Raster", Demo.RasterPage},
        {:heatmap, "Heatmap", Demo.HeatmapPage},
-       {:clustering, "Clustering", Demo.ClusteringPage}
+       {:clustering, "Clustering", Demo.ClusteringPage},
+       {:live, "Live data", Demo.LiveDataPage}
      ]},
     {"Overlays",
      [{:markers, "Markers", Demo.MarkersPage}, {:controls, "Controls", Demo.ControlsPage}]},

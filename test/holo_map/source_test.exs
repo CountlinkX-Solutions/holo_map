@@ -60,6 +60,25 @@ defmodule HoloMap.SourceTest do
       assert spec["promoteId"] == "parcel_id"
       assert spec["lineMetrics"] == true
     end
+
+    # Not a MapLibre key: the browser runtime reads it, and leaves it out of
+    # what it hands MapLibre.
+    test "carries incremental, as a bare attribute too, and leaves it out by default" do
+      data = %{"type" => "FeatureCollection", "features" => []}
+
+      assert spec_for(render_def(HoloMap.Source.GeoJSON, id: "s", data: data), "s") ==
+               %{"type" => "geojson", "data" => data}
+
+      for value <- [true, ""] do
+        html = render_def(HoloMap.Source.GeoJSON, id: "s", data: data, incremental: value)
+
+        assert spec_for(html, "s")["incremental"] == true
+      end
+
+      html = render_def(HoloMap.Source.GeoJSON, id: "s", data: data, incremental: false)
+
+      assert spec_for(html, "s")["incremental"] == false
+    end
   end
 
   describe "Vector" do

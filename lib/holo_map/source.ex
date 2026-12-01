@@ -29,10 +29,12 @@ defmodule HoloMap.Source do
   on the source itself, and no layer on it is disturbed:
 
     * A GeoJSON source's `data` goes through `setData`, which swaps the
-      features and leaves the rest as it was.
+      features and leaves the rest as it was, or, with `incremental`, through
+      `updateData`, which takes only the features that changed (see
+      "Changing a few features" in `HoloMap.Source.GeoJSON`).
     * A GeoJSON source's `cluster`, `cluster_radius` and `cluster_max_zoom` go
       through `setClusterOptions`, which builds the clusters again, before
-      `setData` when `data` changed too.
+      the new data when `data` changed too.
     * A vector, raster or raster-dem source's `tiles` and `url` go through
       `setTiles` and `setUrl`, and MapLibre requests the tiles again, from
       the new URL or the TileJSON it names. The tiles on screen stay until
