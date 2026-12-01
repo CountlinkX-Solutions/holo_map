@@ -1547,6 +1547,44 @@ describe("update", () => {
     assert.equal(before.listenerCount("close") + before.listenerCount("open"), 0);
   });
 
+  // MapLibre moves focus into a popup it opens with `focusAfterOpen`, which
+  // it reads from the popup's options each time it opens it. A popup built
+  // again for new options opens again although nothing asked for an open.
+  describe("a standalone popup and keyboard focus", () => {
+    test("goes into a popup the application's state opens", () => {
+      const handle = mountMap({ defs: [INFO] });
+      const [popup] = handle.map.popups;
+
+      assert.equal(popup.focusMoves, 1);
+    });
+
+    test("stays where it is when a popup built again for new options opens again, and goes in on the application's next open", async () => {
+      for (const options of [{}, { focusAfterOpen: true }, { focusAfterOpen: false }]) {
+        const spec = { ...INFO.spec, ...options };
+        const handle = mountMap({ defs: [{ ...INFO, spec }] });
+
+        handle.setSpec("info", { ...spec, anchor: "top" });
+        await settle();
+
+        const [rebuilt] = handle.map.popups;
+        assert.ok(rebuilt.isOpen(), JSON.stringify(options));
+        assert.equal(rebuilt.focusMoves, 0, JSON.stringify(options));
+        // The options as the application gave them.
+        assert.deepEqual(rebuilt.options, { ...options, anchor: "top" });
+
+        // MapLibre closes it, and the next change opens it again.
+        rebuilt.remove();
+        handle.setSpec("info", { ...spec, anchor: "top", html: "<p>Two</p>" });
+        await settle();
+
+        const [reopened] = handle.map.popups;
+        assert.ok(reopened.isOpen(), JSON.stringify(options));
+        assert.equal(reopened.focusMoves, options.focusAfterOpen === false ? 0 : 1);
+        unmountAll();
+      }
+    });
+  });
+
   test("updates an open popup, and reopens one MapLibre closed when it changes", async () => {
     const handle = mountMap({
       defs: [{ kind: "popup", key: "info", spec: { lngLat: [0, 0], html: "<p>One</p>" } }],

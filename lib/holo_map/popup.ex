@@ -134,6 +134,15 @@ defmodule HoloMap.Popup do
   > Hologram event bindings inside the slot do not fire. Put interactive
   > controls outside the map and drive them from state instead. See the
   > [Limitations guide](limitations.html).
+
+  ## Keyboard focus
+
+  With `focus_after_open`, which is on unless the popup turns it off,
+  MapLibre moves keyboard focus into the popup when it opens: when it first
+  renders, and when a changed declaration reopens a popup MapLibre had
+  closed. A popup replaced while open by one built with new options opens
+  without taking focus, since nothing asked for an open, and its next open
+  takes focus as `focus_after_open` says.
   """
 
   use HoloMap.Def

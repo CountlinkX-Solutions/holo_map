@@ -226,6 +226,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   on every such change. The browser runtime now opens it with focus left
   where it is, and leaves `focus_after_open` as the application set it, so a
   popup the user opens still takes focus.
+- An open `HoloMap.Popup` replaced by one built with new options, by a
+  change to `anchor`, `close_button`, `close_on_click`, `close_on_move` or
+  `focus_after_open`, took keyboard focus in the same way. The browser
+  runtime now opens the replacement with focus left where it is, and a popup
+  the application's state opens still takes focus.
 
 ## [0.3.0] - 2026-11-30
 
