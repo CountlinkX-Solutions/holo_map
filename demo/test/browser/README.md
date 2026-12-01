@@ -64,6 +64,11 @@ against the live map rather than against the DOM: `map.getSource/1`,
 `map.getLayer/1`, `map.getPaintProperty/2`, `map.getTerrain/0`, `map.getSky/0`.
 
 `components.mjs` covers one map booting with a non-zero canvas and its controls;
+the settings MapLibre keeps for the whole page, the basic page's map asking
+for two workers, which MapLibre must start, counted as the page constructs
+them, and, on a page whose response enforces Trusted Types, its
+`trusted_types_policy` letting MapLibre start its workers and show its
+attribution, so the map loads its style and tiles with nothing refused;
 `max_bounds` set from state holding the camera in, and set back to `nil` freeing
 it, with neither move reported to `on_move_end` while the user's drags are;
 `interactive` turning MapLibre's handlers off and on; a

@@ -51,6 +51,13 @@ defmodule Demo.BasicPage do
       <button $click={:toggle_lock}>{Demo.BasicPage.lock_label(@interactive)}</button>
     </div>
 
+    <p>
+      This map also sets what MapLibre keeps for the whole page: two workers, 32 image requests
+      at a time, the Trusted Types policy <code>holo-map</code>, for a page that enforces
+      Trusted Types, and prewarmed workers, which stay for the next map once this one is gone.
+      The first map to boot on a page sets them, before MapLibre builds it.
+    </p>
+
     {%if @notice}
       <p role="alert">The map reported an error: {@notice}</p>
     {/if}
@@ -67,6 +74,10 @@ defmodule Demo.BasicPage do
       class="map"
       on_move_end={:camera_moved}
       on_error={:map_failed}
+      worker_count={2}
+      max_parallel_image_requests={32}
+      trusted_types_policy="holo-map"
+      prewarm
     >
       <HoloMap.Control.Navigation position="top-right" visualize_pitch />
       <HoloMap.Control.Scale position="bottom-left" unit="metric" />

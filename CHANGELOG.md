@@ -235,6 +235,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Installation guide's new Trusted Types section shows a page that enforces
   them, with the `default` policy Hologram's code and the components' markup
   need.
+- The demo's basic page sets the four, and the browser suites check that
+  MapLibre starts the two workers asked for, and that the map loads its
+  style and tiles, with nothing refused, on a page that enforces Trusted
+  Types.
 
 ### Changed
 
