@@ -141,6 +141,31 @@ defmodule HoloMap.Def do
     end)
   end
 
+  # The name a custom layer or control gives the JavaScript factory that builds
+  # it, which the application registers in the browser with
+  # `register.<kind>`. A name is all that can cross into the browser: JSON
+  # carries no function.
+  @doc false
+  @spec registered_name!(term(), String.t()) :: String.t()
+  def registered_name!(name, _kind) when is_binary(name) and name != "", do: name
+
+  def registered_name!(name, kind) do
+    raise ArgumentError,
+          "expected factory to be the name of a function registered with " <>
+            "register.#{kind} in the browser, got: #{inspect(name)}"
+  end
+
+  # The options a custom layer or control hands its factory: a map, sent as
+  # written, since they are the application's own and not MapLibre's.
+  @doc false
+  @spec custom_options!(term()) :: map()
+  def custom_options!(nil), do: %{}
+  def custom_options!(options) when is_map(options), do: options
+
+  def custom_options!(other) do
+    raise ArgumentError, "expected options to be a map, got: #{inspect(other)}"
+  end
+
   @doc """
   Resolves a `visible` prop into a MapLibre `visibility` layout property.
 

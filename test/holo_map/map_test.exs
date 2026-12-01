@@ -311,6 +311,27 @@ defmodule HoloMap.MapTest do
     end
   end
 
+  describe "registered functions" do
+    defp registered_spec(props) do
+      spec_for(render(HoloMap.Map, [cid: "m", style: "s.json"] ++ props), "map")
+    end
+
+    test "sends transform_request and missing_image_resolver as the names they are" do
+      spec =
+        registered_spec(transform_request: "signedRequests", missing_image_resolver: "icons")
+
+      assert spec["transformRequest"] == "signedRequests"
+      assert spec["missingImageResolver"] == "icons"
+    end
+
+    test "leaves both out when they are not set" do
+      spec = registered_spec([])
+
+      refute Map.has_key?(spec, "transformRequest")
+      refute Map.has_key?(spec, "missingImageResolver")
+    end
+  end
+
   describe "events" do
     test "encodes only the handlers that are set" do
       html =

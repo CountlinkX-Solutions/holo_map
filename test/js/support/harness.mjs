@@ -29,11 +29,16 @@ if (typeof nodeModule.registerHooks !== "function") {
 }
 
 const fakeMapLibre = new URL("./maplibre.mjs", import.meta.url).href;
+const runtimeModule = new URL("../../../lib/holo_map/js/runtime.mjs", import.meta.url).href;
 
+// A runtime loaded with a query in its URL is a module of its own, as the copy
+// a second Hologram page bundle carries is, and it gets a copy of the fake of
+// its own, as that bundle carries its own MapLibre (see loadRuntimeCopy).
 nodeModule.registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === "maplibre-gl") {
-      return { url: fakeMapLibre, shortCircuit: true };
+      const query = context.parentURL ? new URL(context.parentURL).search : "";
+      return { url: fakeMapLibre + query, shortCircuit: true };
     }
 
     return nextResolve(specifier, context);
@@ -42,8 +47,20 @@ nodeModule.registerHooks({
 
 const document = installDOM();
 
-export const runtime = await import("../../../lib/holo_map/js/runtime.mjs");
+export const runtime = await import(runtimeModule);
 export const maplibre = await import("maplibre-gl");
+
+// Loads another copy of the runtime, with its own copy of the fake, as a page
+// whose bundle the browser had not loaded yet brings them. `name` tells the
+// copies apart.
+export async function loadRuntimeCopy(name) {
+  const query = `?copy=${encodeURIComponent(name)}`;
+
+  return {
+    runtime: await import(runtimeModule + query),
+    maplibre: await import(fakeMapLibre + query),
+  };
+}
 export {
   geolocationPosition,
   geolocationPositionError,

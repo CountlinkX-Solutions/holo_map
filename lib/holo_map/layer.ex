@@ -15,7 +15,8 @@ defmodule HoloMap.Layer do
   `HoloMap.Layer.ColorRelief`, `HoloMap.Layer.FillExtrusion` and
   `HoloMap.Layer.Background`. They document the paint properties that
   apply to them and reject a mismatched type at compile time. Reach for this
-  one when the type is computed at runtime.
+  one when the type is computed at runtime. A layer drawn by WebGL code of
+  your own, such as a three.js scene, is a `HoloMap.Layer.Custom`.
 
   ## Props
 

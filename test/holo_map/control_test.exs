@@ -233,6 +233,57 @@ defmodule HoloMap.NewControlTest do
     end
   end
 
+  describe "Custom" do
+    test "names its factory and carries its options as written" do
+      html =
+        render_def(HoloMap.Control.Custom,
+          factory: "legend",
+          position: "bottom-left",
+          options: %{"Sort-By" => "name", title: "Zones", show_counts: true}
+        )
+
+      assert spec_for(html, "control:custom:legend:bottom-left") == %{
+               "control" => "custom",
+               "position" => "bottom-left",
+               "factory" => "legend",
+               "id" => "legend",
+               "options" => %{"title" => "Zones", "show_counts" => true, "Sort-By" => "name"}
+             }
+    end
+
+    test "is keyed by its id, which tells two controls of one factory apart in a corner" do
+      html = render_def(HoloMap.Control.Custom, factory: "legend", id: "zones")
+
+      spec = spec_for(html, "control:custom:zones:top-right")
+
+      assert spec["id"] == "zones"
+      assert spec["factory"] == "legend"
+      assert spec_for(html, "control:custom:legend:top-right") == nil
+    end
+
+    test "sends empty options when none are given" do
+      html = render_def(HoloMap.Control.Custom, factory: "legend")
+
+      assert spec_for(html, "control:custom:legend:top-right")["options"] == %{}
+    end
+
+    test "raises for a factory that is not a name, and for options that are not a map" do
+      assert_raise ArgumentError, ~r/factory.*registered with register\.control/, fn ->
+        render_def(HoloMap.Control.Custom, factory: "")
+      end
+
+      assert_raise ArgumentError, ~r/options.*map/, fn ->
+        render_def(HoloMap.Control.Custom, factory: "legend", options: [title: "Zones"])
+      end
+    end
+
+    test "requires a surrounding map" do
+      assert_raise ArgumentError, ~r/outside a <HoloMap.Map>/, fn ->
+        render(HoloMap.Control.Custom, factory: "legend")
+      end
+    end
+  end
+
   test "both require a surrounding map" do
     assert_raise ArgumentError, ~r/outside a <HoloMap.Map>/, fn ->
       render(HoloMap.Control.Globe, [])

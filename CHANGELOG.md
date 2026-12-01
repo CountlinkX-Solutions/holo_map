@@ -6,6 +6,65 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `window.HoloMap.registry`, where an application registers the JavaScript
+  that MapLibre takes as code, under a name, from a script its layout loads.
+  A page can fill it before the runtime loads, as a plain list of callbacks,
+  each called with the `register` functions. `register.protocol(scheme,
+  load)` adds a protocol to MapLibre, for every map on the page, and to the
+  copy of MapLibre each page bundle carries. A name registered again replaces the
+  first, with a console warning. The new guide, Registering JavaScript,
+  explains how to load the script with Hologram.
+- `HoloMap.Map`'s `transform_request` and `missing_image_resolver` name
+  functions registered with `register.function(name, fn)`. MapLibre calls the
+  first before each request it makes, the style's first, and the second for
+  each image a tile needs that the map lacks, before it reports the image
+  missing. Each function also receives `%{map, cid}`. Both apply as they
+  change. A name not registered yet warns once and is looked up again on
+  every call, so a function registered later is used from then on. An image
+  a `HoloMap.Image` declares is left to the component. What the resolver
+  throws or rejects with is reported through `on_error`; what the transform
+  throws fails that request, which MapLibre reports the same way.
+- The demo's JavaScript page, which registers a custom WebGL layer, a
+  custom control, a `demo://` protocol, a request transform and a missing
+  image resolver from a script its layout loads, and the browser suites'
+  checks of each, the layer read back from the canvas through a diffed
+  style, a style built from scratch and a WebGL context loss.
+- `HoloMap.Layer.Custom`, a layer drawn by WebGL code of the application's,
+  such as three.js, built by a factory registered with `register.layer(name,
+  factory)` from the component's `options` and `%{map, cid, id}`. It stacks
+  in template order with the other layers, and `before_id` places it. It
+  stays through every style change: a diff keeps the same object and puts it
+  back in its place, a style built from scratch gets the same object again,
+  and after a WebGL context loss the runtime adds it again, as MapLibre asks.
+  Each `onAdd` is followed by one `onRemove`: the runtime calls the ones
+  MapLibre does not, for a style built from scratch and when the map is torn
+  down. An `options` change calls the object's `update(options)` and draws
+  again, or builds the object again without one. A style whose own layer has
+  its id takes the id, as for any layer. What the factory, `onAdd`, `update`
+  or `onRemove` throws is reported through `on_error`, and so is the first
+  error each of `render`, `prerender` and `renderToTerrainTile` throws.
+- `HoloMap.Control.Custom`, a control built by a factory registered with
+  `register.control(name, factory)`, from the component's `options` and
+  `%{map, cid, id}`. It is added and removed with its component, keeps its
+  place among the built-in controls in its corner, and stays through a style
+  change. An `options` change calls the control's `update(options)` when it
+  has one, and rebuilds it otherwise. A factory registered after the map
+  booted adds the controls waiting for it. What the factory, `onAdd`,
+  `update` or `onRemove` throws is reported through `on_error`, and the
+  control's element leaves the page with its component even if `onRemove`
+  leaves it there.
+
+### Changed
+
+- The browser runtime puts `window.HoloMap.map`, `cids` and `destroy` on
+  `window` as soon as it loads, rather than once the first map boots. A page
+  that registers JavaScript makes `window.HoloMap` before the runtime loads,
+  holding `registry` alone, so code that waits for a map should ask
+  `window.HoloMap?.map?.(cid)` rather than
+  `window.HoloMap && window.HoloMap.map(cid)`.
+
 ## [0.3.0] - 2026-11-30
 
 This release lets the map answer questions and report more of what happens on

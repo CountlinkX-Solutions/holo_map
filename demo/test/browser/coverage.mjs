@@ -29,7 +29,7 @@ page.on("console", (m) => {
 
 async function open(route, cid) {
   await page.goto(BASE + route, { waitUntil: "domcontentloaded" });
-  await page.waitForFunction((c) => window.HoloMap && window.HoloMap.map(c), cid, { timeout: 25000 });
+  await page.waitForFunction((c) => window.HoloMap?.map?.(c), cid, { timeout: 25000 });
   // Wait for the style to parse, which is when sources and layers land.
   await page.waitForFunction((c) => window.HoloMap.map(c).isStyleLoaded(), cid, { timeout: 30000 })
     .catch(() => {});
@@ -221,7 +221,7 @@ record("heatmap: HoloMap.Control.Geolocate attached",
 
 // --- registered images, and the symbol layer that names one -----------------
 await page.goto(BASE + "/markers", { waitUntil: "domcontentloaded" });
-await page.waitForFunction(() => window.HoloMap && window.HoloMap.map("symbols"), null, { timeout: 30000 });
+await page.waitForFunction(() => window.HoloMap?.map?.("symbols"), null, { timeout: 30000 });
 await page.waitForTimeout(6000);
 
 r = await inspect("symbols", (map) => ({
@@ -309,7 +309,7 @@ record("terrain: the button turned terrain on with the declared exaggeration",
 // --- fill-extrusion, over a basemap, and two maps on one page --------------
 await page.goto(BASE + "/extrusion", { waitUntil: "domcontentloaded" });
 await page.waitForFunction(
-  () => window.HoloMap && window.HoloMap.map("buildings") && window.HoloMap.map("blocks"),
+  () => window.HoloMap?.map?.("buildings") && window.HoloMap.map("blocks"),
   null,
   { timeout: 30000 },
 );
@@ -456,7 +456,7 @@ record("relief: a new background_color reached the live layer and drew the dark 
 // --- the camera page's two least obvious options -------------------------
 await page.goto(BASE + "/camera", { waitUntil: "domcontentloaded" });
 await page.waitForFunction(
-  () => window.HoloMap && window.HoloMap.map("camera") && window.HoloMap.map("stale"),
+  () => window.HoloMap?.map?.("camera") && window.HoloMap.map("stale"),
   null,
   { timeout: 30000 },
 );

@@ -1505,3 +1505,398 @@ describe("the fake's fullscreen control", () => {
     assert.deepEqual(fired, ["fullscreenstart", "fullscreenend"]);
   });
 });
+
+// addProtocol and removeProtocol (src/source/protocol_crud.ts) keep a load
+// function per scheme in the module's config (config.REGISTERED_PROTOCOLS in
+// src/util/config.ts), for every map the module builds, and a request whose
+// URL starts with "<scheme>://" is answered by it (getProtocol, which
+// makeRequest in src/util/ajax.ts asks for every URL that is not http, https
+// or file).
+describe("the fake's protocols", () => {
+  test("keeps one load function per scheme, the last added, until it is removed", () => {
+    const first = async () => ({ data: new ArrayBuffer(1) });
+    const second = async () => ({ data: new ArrayBuffer(2) });
+
+    maplibre.addProtocol("fake-tiles", first);
+    assert.equal(maplibre.getProtocol("fake-tiles://a/1/2/3"), first);
+
+    maplibre.addProtocol("fake-tiles", second);
+    assert.equal(maplibre.protocols["fake-tiles"], second);
+    assert.equal(maplibre.getProtocol("fake-tiles://a/1/2/3"), second);
+    assert.equal(maplibre.getProtocol("other://a"), undefined);
+
+    maplibre.removeProtocol("fake-tiles");
+    assert.equal(maplibre.getProtocol("fake-tiles://a/1/2/3"), undefined);
+  });
+});
+
+// The request manager (src/util/request_manager.ts) calls the map's request
+// transform, the `transformRequest` option or the one setTransformRequest put
+// in its place, just before each request, and takes what it returns, or
+// {url} for nothing. The constructor builds it before it asks for the style
+// (src/ui/map.ts), so a style given by URL is the first request it sees.
+describe("the fake's request transform", () => {
+  test("hands each request to the transform the map was built with, the style's first", () => {
+    const calls = [];
+    const transformRequest = (url, resourceType) => {
+      calls.push([url, resourceType]);
+      return url.startsWith("https://tiles.test/") ? { url: `${url}?key=1` } : undefined;
+    };
+    const map = new maplibre.Map({
+      container: document.createElement("div"),
+      style: "https://tiles.test/style.json",
+      transformRequest,
+    });
+
+    assert.deepEqual(calls, [["https://tiles.test/style.json", "Style"]]);
+    assert.deepEqual(map.transformed, [
+      ["https://tiles.test/style.json", "Style", { url: "https://tiles.test/style.json?key=1" }],
+    ]);
+    assert.equal(map.getTransformRequest(), transformRequest);
+    assert.deepEqual(map.transform("https://other.test/a.png", "Image"), {
+      url: "https://other.test/a.png",
+    });
+  });
+
+  test("uses the transform setTransformRequest gives, and none after null", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const transformRequest = (url) => ({ url, headers: { Authorization: "Bearer 1" } });
+
+    assert.equal(map.getTransformRequest(), null);
+    map.setTransformRequest(transformRequest);
+    assert.deepEqual(map.transform("https://tiles.test/1/2/3.pbf", "Tile"), {
+      url: "https://tiles.test/1/2/3.pbf",
+      headers: { Authorization: "Bearer 1" },
+    });
+
+    map.setTransformRequest(null);
+    assert.equal(map.getTransformRequest(), null);
+    assert.deepEqual(map.transform("https://tiles.test/1/2/3.pbf", "Tile"), {
+      url: "https://tiles.test/1/2/3.pbf",
+    });
+    assert.deepEqual(map.callsTo("setTransformRequest"), [[transformRequest], [null]]);
+  });
+});
+
+// The image manager (_getImagesForIds in src/render/image_manager.ts) hands
+// every id a tile needs that the style lacks to the map's missing image
+// resolver (setMissingStyleImageResolver in src/ui/map.ts), one call per id
+// inside Array.from, and waits for all of them with Promise.allSettled. An id
+// still missing afterwards fires `styleimagemissing`. A promise that rejects
+// is settled like one that resolves; a resolver that throws as it is called
+// throws inside the async function, so the whole request rejects.
+describe("the fake's missing image resolver", () => {
+  test("awaits the resolver before it reports an image as missing", async () => {
+    const { map } = loadedMap();
+    const missing = [];
+    map.on("styleimagemissing", (event) => missing.push(event.id));
+    map.setMissingStyleImageResolver(async (id) => {
+      if (id === "dot") {
+        map.addImage("dot", { width: 2, height: 2 });
+      }
+    });
+
+    const found = await map.requestImages(["pin", "dot", "cross"]);
+
+    assert.deepEqual(found, ["pin", "dot"]);
+    assert.deepEqual(missing, ["cross"]);
+    assert.deepEqual(map.callsTo("setMissingStyleImageResolver").length, 1);
+  });
+
+  test("settles a rejected promise like any other, and rejects for a resolver that throws", async () => {
+    const { map } = loadedMap();
+    const missing = [];
+    map.on("styleimagemissing", (event) => missing.push(event.id));
+
+    map.setMissingStyleImageResolver(() => Promise.reject(new Error("no icon")));
+    assert.deepEqual(await map.requestImages(["cross"]), []);
+    assert.deepEqual(missing, ["cross"]);
+
+    map.setMissingStyleImageResolver(() => {
+      throw new Error("broken");
+    });
+    await assert.rejects(map.requestImages(["cross"]), /broken/);
+
+    map.setMissingStyleImageResolver(null);
+    assert.deepEqual(await map.requestImages(["pin", "cross"]), ["pin"]);
+  });
+});
+
+// MapLibre's Evented.fire (src/util/evented.ts) hands an event object to the
+// listeners of its type, and logs an ErrorEvent nobody listens to with
+// console.error, so that no error is dropped.
+describe("the fake's error events", () => {
+  test("reaches the error listeners with the error, or the console without one", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const error = new Error("from the application");
+
+    map.fire(new maplibre.ErrorEvent(error));
+    assert.equal(logged.errors.length, 1);
+    assert.match(logged.errors[0], /from the application/);
+    logged.errors.length = 0;
+
+    const heard = [];
+    map.on("error", (event) => heard.push(event));
+    map.fire(new maplibre.ErrorEvent(error));
+
+    assert.equal(heard.length, 1);
+    assert.equal(heard[0].type, "error");
+    assert.equal(heard[0].error, error);
+    assert.deepEqual(logged.errors, []);
+  });
+});
+
+describe("the fake's request transform that throws", () => {
+  test("fails the style's request, reported once the constructor has returned", async () => {
+    const map = new maplibre.Map({
+      container: document.createElement("div"),
+      style: "https://tiles.test/style.json",
+      transformRequest: () => {
+        throw new Error("no token");
+      },
+    });
+    const errors = [];
+    map.on("error", (event) => errors.push(event.error.message));
+
+    await Promise.resolve();
+
+    assert.deepEqual(errors, ["no token"]);
+  });
+});
+
+// addControl, removeControl, hasControl and remove in src/ui/map.ts. A
+// control without onAdd, or without onRemove, is refused with an error
+// event. addControl calls onAdd, keeps the control, and only then puts the
+// element it returned in its corner, which throws for something that is not
+// an element, the control kept. remove() calls every control's onRemove in a
+// for...of, before anything else it tears down.
+describe("the fake's controls", () => {
+  const container = () => document.createElement("div");
+
+  test("refuses a control without onAdd or onRemove, with an error", () => {
+    const map = new maplibre.Map({ container: container(), style: FIRST });
+    const errors = [];
+    map.on("error", (event) => errors.push(event.error.message));
+
+    map.addControl({ onRemove() {} }, "top-left");
+    map.removeControl({ onAdd() {} });
+
+    assert.equal(errors.length, 2);
+    assert.match(errors[0], /Invalid argument to map\.addControl\(\)/);
+    assert.match(errors[1], /Invalid argument to map\.removeControl\(\)/);
+    assert.deepEqual(map.corners["top-left"].children, []);
+  });
+
+  test("keeps a control whose onAdd returns no element, and throws placing it", () => {
+    const map = new maplibre.Map({ container: container(), style: FIRST });
+    const control = { onAdd: () => undefined, onRemove() {} };
+
+    assert.throws(() => map.addControl(control, "top-left"), TypeError);
+    assert.equal(map.hasControl(control), true);
+  });
+
+  test("tells whether it holds a control", () => {
+    const map = new maplibre.Map({ container: container(), style: FIRST });
+    const control = new maplibre.NavigationControl();
+
+    assert.equal(map.hasControl(control), false);
+    map.addControl(control, "top-right");
+    assert.equal(map.hasControl(control), true);
+    map.removeControl(control);
+    assert.equal(map.hasControl(control), false);
+  });
+
+  test("stops removing the map at a control whose onRemove throws", () => {
+    const map = new maplibre.Map({ container: container(), style: FIRST });
+    map.addControl({
+      onAdd: () => document.createElement("div"),
+      onRemove() {
+        throw new Error("stuck");
+      },
+    });
+
+    assert.throws(() => map.remove(), /stuck/);
+    assert.equal(map.removed, false);
+  });
+});
+
+// Custom layers (CustomStyleLayer in src/style/style_layer/custom_style_layer.ts).
+// The map keeps the object it is given as the layer's `implementation`, after
+// validating it (validateCustomStyleLayer), and calls its onAdd with the map
+// and the WebGL context (map.painter.context.gl) once it is in the stack,
+// and its onRemove when the layer is removed (addLayer and removeLayer in
+// src/style/style.ts). A custom layer cannot be serialized, so the style's
+// serialize() leaves it out (_serializedAllLayers): a diff sees neither side
+// of it and leaves it in the stack, wherever the commands for the other
+// layers leave it (diffLayers in the style spec's src/diff.ts). A style built
+// from scratch drops it without onRemove (_remove), and so does the map's
+// remove(). A WebGL context loss calls onRemove (Style.destroy) after warning
+// that the layer cannot be restored (_warnAboutUnrestorableLayers in
+// src/ui/map.ts), and the style built again from the snapshot lacks it.
+describe("the fake's custom layers", () => {
+  const BASE = { version: 8, sources: {}, layers: [{ id: "background", type: "background" }] };
+
+  // A custom layer keeping what was called on it, and with which `this`.
+  function customLayer(id, extra = {}) {
+    const calls = [];
+    const layer = {
+      id,
+      type: "custom",
+      calls,
+      onAdd(map, gl) {
+        calls.push(["onAdd", map, gl, this]);
+      },
+      onRemove(map, gl) {
+        calls.push(["onRemove", map, gl, this]);
+      },
+      render(gl, options) {
+        calls.push(["render", gl, options, this]);
+      },
+      ...extra,
+    };
+
+    return layer;
+  }
+
+  function mapWith(style = BASE) {
+    const map = new maplibre.Map({ container: document.createElement("div"), style });
+    map.loadStyle();
+    return map;
+  }
+
+  test("keeps the object as the layer's implementation, onAdd once it is in the stack, onRemove as it goes", () => {
+    const map = mapWith();
+    const gl = map.getCanvas().getContext("webgl2");
+    const layer = customLayer("three");
+
+    map.addLayer(layer, "background");
+
+    assert.ok(gl);
+    assert.equal(map.getLayer("three").type, "custom");
+    assert.equal(map.getLayer("three").implementation, layer);
+    assert.deepEqual(map.getLayersOrder(), ["three", "background"]);
+    assert.deepEqual(layer.calls, [["onAdd", map, gl, layer]]);
+
+    map.removeLayer("three");
+
+    assert.equal(map.getLayer("three"), undefined);
+    assert.deepEqual(layer.calls.at(-1), ["onRemove", map, gl, layer]);
+  });
+
+  test("refuses a custom layer without an id or render, or with another rendering mode", () => {
+    const map = mapWith();
+    const errors = [];
+    map.on("error", (event) => errors.push(event.error.message));
+
+    map.addLayer({ id: "a", type: "custom" });
+    map.addLayer({ id: "b", type: "custom", render() {}, renderingMode: "4d" });
+    map.addLayer({ type: "custom", render() {} });
+
+    assert.deepEqual(errors, [
+      'layers.a: missing required method "render"',
+      'layers.b: property "renderingMode" must be either "2d" or "3d"',
+      'layers.undefined: missing required property "id"',
+    ]);
+    assert.deepEqual(map.getLayersOrder(), ["background"]);
+  });
+
+  test("leaves custom layers out of the style it describes, and a diff leaves them where it does", () => {
+    const map = mapWith();
+    const layer = customLayer("three");
+    map.addLayer(layer);
+    map.addLayer({ id: "over", type: "background" });
+    const kept = map.getLayer("three");
+
+    assert.deepEqual(
+      map.serialize().layers.map(({ id }) => id),
+      ["background", "over"],
+    );
+
+    // The diff removes "background" and adds "land" beneath "over": the custom
+    // layer stays where the stack had it, under the new style's layers.
+    map.setStyle({ ...BASE, layers: [{ id: "land", type: "background" }, { id: "over", type: "background" }] });
+
+    assert.deepEqual(map.getLayersOrder(), ["three", "land", "over"]);
+    assert.equal(map.getLayer("three"), kept);
+    assert.deepEqual(
+      layer.calls.map(([call]) => call),
+      ["onAdd"],
+    );
+  });
+
+  test("drops custom layers without onRemove for a style built from scratch, and when the map is removed", () => {
+    const map = mapWith();
+    const rebuilt = customLayer("rebuilt");
+    map.addLayer(rebuilt);
+
+    map.setStyle(BASE, { diff: false });
+
+    assert.equal(map.getLayer("rebuilt"), undefined);
+    assert.deepEqual(
+      rebuilt.calls.map(([call]) => call),
+      ["onAdd"],
+    );
+
+    map.loadStyle();
+    const removed = customLayer("removed");
+    map.addLayer(removed);
+    map.remove();
+
+    assert.deepEqual(
+      removed.calls.map(([call]) => call),
+      ["onAdd"],
+    );
+  });
+
+  test("calls onRemove at a WebGL context loss, warning that the layer is not restored", () => {
+    const map = mapWith();
+    const gl = map.getCanvas().getContext("webgl2");
+    const layer = customLayer("three");
+    map.addLayer(layer);
+
+    map.loseContext();
+
+    assert.deepEqual(layer.calls.at(-1), ["onRemove", map, gl, layer]);
+    assert.deepEqual(map.warnings, [
+      "Custom layer with id 'three' cannot be restored after WebGL context loss. You will " +
+        "need to re-add it manually after context restoration.",
+    ]);
+
+    map.restoreContext();
+    map.loadStyle();
+
+    assert.equal(map.getLayer("three"), undefined);
+    assert.equal(map.getCanvas().getContext("webgl2"), gl);
+  });
+
+  test("plays a frame: every custom layer's prerender, then every render, each called on its object", () => {
+    const map = mapWith();
+    const order = [];
+    const first = customLayer("first", {
+      prerender() {
+        order.push(["prerender first", this]);
+      },
+      render() {
+        order.push(["render first", this]);
+      },
+    });
+    const second = customLayer("second", {
+      render(gl, options) {
+        order.push(["render second", this, gl, Object.keys(options).sort()]);
+      },
+    });
+    map.addLayer(first);
+    map.addLayer(second);
+    map.triggerRepaint();
+
+    map.renderFrame();
+
+    const gl = map.getCanvas().getContext("webgl2");
+    assert.deepEqual(order, [
+      ["prerender first", first],
+      ["render first", first],
+      ["render second", second, gl, ["defaultProjectionData", "modelViewProjectionMatrix"]],
+    ]);
+    assert.deepEqual(map.callsTo("triggerRepaint"), [[]]);
+  });
+});

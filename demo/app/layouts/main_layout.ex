@@ -37,7 +37,8 @@ defmodule Demo.MainLayout do
        {:relief, "Colour relief", Demo.ReliefPage},
        {:extrusion, "Extrusion", Demo.ExtrusionPage}
      ]},
-    {"Imperative", [{:camera, "Camera", Demo.CameraPage}]}
+    {"Imperative",
+     [{:camera, "Camera", Demo.CameraPage}, {:javascript, "JavaScript", Demo.JavaScriptPage}]}
   ]
 
   def template do
@@ -50,6 +51,7 @@ defmodule Demo.MainLayout do
         <title>{@page_title}</title>
         <link rel="stylesheet" href="/assets/maplibre-gl.css" />
         <link rel="stylesheet" href="/assets/app.css" />
+        <script src="/assets/holo_map_extensions.js"></script>
         <Runtime />
       </head>
       <body class="min-h-screen bg-white font-sans text-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">

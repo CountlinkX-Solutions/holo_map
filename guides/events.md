@@ -121,7 +121,7 @@ Some add what they are about:
 | `source_id` | string | A source's loading | |
 | `is_source_loaded` | boolean | A source's loading | Whether the source has no request left outstanding |
 | `source_data_type` | string or `nil` | A source's loading | `"metadata"`, `"content"`, `"visibility"` or `"idle"`, or `nil` for a tile |
-| `id` | string | `on_style_image_missing` | The image a layer asked for that neither the sprite nor a `HoloMap.Image` holds |
+| `id` | string | `on_style_image_missing` | The image a layer asked for that neither the sprite nor a `HoloMap.Image` holds, nor the map's `missing_image_resolver` added |
 | `gesture_type` | string | `on_cooperative_gesture_prevented` | `"wheel_zoom"` or `"touch_pan"` |
 | `terrain` | map or `nil` | `on_terrain` | `%{source: id, exaggeration: number}`, or `nil` with no terrain |
 
@@ -159,7 +159,9 @@ the style it had again. The components' sources, layers, images, sprites,
 terrain, sky and light are theirs again by then, and changes made in between apply once the
 style has loaded; `HoloMap.Map`'s section Losing the WebGL context has the
 details. `on_style_image_missing` names an icon no image provides,
-which MapLibre draws nothing for. `on_terrain` reports every terrain MapLibre
+which MapLibre draws nothing for. It only notifies: a map's
+`missing_image_resolver` is what can add the image (see
+[Registering JavaScript](javascript.html)). `on_terrain` reports every terrain MapLibre
 puts in place or takes away: a style's own as it loads, `HoloMap.Terrain`'s,
 and a click on `HoloMap.Control.Terrain`.
 

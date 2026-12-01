@@ -241,6 +241,10 @@ defmodule Demo.MixProject do
   defp copy_static_assets(_args) do
     File.mkdir_p!("priv/static/assets")
 
+    # The JavaScript the demo registers with HoloMap, which the layout loads
+    # with a <script> tag of its own (see the Registering JavaScript guide).
+    File.cp!("assets/js/holo_map_extensions.js", "priv/static/assets/holo_map_extensions.js")
+
     dist = "assets/node_modules/maplibre-gl/dist"
 
     # The worker has to be reachable at the URL HoloMap.Map's `worker_url` prop

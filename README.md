@@ -43,10 +43,10 @@ flickers, and there is no JavaScript in your application.
 | ----- | ---------- |
 | Container | `HoloMap.Map` |
 | Sources | `GeoJSON`, `Vector`, `Raster`, `RasterDEM`, `Image` |
-| Layers | `Fill`, `Line`, `Circle`, `Symbol`, `Raster`, `Heatmap`, `Hillshade`, `ColorRelief`, `FillExtrusion`, `Background`, plus a generic `Layer` |
+| Layers | `Fill`, `Line`, `Circle`, `Symbol`, `Raster`, `Heatmap`, `Hillshade`, `ColorRelief`, `FillExtrusion`, `Background`, plus a generic `Layer`, and `Custom`, drawn by your own WebGL code |
 | Overlays | `Marker`, `Popup` |
 | Images | `Image`, for registering your own icons and patterns, and `Sprite`, for a whole icon sprite |
-| Controls | `Navigation`, `Scale`, `Geolocate`, `Fullscreen`, `Attribution`, `Globe`, `Terrain` |
+| Controls | `Navigation`, `Scale`, `Geolocate`, `Fullscreen`, `Attribution`, `Globe`, `Terrain`, plus `Custom`, built by your own JavaScript |
 | 3D | `Terrain`, `Sky`, `Light` |
 | Imperative | `HoloMap.API`: `fly_to/2`, `fit_bounds/3`, `set_feature_state/3`, … |
 
@@ -107,6 +107,8 @@ is unit tested. Only `HoloMap.Runtime` touches JavaScript.
 - [Architecture](guides/architecture.md): how a prop change becomes a MapLibre call, and what it costs
 - [Events](guides/events.md): handler syntax, targets, and every payload
 - [Imperative API](guides/imperative-api.md): the escape hatch, and when to reach for it
+- [Registering JavaScript](guides/javascript.md): custom layers and controls, protocols and other
+  code MapLibre takes, provided once and named from Elixir
 - [Limitations](guides/limitations.md): what does not work, and why
 
 Every module also carries a full `@moduledoc` with prop tables and the reasoning behind the

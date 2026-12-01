@@ -20,6 +20,8 @@ defmodule HoloMap.Control do
     * `HoloMap.Control.Attribution`: data attribution
     * `HoloMap.Control.Globe`: switch between mercator and a globe
     * `HoloMap.Control.Terrain`: let the user toggle 3D terrain
+    * `HoloMap.Control.Custom`: a control the application builds in
+      JavaScript
 
   ## Attribution
 
@@ -36,7 +38,9 @@ defmodule HoloMap.Control do
   Controls carry no updatable state that is worth diffing, so any prop change
   removes and re-adds the control, which keeps its place in its corner. That is
   invisible for the built-ins here, but it does mean a control is not the place
-  to put a rapidly changing value.
+  to put a rapidly changing value. `HoloMap.Control.Custom` is the exception
+  when the application's control has an `update(options)` method: an
+  `options` change goes to it, and the control stays.
 
   An event handler is not part of that. `HoloMap.Control.Geolocate` and
   `HoloMap.Control.Fullscreen` report their events (see each module), and a
