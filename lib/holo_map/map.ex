@@ -396,6 +396,14 @@ defmodule HoloMap.Map do
   on purpose. Either way, changes and `HoloMap.API` calls made while the style
   changes wait for it.
 
+  Style changes made one after another before their styles arrive end on the
+  last style asked for, whatever order the styles arrive in. MapLibre aborts
+  the request for a style when the next change comes, but can lose track of
+  the newer request and diff its style when it arrives, after a later
+  change's (`Map#_diffStyle`, 6.19.0 and 6.20.0). The browser runtime hands
+  such a style's diff the style the map has, so it changes nothing, and the
+  changes and calls that wait go on waiting for the last style.
+
   A style MapLibre cannot load ends the change all the same: a URL that
   answers 404 or cannot be reached, a body that is not JSON, a
   `transform_request` function that throws for the style's request, and a

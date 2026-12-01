@@ -231,6 +231,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `focus_after_open`, took keyboard focus in the same way. The browser
   runtime now opens the replacement with focus left where it is, and a popup
   the application's state opens still takes focus.
+- Style changes by URL made in quick succession could end on a style that a
+  later change had replaced. MapLibre's request for a style it aborted sets
+  the request it holds back to none, although by then it holds a newer one,
+  so the change after that aborts nothing, and MapLibre diffs the replaced
+  style whenever it arrives (`Map#_diffStyle` in 6.19.0 and 6.20.0). The
+  browser runtime now numbers each style change and hands the diff of any
+  but the last the style the map has, so it changes nothing: the map ends
+  on the last style asked for, with the components' sources and layers in
+  place, and the work waiting for that style goes on waiting for it.
 
 ## [0.3.0] - 2026-11-30
 
