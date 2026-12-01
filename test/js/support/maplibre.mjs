@@ -486,6 +486,10 @@ class FakeMap extends Evented {
     // The style given to the constructor is still on its way.
     this.styleLoaded = false;
     this.styleRequest = { diff: false, style: options.style, options: {} };
+    // The requests for a style URL to diff that have not ended, the latest
+    // last, and the one MapLibre holds to abort (see _diffStyleRequest).
+    this.diffRequests = [];
+    this.heldDiffRequest = null;
     // What the style asked the network for, as [resource, url]: its sprite
     // when it loads or a diff changes it, and its glyph URL when it comes
     // into use. MapLibre requests glyph ranges as tiles need them, from a
@@ -843,19 +847,42 @@ class FakeMap extends Evented {
   // Any other style is loaded as a new style (load below). In MapLibre a
   // style object to rebuild from arrives a frame after setStyle (loadJSON in
   // src/style/style.ts); here it arrives when a test plays it, and is the
-  // object setStyle was given unless the test passes another.
-  loadStyle(style) {
+  // object setStyle was given unless the test passes another. Given `url`, it
+  // plays the JSON of the request for that URL to diff that is still on its
+  // way, one a later setStyle could not abort (see _diffStyleRequest).
+  loadStyle(style, url) {
+    if (url !== undefined) {
+      this.loadDiffRequest(style, url);
+      return;
+    }
+
     const request = this.styleRequest || {};
     this.styleRequest = null;
     const given = request.style && typeof request.style === "object" ? request.style : {};
     const json = style ?? given;
 
     if (request.diff) {
+      this.endDiffRequest(request);
       this.updateDiff(json, request.options);
       return;
     }
 
     this.load(json, request.options || {}, request.previous);
+  }
+
+  loadDiffRequest(style, url) {
+    const request = this.diffRequests.find((each) => each.style === url && !each.aborted);
+
+    if (!request) {
+      throw new Error(`loadStyle: no style request for ${url} is in flight`);
+    }
+
+    if (this.styleRequest === request) {
+      this.styleRequest = null;
+    }
+
+    this.endDiffRequest(request);
+    this.updateDiff(style, request.options);
   }
 
   // Plays the style request in flight failing with `error` before any JSON
@@ -875,15 +902,52 @@ class FakeMap extends Evented {
     }
 
     this.styleRequest = null;
+
+    if (request.diff) {
+      this.endDiffRequest(request);
+    }
+
     this.reportError(error, request.diff ? {} : { style: this.style });
   }
 
   // The style request a URL setStyle is fetching to diff, or null
   // (_diffStyleRequest in src/ui/map.ts, the AbortController of that fetch).
   // MapLibre sets it back to null as the fetch ends, before it diffs the JSON
-  // that arrived or reports the failure.
+  // that arrived or reports the failure. It does so for whichever request
+  // ends, so a request a later setStyle aborted clears the later one's.
   get _diffStyleRequest() {
-    return this.styleRequest && this.styleRequest.diff ? this.styleRequest : null;
+    return this.heldDiffRequest;
+  }
+
+  // A request to diff ending: _diffStyle sets _diffStyleRequest back to null,
+  // whatever request it holds.
+  endDiffRequest(request) {
+    const at = this.diffRequests.indexOf(request);
+
+    if (at !== -1) {
+      this.diffRequests.splice(at, 1);
+    }
+
+    this.heldDiffRequest = null;
+  }
+
+  // `this._diffStyleRequest?.abort()` in setStyle's _diffStyle and in
+  // _updateStyle. The fetch of the request aborted rejects with an AbortError,
+  // and the request ends in _diffStyle's catch, which reports nothing, a few
+  // microtasks later, before anything else runs.
+  abortDiffRequest() {
+    const request = this.heldDiffRequest;
+
+    if (!request) {
+      return;
+    }
+
+    request.aborted = true;
+    queueMicrotask(() => {
+      if (this.diffRequests.includes(request)) {
+        this.endDiffRequest(request);
+      }
+    });
   }
 
   // The request for a style `url`, which loadURL (src/style/style.ts) and
@@ -1177,19 +1241,26 @@ class FakeMap extends Evented {
   // against it unless the options say `diff: false`, and otherwise builds a
   // new style (updateStyle). The URL of a style to diff is fetched first,
   // through the request transform (requestStyle), and loadStyle() plays its
-  // JSON arriving, failStyle() its request failing; a new setStyle drops the
-  // request. A style object is diffed at once (_diffStyle). Options it is not
-  // given default to the map's: here only `globalState`.
+  // JSON arriving, failStyle() its request failing; a new setStyle aborts the
+  // request _diffStyleRequest holds (abortDiffRequest). A style object is
+  // diffed at once (_diffStyle). Options it is not given default to the map's:
+  // here only `globalState`.
   setStyle(style, given = {}) {
     this.record("setStyle", style, given);
     const options = { globalState: this.initialGlobalState, ...given };
 
     if (options.diff !== false && this.hasStyle && style) {
+      this.abortDiffRequest();
+
       if (typeof style === "string") {
-        this.styleRequest = { diff: true, style, options };
+        const request = { diff: true, style, options, aborted: false };
+        this.styleRequest = request;
+        this.heldDiffRequest = request;
+        this.diffRequests.push(request);
         this.requestStyle(style);
       } else {
         this.styleRequest = null;
+        this.heldDiffRequest = null;
         this.updateDiff(style, options);
       }
 
@@ -1227,6 +1298,8 @@ class FakeMap extends Evented {
   // here it is a listener of the map like any other.)
   updateStyle(style, options = {}) {
     this.styleRequest = null;
+    this.abortDiffRequest();
+    this.heldDiffRequest = null;
 
     if (options.transformStyle && this.hasStyle && !this.styleLoaded) {
       this.once("style.load", () => this.updateStyle(style, options));

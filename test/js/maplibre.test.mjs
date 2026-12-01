@@ -404,6 +404,74 @@ describe("the fake's failed style requests", () => {
   });
 });
 
+// _diffStyle in src/ui/map.ts, the same in 6.19.0 and 6.20.0: a URL setStyle
+// aborts the request _diffStyleRequest holds and holds its own. The request it
+// aborted ends in its catch, or at its check of the abort signal once the
+// transform has answered, and either sets _diffStyleRequest back to null,
+// whatever request the field holds by then, and reports nothing. A setStyle
+// after that aborts nothing, so the request before it goes on, and MapLibre
+// diffs its JSON when it arrives, after the later style's if it is slower.
+// _updateStyle aborts the request the field holds as well.
+describe("the fake's overlapping style requests", () => {
+  const RED = "https://tiles.test/red.json";
+  const GREEN = "https://tiles.test/green.json";
+  const BLUE = "https://tiles.test/blue.json";
+  const styleOf = (name) => ({ ...FIRST, layers: [{ id: name, type: "background" }] });
+
+  test("forgets the request in flight once the request it aborted has ended", async () => {
+    const { map, events } = loadedMap(["styledataloading", "style.load", "error"]);
+
+    map.setStyle(RED);
+    const red = map._diffStyleRequest;
+    map.setStyle(GREEN);
+
+    assert.ok(map._diffStyleRequest);
+    assert.notEqual(map._diffStyleRequest, red);
+
+    await Promise.resolve();
+
+    assert.equal(map._diffStyleRequest, null);
+    assert.deepEqual(events, []);
+  });
+
+  test("diffs the JSON of a request a later setStyle could not abort when it arrives, after the later style's", async () => {
+    const { map, events } = loadedMap();
+
+    map.setStyle(RED);
+    map.setStyle(GREEN);
+    await Promise.resolve();
+    map.setStyle(BLUE);
+
+    assert.ok(map._diffStyleRequest);
+
+    map.loadStyle(styleOf("blue"));
+
+    assert.deepEqual(map.getLayersOrder(), ["blue"]);
+
+    map.loadStyle(styleOf("green"), GREEN);
+
+    assert.deepEqual(events, ["style.load", "style.load"]);
+    assert.deepEqual(map.getLayersOrder(), ["green"]);
+    // The request it aborted never answers.
+    assert.throws(() => map.loadStyle(styleOf("red"), RED), /no style request for .*red\.json/);
+  });
+
+  test("aborts the request it holds when it builds a new style", async () => {
+    const { map } = loadedMap();
+
+    map.setStyle(RED);
+    map.setStyle(SECOND, { diff: false });
+
+    assert.equal(map._diffStyleRequest, null);
+
+    await Promise.resolve();
+    map.loadStyle();
+
+    assert.deepEqual(map.getLayersOrder(), ["land", "places"]);
+    assert.throws(() => map.loadStyle(styleOf("red"), RED), /no style request for .*red\.json/);
+  });
+});
+
 // The runtime's global_state rests on where MapLibre keeps the style's global
 // state and when it resets it (setGlobalStateProperty, setGlobalState,
 // _setGlobalStateValues, _load and setState in src/style/style.ts, and the
