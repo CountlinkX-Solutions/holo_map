@@ -1,0 +1,39 @@
+# Dependency advisories (issue #86).
+#
+# The choice: Dependabot security updates only. When an advisory affects a locked
+# dependency, Dependabot opens a pull request that fixes it, and the repository's
+# Dependabot alerts list it. No one runs an audit by hand, and CI has no audit step,
+# so an advisory published today does not fail an unrelated pull request.
+#
+# `open-pull-requests-limit: 0` turns off version updates: without an advisory,
+# Dependabot opens nothing. Security updates ignore that limit. They need
+# "Dependabot alerts" and "Dependabot security updates" switched on in the
+# repository settings, which they are.
+#
+# One entry per lockfile: the library, the demo, the demo's assets and the
+# browser suites.
+version: 2
+updates:
+  - package-ecosystem: mix
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+
+  - package-ecosystem: mix
+    directory: /demo
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+
+  - package-ecosystem: npm
+    directory: /demo/assets
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+
+  - package-ecosystem: npm
+    directory: /demo/test/browser
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
