@@ -3402,8 +3402,10 @@ export class Marker extends Evented {
     this.calls = [];
 
     // What the setters below change, starting where MapLibre's constructor
-    // leaves it.
-    this.opacity = options.opacity === undefined ? "1" : String(options.opacity);
+    // leaves it: it hands setOpacity the options' two opacities.
+    this.opacity = undefined;
+    this.opacityWhenCovered = undefined;
+    this.applyOpacity(options.opacity, options.opacityWhenCovered);
     this.rotationAlignment = options.rotationAlignment || "auto";
     this.pitchAlignment = pitchAlignmentFor(options.pitchAlignment, this.rotationAlignment);
     this.subpixelPositioning = options.subpixelPositioning || false;
@@ -3530,11 +3532,28 @@ export class Marker extends Evented {
     return this;
   }
 
-  // Called with no opacity, MapLibre resets it to its default.
-  setOpacity(opacity) {
-    this.calls.push(["setOpacity", opacity]);
-    this.opacity = opacity === undefined ? "1" : String(opacity);
+  setOpacity(opacity, opacityWhenCovered) {
+    this.calls.push(["setOpacity", opacity, opacityWhenCovered]);
+    this.applyOpacity(opacity, opacityWhenCovered);
     return this;
+  }
+
+  // setOpacity in src/ui/marker.ts: the opacities it is given, as strings,
+  // over MapLibre's defaults, "1" in clear view and "0.2" covered, which it
+  // puts back when given neither, and starts from when the marker is built.
+  applyOpacity(opacity, opacityWhenCovered) {
+    if (this.opacity === undefined || (opacity === undefined && opacityWhenCovered === undefined)) {
+      this.opacity = "1";
+      this.opacityWhenCovered = "0.2";
+    }
+
+    if (opacity !== undefined) {
+      this.opacity = String(opacity);
+    }
+
+    if (opacityWhenCovered !== undefined) {
+      this.opacityWhenCovered = String(opacityWhenCovered);
+    }
   }
 
   setRotationAlignment(alignment) {

@@ -214,6 +214,39 @@ defmodule HoloMap.OverlayTest do
              )
     end
 
+    test "carries opacity_when_covered, as a number or a string, under MapLibre's name" do
+      for value <- [0.3, "0.3"] do
+        html = render_def(HoloMap.Marker, id: "m", lng_lat: {0, 0}, opacity_when_covered: value)
+
+        assert spec_for(html, "m") == %{"lngLat" => [0, 0], "opacityWhenCovered" => value}
+      end
+    end
+
+    test "nests popup_open, a bare attribute meaning true, with the popup it opens" do
+      for {value, sent} <- [{true, true}, {"", true}, {false, false}] do
+        html =
+          render_def(HoloMap.Marker,
+            id: "m",
+            lng_lat: {0, 0},
+            popup_text: {:expr, "Depot"},
+            popup_open: value
+          )
+
+        assert spec_for(html, "m")["popup"] == %{
+                 "text" => "Depot",
+                 "options" => %{},
+                 "open" => sent
+               }
+      end
+
+      html = render_def(HoloMap.Marker, id: "m", lng_lat: {0, 0}, popup_text: {:expr, "Depot"})
+      refute Map.has_key?(spec_for(html, "m")["popup"], "open")
+
+      # Without a popup there is nothing to open.
+      html = render_def(HoloMap.Marker, id: "m", lng_lat: {0, 0}, popup_open: true)
+      refute Map.has_key?(spec_for(html, "m"), "popup")
+    end
+
     test "renders a content holder for slot markup" do
       # The reconciler decides between MapLibre's default pin and a custom
       # element by whether this holder has content, so it must always exist.

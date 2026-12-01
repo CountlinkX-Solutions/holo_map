@@ -1755,6 +1755,39 @@ describe("the fake's cluster index", () => {
   });
 });
 
+// A marker has two opacities, one in clear view and one while terrain or the
+// globe covers it, "1" and "0.2" unless its options say otherwise. setOpacity
+// changes the ones it is given, as strings, and given neither, puts both back
+// to those defaults (setOpacity in src/ui/marker.ts, which the constructor
+// calls with the options' two).
+describe("the fake's marker opacity", () => {
+  test("starts from the options, or MapLibre's defaults", () => {
+    const plain = new maplibre.Marker();
+    const given = new maplibre.Marker({ opacity: 0.8, opacityWhenCovered: 0.5 });
+
+    assert.deepEqual([plain.opacity, plain.opacityWhenCovered], ["1", "0.2"]);
+    assert.deepEqual([given.opacity, given.opacityWhenCovered], ["0.8", "0.5"]);
+  });
+
+  test("changes the opacities setOpacity is given, and puts both back given neither", () => {
+    const marker = new maplibre.Marker();
+
+    assert.equal(marker.setOpacity(undefined, 0.4), marker);
+    assert.deepEqual([marker.opacity, marker.opacityWhenCovered], ["1", "0.4"]);
+
+    marker.setOpacity("0.6");
+    assert.deepEqual([marker.opacity, marker.opacityWhenCovered], ["0.6", "0.4"]);
+
+    marker.setOpacity();
+    assert.deepEqual([marker.opacity, marker.opacityWhenCovered], ["1", "0.2"]);
+    assert.deepEqual(marker.calls, [
+      ["setOpacity", undefined, 0.4],
+      ["setOpacity", "0.6", undefined],
+      ["setOpacity", undefined, undefined],
+    ]);
+  });
+});
+
 // MapLibre's setHTML parses its string as markup, and setText puts its string
 // in a text node. Either replaces whatever the popup showed (setHTML,
 // setText and setDOMContent in src/ui/popup.ts), so the fake keeps the one

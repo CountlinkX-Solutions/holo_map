@@ -1215,6 +1215,31 @@ describe("update", () => {
     assert.equal(marker.subpixelPositioning, false);
   });
 
+  // MapLibre's setOpacity changes only the opacities it is given, and puts
+  // both back to its defaults when given neither.
+  test("applies a marker's opacity_when_covered in place, back to MapLibre's default once taken out", async () => {
+    const handle = mountMap({
+      defs: [{ kind: "marker", key: "pin", spec: { lngLat: [0, 0], opacityWhenCovered: "0.3" } }],
+    });
+    const [marker] = handle.map.markers;
+    assert.deepEqual([marker.opacity, marker.opacityWhenCovered], ["1", "0.3"]);
+
+    handle.setSpec("pin", { lngLat: [0, 0], opacity: "0.8", opacityWhenCovered: "0.5" });
+    await settle();
+
+    assert.deepEqual([...handle.map.markers], [marker]);
+    assert.deepEqual([marker.opacity, marker.opacityWhenCovered], ["0.8", "0.5"]);
+
+    handle.setSpec("pin", { lngLat: [0, 0], opacityWhenCovered: "0.5" });
+    await settle();
+    assert.deepEqual([marker.opacity, marker.opacityWhenCovered], ["1", "0.5"]);
+
+    handle.setSpec("pin", { lngLat: [0, 0], opacity: "0.8" });
+    await settle();
+    assert.deepEqual([marker.opacity, marker.opacityWhenCovered], ["0.8", "0.2"]);
+    assert.deepEqual([...handle.map.markers], [marker]);
+  });
+
   test("attaches, updates and detaches a marker's popup as its html changes", async () => {
     const handle = mountMap({ defs: [{ kind: "marker", key: "pin", spec: { lngLat: [0, 0] } }] });
     const [marker] = handle.map.markers;
@@ -1456,6 +1481,155 @@ describe("update", () => {
 
       await reopenByHand(handle);
       assert.equal(reopened.focusMoves, 0);
+    });
+  });
+
+  // popup_open opens and closes a marker's popup from the application's
+  // state, with MapLibre's togglePopup, when it changes. A click on the
+  // marker still toggles the popup, as the user's choice, until popup_open
+  // changes again.
+  describe("a marker's popup_open", () => {
+    const pin = (open, extra = {}) => ({
+      lngLat: [0, 0],
+      color: "#e11d48",
+      popup: { html: "<p>Depot</p>", options: {}, ...(open === undefined ? {} : { open }) },
+      ...extra,
+    });
+
+    const mountPin = (open) =>
+      mountMap({ defs: [{ kind: "marker", key: "pin", spec: pin(open) }] });
+
+    const popupOf = (handle) => [...handle.map.markers][0].getPopup();
+
+    test("opens the popup of a marker built with it, taking focus as an open of the application's", () => {
+      const handle = mountPin(true);
+      const popup = popupOf(handle);
+
+      assert.ok(popup.isOpen());
+      assert.equal(popup.focusMoves, 1);
+      assert.deepEqual([...handle.map.popups], [popup]);
+    });
+
+    test("opens and closes the popup in place as it changes", async () => {
+      const handle = mountPin(false);
+      const [marker] = handle.map.markers;
+      const popup = marker.getPopup();
+      assert.ok(!popup.isOpen());
+
+      handle.setSpec("pin", pin(true));
+      await settle();
+
+      assert.deepEqual([...handle.map.markers], [marker]);
+      assert.equal(marker.getPopup(), popup);
+      assert.ok(popup.isOpen());
+      assert.equal(popup.focusMoves, 1);
+      // The content is not written again, which would move focus once more.
+      assert.deepEqual(popup.calls, [["setHTML", "<p>Depot</p>"]]);
+
+      handle.setSpec("pin", pin(false));
+      await settle();
+
+      assert.equal(marker.getPopup(), popup);
+      assert.ok(!popup.isOpen());
+      assert.equal(popup.focusMoves, 1);
+    });
+
+    test("leaves the user's clicks alone until it changes", async () => {
+      const handle = mountPin(true);
+      const [marker] = handle.map.markers;
+
+      await userClick(marker.getElement());
+      assert.ok(!marker.getPopup().isOpen());
+
+      handle.setSpec("pin", pin(true, { lngLat: [1, 1] }));
+      await settle();
+      assert.ok(!marker.getPopup().isOpen());
+
+      handle.setSpec("pin", pin(false, { lngLat: [1, 1] }));
+      await settle();
+      await userClick(marker.getElement());
+      assert.ok(marker.getPopup().isOpen());
+
+      // Taken out, it leaves the popup as it is.
+      handle.setSpec("pin", pin(undefined, { lngLat: [1, 1] }));
+      await settle();
+      assert.ok(marker.getPopup().isOpen());
+
+      // Set to true over a popup the user opened, it opens nothing again.
+      const moves = marker.getPopup().focusMoves;
+      handle.setSpec("pin", pin(true, { lngLat: [1, 1] }));
+      await settle();
+      assert.ok(marker.getPopup().isOpen());
+      assert.equal(marker.getPopup().focusMoves, moves);
+    });
+
+    test("keeps a marker built again as its popup was, without moving focus, when it does not change", async () => {
+      const handle = mountPin(true);
+      const before = [...handle.map.markers][0];
+
+      handle.setSpec("pin", pin(true, { color: "#2563eb" }));
+      await settle();
+
+      const [after] = handle.map.markers;
+      assert.notEqual(after, before);
+      assert.ok(after.getPopup().isOpen());
+      assert.equal(after.getPopup().focusMoves, 0);
+
+      // A popup the user closed stays closed on the next marker.
+      await userClick(after.getElement());
+      handle.setSpec("pin", pin(true, { color: "#16a34a" }));
+      await settle();
+      assert.ok(!popupOf(handle).isOpen());
+    });
+
+    test("opens or closes the popup of a marker built again in the render that changes it", async () => {
+      const handle = mountPin(false);
+
+      handle.setSpec("pin", pin(true, { color: "#2563eb" }));
+      await settle();
+
+      assert.ok(popupOf(handle).isOpen());
+      assert.equal(popupOf(handle).focusMoves, 1);
+
+      handle.setSpec("pin", pin(false, { color: "#16a34a" }));
+      await settle();
+      assert.ok(!popupOf(handle).isOpen());
+      assert.deepEqual([...handle.map.popups], []);
+    });
+
+    test("opens a popup given new options in the render that sets it, and keeps one open without focus otherwise", async () => {
+      const handle = mountPin(false);
+      const withOptions = (open, options) => ({
+        ...pin(open),
+        popup: { ...pin(open).popup, options },
+      });
+
+      handle.setSpec("pin", withOptions(true, { maxWidth: "320px" }));
+      await settle();
+
+      const opened = popupOf(handle);
+      assert.ok(opened.isOpen());
+      assert.equal(opened.options.maxWidth, "320px");
+      assert.equal(opened.focusMoves, 1);
+
+      handle.setSpec("pin", withOptions(true, { maxWidth: "400px" }));
+      await settle();
+
+      const rebuilt = popupOf(handle);
+      assert.notEqual(rebuilt, opened);
+      assert.ok(rebuilt.isOpen());
+      assert.equal(rebuilt.focusMoves, 0);
+      assert.deepEqual([...handle.map.popups], [rebuilt]);
+    });
+
+    test("opens a popup the marker is given in the render that sets it", async () => {
+      const handle = mountMap({ defs: [{ kind: "marker", key: "pin", spec: { lngLat: [0, 0] } }] });
+
+      handle.setSpec("pin", pin(true));
+      await settle();
+
+      assert.ok(popupOf(handle).isOpen());
+      assert.equal(popupOf(handle).focusMoves, 1);
     });
   });
 

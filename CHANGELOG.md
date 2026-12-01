@@ -190,6 +190,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   both. A `padding` that is not a map of `:top`, `:bottom`, `:left` and
   `:right` to numbers raises `ArgumentError`, and so does a `HoloMap.Popup`
   with neither `lng_lat` nor `track_pointer`.
+- `HoloMap.Marker`'s `opacity_when_covered`, the marker's opacity while
+  terrain or the globe covers it, set in place with MapLibre's `setOpacity`
+  with `opacity`, each back to MapLibre's default once taken out, and
+  `popup_open`, which opens and closes the marker's popup from state with
+  `togglePopup` when the marker is built with it and when it changes. An
+  open it asks for takes keyboard focus as `focus_after_open` says; a marker
+  or popup built again keeps its popup as it was, without moving focus,
+  unless `popup_open` changes in the same render. The user's clicks still
+  toggle the popup in between.
 
 ### Changed
 
