@@ -451,6 +451,49 @@ await step("popup text: a new text replaces the text of the open HoloMap.Popup",
 record("popup text: nothing errored on the markers page", consoleErrors.length === 0,
   consoleErrors.slice(0, 2).join(" | "));
 
+// --- markers page: keyboard focus and a popup reopened on a rebuild ---------
+// MapLibre moves focus into a popup it opens with focus_after_open, its
+// default. A popup the user opens takes it; the purple pin's popup, opened
+// again because the pin or the popup was built again, leaves it on the
+// button that changed them.
+const notePinPopups = () =>
+  page.evaluate(() => document.querySelectorAll(".maplibregl-popup.note-pin-popup").length);
+const focused = () => page.evaluate(() => {
+  const active = document.activeElement;
+  return {
+    inPopup: Boolean(active && active.closest(".maplibregl-popup.note-pin-popup")),
+    what: active ? (active.getAttribute("aria-label") || active.textContent || active.tagName).trim() : null,
+  };
+});
+
+await step("popup focus: the user's open, and a pin or popup built again", async () => {
+  const pin = page.locator(".maplibregl-marker.note-pin");
+
+  if (await notePinPopups()) {
+    await pin.click({ timeout: 5000 });
+    await page.waitForTimeout(600);
+  }
+
+  const closed = await notePinPopups();
+  await pin.click({ timeout: 5000 });
+  await page.waitForTimeout(600);
+  const opened = await focused();
+  record("popup focus: a marker's popup the user opens takes keyboard focus",
+    closed === 0 && (await notePinPopups()) === 1 && opened.inPopup, JSON.stringify(opened));
+
+  for (const name of ["Recolour the note pin", "Widen the note's popup"]) {
+    await page.getByRole("button", { name }).click();
+    await page.waitForTimeout(900);
+    const after = await focused();
+    record(`popup focus: "${name}" opens the popup again and leaves focus on the button`,
+      (await notePinPopups()) === 1 && !after.inPopup && after.what === name, JSON.stringify(after));
+  }
+
+  const width = await page.evaluate(() =>
+    document.querySelector(".maplibregl-popup.note-pin-popup").style.maxWidth);
+  record("popup focus: the popup opened again with the new width", width === "320px", width);
+});
+
 // --- clustering: a cluster radius change made in place ----------------------
 // The radius goes through setClusterOptions, so the source and its three
 // layers must be the same objects MapLibre held before, and the source must

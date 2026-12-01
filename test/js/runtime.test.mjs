@@ -1307,6 +1307,87 @@ describe("update", () => {
     assert.ok(!after.getPopup().isOpen());
   });
 
+  // MapLibre moves focus into a popup it opens with `focusAfterOpen`, which
+  // it reads from the popup's options each time it opens it.
+  describe("keyboard focus", () => {
+    // A marker with a popup the user has opened, as a click opens it.
+    async function openedMarker(options) {
+      const spec = { lngLat: [0, 0], color: "#e11d48", popup: { html: "<p>Depot</p>", options } };
+      const handle = mountMap({ defs: [{ kind: "marker", key: "pin", spec }] });
+      const [marker] = handle.map.markers;
+      await userClick(marker.getElement());
+      return { handle, spec, marker };
+    }
+
+    // The popup the marker on the map now has.
+    const popupOf = (handle) => [...handle.map.markers][0].getPopup();
+
+    // The user closes the popup and opens it again, with two clicks.
+    async function reopenByHand(handle) {
+      const [marker] = handle.map.markers;
+      await userClick(marker.getElement());
+      assert.ok(!marker.getPopup().isOpen());
+      await userClick(marker.getElement());
+      assert.ok(marker.getPopup().isOpen());
+    }
+
+    test("goes into a marker's popup the user opens", async () => {
+      const { marker } = await openedMarker({});
+
+      assert.equal(marker.getPopup().focusMoves, 1);
+    });
+
+    test("stays where it is when a replaced marker reopens its popup, and goes in on the user's next open", async () => {
+      const { handle, spec } = await openedMarker({});
+
+      handle.setSpec("pin", { ...spec, color: "#2563eb" });
+      await settle();
+
+      const reopened = popupOf(handle);
+      assert.ok(reopened.isOpen());
+      assert.equal(reopened.focusMoves, 0);
+      // The default, as the application left it.
+      assert.equal("focusAfterOpen" in reopened.options, false);
+
+      await reopenByHand(handle);
+      assert.equal(reopened.focusMoves, 1);
+    });
+
+    test("stays where it is when a popup_options change replaces the open popup", async () => {
+      const { handle, spec } = await openedMarker({});
+
+      handle.setSpec("pin", {
+        ...spec,
+        popup: { ...spec.popup, options: { maxWidth: "320px", focusAfterOpen: true } },
+      });
+      await settle();
+
+      const reopened = popupOf(handle);
+      assert.ok(reopened.isOpen());
+      assert.equal(reopened.options.maxWidth, "320px");
+      assert.equal(reopened.focusMoves, 0);
+      assert.equal(reopened.options.focusAfterOpen, true);
+
+      await reopenByHand(handle);
+      assert.equal(reopened.focusMoves, 1);
+    });
+
+    test("keeps focus_after_open off when the application turned it off", async () => {
+      const { handle, spec, marker } = await openedMarker({ focusAfterOpen: false });
+      assert.equal(marker.getPopup().focusMoves, 0);
+
+      handle.setSpec("pin", { ...spec, color: "#2563eb" });
+      await settle();
+
+      const reopened = popupOf(handle);
+      assert.ok(reopened.isOpen());
+      assert.equal(reopened.options.focusAfterOpen, false);
+
+      await reopenByHand(handle);
+      assert.equal(reopened.focusMoves, 0);
+    });
+  });
+
   test("applies a popup's width, offset, class and subpixel changes in place", async () => {
     const spec = { lngLat: [0, 0], html: "<p>Hi</p>" };
     const handle = mountMap({

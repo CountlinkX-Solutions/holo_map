@@ -17,12 +17,19 @@ defmodule Demo.MarkersPage do
   @first_note ~s(<img src=x onerror="window.holoMapInjected = true"> <b>Best beach</b> on the island)
   @second_note ~s(<b>Changed:</b> the reef <img src=x onerror="window.holoMapInjected = true">)
 
+  # The purple pin's two colours, and its popup's two widths. MapLibre takes
+  # either only while it builds the marker or the popup.
+  @note_colors ["#7c3aed", "#db2777"]
+  @note_popup_widths ["240px", "320px"]
+
   def init(_params, component, _server) do
     put_state(component,
       style: @style_url,
       selected: nil,
       note: @first_note,
       note_open: false,
+      note_color: hd(@note_colors),
+      note_popup_width: hd(@note_popup_widths),
       pin: [-69.93, 18.48],
       drag_events: 0,
       drag_phase: "idle",
@@ -45,12 +52,20 @@ defmodule Demo.MarkersPage do
       Both reach MapLibre's <code>setText</code>, so the markup in the note shows as
       characters and never runs.
     </p>
+    <p>
+      The last two buttons give the purple pin a new colour, or its popup a new width, which
+      MapLibre takes only by building the pin or the popup again. A popup you opened opens
+      again on the new one, and keyboard focus stays where it was: you opened nothing. A
+      popup you open takes focus, as <code>focus_after_open</code> asks by default.
+    </p>
 
     <div class="controls">
       <span>draggable pin: {Demo.MarkersPage.format(@pin)} · {@drag_phase} · {@drag_events} drag events</span>
       <button $click={:clear}>Clear popup</button>
       <button $click={:change_note}>Change the note</button>
       <button $click={:toggle_note}>Note in a popup</button>
+      <button $click={:recolour_note_pin}>Recolour the note pin</button>
+      <button $click={:widen_note_popup}>Widen the note's popup</button>
     </div>
 
     <HoloMap.Map
@@ -89,10 +104,14 @@ defmodule Demo.MarkersPage do
       <HoloMap.Marker
         id="note-pin"
         lng_lat={{-71.10, 18.21}}
-        color="#7c3aed"
+        color={@note_color}
         class_name="note-pin"
         popup_text={@note}
-        popup_options={%{class_name: "note-pin-popup", close_on_move: false}}
+        popup_options={%{
+          class_name: "note-pin-popup",
+          close_on_move: false,
+          max_width: @note_popup_width
+        }}
       />
 
       {%if @note_open}
@@ -224,8 +243,25 @@ defmodule Demo.MarkersPage do
     put_state(component, :note_open, false)
   end
 
+  def action(:recolour_note_pin, _params, component) do
+    put_state(component, :note_color, other(@note_colors, component.state.note_color))
+  end
+
+  def action(:widen_note_popup, _params, component) do
+    put_state(
+      component,
+      :note_popup_width,
+      other(@note_popup_widths, component.state.note_popup_width)
+    )
+  end
+
   def action(:set_icon_size, params, component) do
     put_state(component, :icon_size, params.value)
+  end
+
+  # The one of the two values that `current` is not.
+  defp other([first, second], current) do
+    if current == first, do: second, else: first
   end
 
   defp places do
