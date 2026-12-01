@@ -82,7 +82,9 @@ event while the query runs, which the runtime relies on to answer with an
 error; markers including cloned slot markup; a popup opening from state;
 keyboard focus moving into a marker's popup the user opens, and staying on
 the button that rebuilt the marker, or gave its popup new options, while the
-popup opens again; a
+popup opens again, and moving into a `HoloMap.Popup` the page's state opens,
+and staying on the button that turns it to another anchor while it opens
+again; a
 cluster radius change made in place with `setClusterOptions`, the source and
 its three layers kept as the same objects, then a mouse click on a cluster,
 which `expand_cluster_on_click` must ease to the zoom and point MapLibre's

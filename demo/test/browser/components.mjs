@@ -494,6 +494,43 @@ await step("popup focus: the user's open, and a pin or popup built again", async
   record("popup focus: the popup opened again with the new width", width === "320px", width);
 });
 
+// The note's HoloMap.Popup, opened by the page's state, takes focus; turned
+// over to another anchor, it is built again and opens again, and focus stays
+// on the button.
+const notePopup = () => page.evaluate(() => {
+  const popups = document.querySelectorAll(".maplibregl-popup.note-popup");
+  const active = document.activeElement;
+  return {
+    popups: popups.length,
+    top: popups.length === 1 && popups[0].classList.contains("maplibregl-popup-anchor-top"),
+    inPopup: Boolean(active && active.closest(".maplibregl-popup.note-popup")),
+    what: active ? (active.getAttribute("aria-label") || active.textContent || active.tagName).trim() : null,
+  };
+});
+
+await step("popup focus: a HoloMap.Popup the state opens, and one built again", async () => {
+  const toggle = page.getByRole("button", { name: "Note in a popup", exact: true });
+
+  if ((await notePopup()).popups) {
+    await toggle.click();
+    await page.waitForTimeout(600);
+  }
+
+  const closed = (await notePopup()).popups;
+  await toggle.click();
+  await page.waitForTimeout(900);
+  const opened = await notePopup();
+  record("popup focus: a HoloMap.Popup the page's state opens takes keyboard focus",
+    closed === 0 && opened.popups === 1 && opened.inPopup, JSON.stringify(opened));
+
+  await page.getByRole("button", { name: "Turn the note over", exact: true }).click();
+  await page.waitForTimeout(900);
+  const turned = await notePopup();
+  record('popup focus: "Turn the note over" opens the HoloMap.Popup again and leaves focus on the button',
+    turned.popups === 1 && turned.top && !turned.inPopup && turned.what === "Turn the note over",
+    JSON.stringify(turned));
+});
+
 // --- clustering: a cluster radius change made in place ----------------------
 // The radius goes through setClusterOptions, so the source and its three
 // layers must be the same objects MapLibre held before, and the source must

@@ -277,8 +277,9 @@ Neither event fires when your application closes the popup by no longer
 rendering it, since that close already comes from your state, nor when a
 change to `anchor`, `close_button`, `close_on_click`, `close_on_move` or
 `focus_after_open` replaces an open popup with one built with the new options.
-`on_open` fires when the popup first renders, and when a changed declaration
-reopens a popup MapLibre had closed.
+That popup opens without taking keyboard focus, since nothing asked for an
+open. `on_open` fires when the popup first renders, and when a changed
+declaration reopens a popup MapLibre had closed.
 
 ```elixir
 def action(:selection_cleared, _params, component) do

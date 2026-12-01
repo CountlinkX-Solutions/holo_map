@@ -22,6 +22,10 @@ defmodule Demo.MarkersPage do
   @note_colors ["#7c3aed", "#db2777"]
   @note_popup_widths ["240px", "320px"]
 
+  # The note popup's two anchors, which MapLibre also takes only while it
+  # builds the popup.
+  @note_anchors ["bottom", "top"]
+
   def init(_params, component, _server) do
     put_state(component,
       style: @style_url,
@@ -30,6 +34,7 @@ defmodule Demo.MarkersPage do
       note_open: false,
       note_color: hd(@note_colors),
       note_popup_width: hd(@note_popup_widths),
+      note_anchor: hd(@note_anchors),
       pin: [-69.93, 18.48],
       drag_events: 0,
       drag_phase: "idle",
@@ -53,10 +58,11 @@ defmodule Demo.MarkersPage do
       characters and never runs.
     </p>
     <p>
-      The last two buttons give the purple pin a new colour, or its popup a new width, which
-      MapLibre takes only by building the pin or the popup again. A popup you opened opens
-      again on the new one, and keyboard focus stays where it was: you opened nothing. A
-      popup you open takes focus, as <code>focus_after_open</code> asks by default.
+      The recolour and widen buttons give the purple pin a new colour, or its popup a new
+      width, and the last button gives the note's <code>HoloMap.Popup</code> another anchor.
+      MapLibre takes each only by building the pin or the popup again. A popup you opened
+      opens again on the new one, and keyboard focus stays where it was: you opened nothing.
+      A popup you open takes focus, as <code>focus_after_open</code> asks by default.
     </p>
 
     <div class="controls">
@@ -66,6 +72,7 @@ defmodule Demo.MarkersPage do
       <button $click={:toggle_note}>Note in a popup</button>
       <button $click={:recolour_note_pin}>Recolour the note pin</button>
       <button $click={:widen_note_popup}>Widen the note's popup</button>
+      <button $click={:turn_note_over}>Turn the note over</button>
     </div>
 
     <HoloMap.Map
@@ -120,6 +127,7 @@ defmodule Demo.MarkersPage do
           lng_lat={{-69.33, 19.21}}
           text={@note}
           class_name="note-popup"
+          anchor={@note_anchor}
           close_on_move={false}
           on_close={:hide_note}
         />
@@ -253,6 +261,10 @@ defmodule Demo.MarkersPage do
       :note_popup_width,
       other(@note_popup_widths, component.state.note_popup_width)
     )
+  end
+
+  def action(:turn_note_over, _params, component) do
+    put_state(component, :note_anchor, other(@note_anchors, component.state.note_anchor))
   end
 
   def action(:set_icon_size, params, component) do
