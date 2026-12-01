@@ -1259,6 +1259,14 @@ defmodule HoloMap.API do
   from what the source holds, this call's changes included; without it,
   `data` is set whole.
 
+  A change to `data` means a render whose `data` differs from the previous
+  render's, not from what the source holds: rendering the same `data` again
+  keeps this call's changes. The call and the renders take effect in the
+  order the browser receives them. While the map waits for a style, or for
+  a lost WebGL context to come back, they wait in that order too, so a
+  `data` change rendered after the call still wins, and the call applies to
+  the data the source held before that change.
+
   MapLibre needs ids it can tell the features apart by, so the call changes
   nothing and logs a console warning for a source the map lacks or whose id
   the style took over, a source whose `data` is not a `FeatureCollection`

@@ -266,12 +266,13 @@ HoloMap.API.update_geojson("fleet-map", "fleet",
 
 The diff names features by id, the property `promote_id` names or each
 feature's own `id`, so every feature of the source needs one. The source
-keeps the change through style changes and a lost WebGL context, until its
-`data` prop changes. That change wins: the source then holds exactly the new
+keeps the change through style changes and a lost WebGL context, and through
+renders that leave `data` as the previous render had it, until its `data`
+prop changes. That change wins: the source then holds exactly the new
 `data`. With `incremental`, the reconciler sends it as a diff from what the
 source holds, this call's changes included; without it, the data is set
 whole. `HoloMap.Source.GeoJSON`'s "Changing a few features" covers
-`incremental`, which diffs the declared `data` instead.
+`incremental`, which sends each `data` change as a diff without this call.
 
 ## Asking the map
 

@@ -569,6 +569,42 @@ describe("HoloMap.API.update_geojson/3", () => {
     ]);
   });
 
+  // A call made while the style changes, or while the context is lost, waits
+  // with the render that follows it, and runs first: the source then still
+  // holds the data it had, which the call changes. The render's data wins.
+  test("changes what the source holds when it waits with a render that follows, which then wins", async () => {
+    const declared = collection(...FLEET.features, vehicle(4, [3, 3]));
+    const interruptions = [
+      [
+        (handle) => invoke(handle.cid, "setStyle", [DARK, { diff: true }]),
+        (handle) => handle.map.loadStyle(BASEMAP),
+      ],
+      [
+        (handle) => handle.map.loseContext(),
+        (handle) => {
+          handle.map.restoreContext();
+          handle.map.loadStyle();
+        },
+      ],
+    ];
+
+    for (const [interrupt, resume] of interruptions) {
+      const handle = fleetMap();
+      const source = handle.map.getSource("fleet");
+
+      interrupt(handle);
+      invoke(handle.cid, "updateGeoJSON", ["fleet", MOVE_TWO]);
+      await render(handle, declared);
+      resume(handle);
+      await settle();
+      handle.map.getSource("fleet").applyUpdates();
+      source.applyUpdates();
+
+      assert.deepEqual(dataOf(handle.map), declared);
+      unmountAll();
+    }
+  });
+
   test("sets the change again on a source MapLibre builds again from a snapshot taken with it in flight", async () => {
     const handle = fleetMap();
 

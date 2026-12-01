@@ -171,10 +171,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   scratch, a source rebuilt for another prop and a lost WebGL context. The
   next change to `data` wins, and the source then holds exactly the new
   `data`: an `incremental` source gets a diff from what it holds, the call's
-  changes included, and any other the whole data. A source MapLibre could
-  not apply a diff to, such as one whose data is a URL or whose features
-  lack ids, and a diff that adds a feature without an id change nothing and
-  log a console warning. A diff of the wrong shape raises `ArgumentError`.
+  changes included, and any other the whole data. That holds when the call
+  and a later render both wait for a style or a lost WebGL context: the call
+  applies to the data the source held, and the render's `data` replaces it.
+  A source MapLibre could not apply a diff to, such as one whose data is a
+  URL or whose features lack ids, and a diff that adds a feature without an
+  id change nothing and log a console warning. A diff of the wrong shape
+  raises `ArgumentError`.
 
 ### Changed
 
