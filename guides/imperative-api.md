@@ -20,12 +20,14 @@ whole point. That is the category `HoloMap.API` exists for.
 | A question for the map, such as which features are in a box | `query_rendered_features/2`, `request/4` |
 | Zoom in on a clicked cluster | a layer's `expand_cluster_on_click`, or `expand_cluster/4` |
 | The points in a cluster | `get_cluster_leaves/4` |
+| A feed that sends the few features that changed | `update_geojson/3`, or a GeoJSON source's `incremental` |
 
 An imperative change lasts until the reconciler sets the same thing from the
 props. A paint or layout property is set again when that property's declared
-value changes, a filter when the declared `filter` changes, and the camera when
+value changes, a filter when the declared `filter` changes, the camera when
 a declared `center`, `zoom`, `bearing`, `pitch`, `roll` or `elevation` changes,
-in which case only the values that changed are set. A change to any other prop leaves the
+in which case only the values that changed are set, and a GeoJSON source's
+features when its declared `data` changes. A change to any other prop leaves the
 imperative value in place, so an imperative `fill-color` survives a new
 `fill-opacity` or `filter`. A layer that is added again, because its `type`,
 `source` or `source_layer` changed or its source was rebuilt, comes back as
@@ -247,6 +249,29 @@ end
 how many it skips. While `truncated` is `true`, the next page starts at
 `offset + limit`. `get_cluster_children/4` answers with what the cluster
 breaks into at the next zoom instead: smaller clusters and single points.
+
+## GeoJSON features
+
+When the application already knows which features changed, such as a feed
+that sends the vehicles that moved, `update_geojson/3` hands MapLibre's
+`updateData` the change alone, without touching the source's `data` prop:
+
+```elixir
+HoloMap.API.update_geojson("fleet-map", "fleet",
+  add: [feature],
+  update: [%{id: 7, new_geometry: %{type: "Point", coordinates: [-70.1, 19.2]}}],
+  remove: [3]
+)
+```
+
+The diff names features by id, the property `promote_id` names or each
+feature's own `id`, so every feature of the source needs one. The source
+keeps the change through style changes and a lost WebGL context, until its
+`data` prop changes. That change wins: the source then holds exactly the new
+`data`. With `incremental`, the reconciler sends it as a diff from what the
+source holds, this call's changes included; without it, the data is set
+whole. `HoloMap.Source.GeoJSON`'s "Changing a few features" covers
+`incremental`, which diffs the declared `data` instead.
 
 ## Asking the map
 

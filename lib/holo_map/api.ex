@@ -41,13 +41,15 @@ defmodule HoloMap.API do
   | A question for the map, such as which features are in a box | `query_rendered_features/2`, `request/4` |
   | Zoom in on a clicked cluster | a layer's `expand_cluster_on_click`, or `expand_cluster/4` |
   | The points in a cluster | `get_cluster_leaves/4` |
+  | A feed that sends the few features that changed | `update_geojson/3` |
   | Locate the user from an action | `trigger_geolocate/1` |
 
   An imperative change lasts until the reconciler sets the same thing from the
   props: a paint or layout property when that property's declared value
   changes, a filter when the declared `filter` changes, and the camera when a
   declared `center`, `zoom`, `bearing`, `pitch`, `roll` or `elevation`
-  changes, which sets only the values that changed. A change to any other prop leaves it in place, so an
+  changes, which sets only the values that changed, and a GeoJSON source's
+  features when its declared `data` changes. A change to any other prop leaves it in place, so an
   imperative `fill-color` survives a new `fill-opacity` or `filter`. A layer
   that is added again, because its `type`, `source` or `source_layer` changed
   or its source was rebuilt, comes back as declared, and so does every layer
@@ -1211,6 +1213,210 @@ defmodule HoloMap.API do
     opts = Keyword.validate!(opts, @expand_cluster_options)
     [source_id(source_id), cluster_id(cluster_id), camera_options(opts)]
   end
+
+  @doc """
+  Changes some features of a `HoloMap.Source.GeoJSON`, without changing its
+  `data` prop.
+
+  For an application that already knows what changed, such as a feed that
+  sends the vehicles that moved, this hands MapLibre's `updateData` the
+  change alone, and MapLibre loads again only the tiles it touches:
+
+      HoloMap.API.update_geojson("fleet-map", "fleet",
+        add: [feature],
+        update: [%{id: 7, new_geometry: %{type: "Point", coordinates: [-70.1, 19.2]}}],
+        remove: [3]
+      )
+
+  `source_id` is the `id` of a `HoloMap.Source.GeoJSON` on the map. The diff
+  names features by id: the property the source's `promote_id` names, or the
+  feature's own `id` without one.
+
+  ## Diff
+
+    * `:remove_all` - `true` removes every feature first.
+    * `:remove` - the ids of the features to remove.
+    * `:add` - GeoJSON features to add. One whose id the source holds
+      replaces that feature.
+    * `:update` - a map for each feature to change, with its `:id` and any
+      of `:new_geometry`, a GeoJSON geometry; `:remove_properties`, a list
+      of property names to take away; `:add_or_update_properties`, a map of
+      the properties to set; and `:remove_all_properties`, `true` to take
+      every property away before those are set.
+
+  MapLibre applies them in that order, and skips an id the source lacks. An
+  id is an integer or a string. A key the diff does not take, or a value of
+  the wrong kind, raises `ArgumentError`.
+
+  ## What the source holds
+
+  The source keeps the change until its `data` prop changes. A render that
+  leaves `data` as it was, a style change, a style built from scratch, a
+  source rebuilt for another prop and a lost WebGL context all keep it. The
+  next change to `data` wins: afterwards the source holds exactly the new
+  `data`, and the features this call changed are gone unless `data` has
+  them. With `incremental`, the browser runtime sends that change as a diff
+  from what the source holds, this call's changes included; without it,
+  `data` is set whole.
+
+  MapLibre needs ids it can tell the features apart by, so the call changes
+  nothing and logs a console warning for a source the map lacks or whose id
+  the style took over, a source whose `data` is not a `FeatureCollection`
+  given inline (a URL, say), one with `generate_id`, whose ids MapLibre's
+  worker numbers itself, one with a feature that has no id or shares one,
+  and a diff that adds a feature without an id. Like the other calls, it
+  waits for the map to boot and for a style to load.
+  """
+  @spec update_geojson(String.t(), String.t(), keyword()) :: :ok
+  def update_geojson(cid, source_id, diff) do
+    Runtime.call(cid, "updateGeoJSON", __update_geojson__(source_id, diff))
+  end
+
+  @doc false
+  @spec __update_geojson__(String.t(), keyword()) :: list()
+  def __update_geojson__(source_id, diff) do
+    [source_id(source_id), geojson_diff(diff)]
+  end
+
+  @feature_update_keys [
+    :id,
+    :new_geometry,
+    :add_or_update_properties,
+    :remove_properties,
+    :remove_all_properties
+  ]
+
+  # MapLibre's GeoJSONSourceDiff (src/source/geojson_source_diff.ts), with
+  # the lists that hold nothing left out.
+  defp geojson_diff(diff) when is_list(diff) do
+    diff = Keyword.validate!(diff, add: [], update: [], remove: [], remove_all: false)
+
+    %{}
+    |> put_flag("removeAll", flag(diff[:remove_all], ":remove_all"))
+    |> put_list("remove", feature_ids(diff[:remove]))
+    |> put_list("add", features(diff[:add]))
+    |> put_list("update", feature_updates(diff[:update]))
+  end
+
+  defp geojson_diff(diff) do
+    raise ArgumentError,
+          "expected the diff to be a keyword list of :add, :update, :remove and :remove_all, " <>
+            "got: #{inspect(diff)}"
+  end
+
+  defp features(features) do
+    if is_list(features) and Enum.all?(features, &is_map/1) do
+      features
+    else
+      raise ArgumentError,
+            "expected :add to be a list of GeoJSON features, each a map, got: #{inspect(features)}"
+    end
+  end
+
+  defp feature_ids(ids) do
+    if is_list(ids) and Enum.all?(ids, &feature_id?/1) do
+      ids
+    else
+      raise ArgumentError,
+            "expected :remove to be a list of feature ids, each an integer or a string, " <>
+              "got: #{inspect(ids)}"
+    end
+  end
+
+  defp feature_updates(updates) do
+    if is_list(updates) and Enum.all?(updates, &is_map/1) do
+      Enum.map(updates, &feature_update/1)
+    else
+      raise ArgumentError,
+            "expected :update to be a list of maps, each with the :id of a feature, " <>
+              "got: #{inspect(updates)}"
+    end
+  end
+
+  # MapLibre's GeoJSONFeatureDiff.
+  defp feature_update(update) do
+    case Map.keys(update) -- @feature_update_keys do
+      [] ->
+        :ok
+
+      unknown ->
+        raise ArgumentError,
+              "unknown keys #{inspect(unknown)} in an :update, expected any of " <>
+                inspect(@feature_update_keys)
+    end
+
+    unless feature_id?(update[:id]) do
+      raise ArgumentError,
+            "expected each :update to have an :id, an integer or a string, got: #{inspect(update)}"
+    end
+
+    %{"id" => update.id}
+    |> put_value("newGeometry", geometry(update[:new_geometry]))
+    |> put_list("removeProperties", property_names(update[:remove_properties]))
+    |> put_list("addOrUpdateProperties", properties(update[:add_or_update_properties]))
+    |> put_flag(
+      "removeAllProperties",
+      flag(Map.get(update, :remove_all_properties, false), ":remove_all_properties")
+    )
+  end
+
+  defp geometry(nil), do: nil
+  defp geometry(geometry) when is_map(geometry), do: geometry
+
+  defp geometry(geometry) do
+    raise ArgumentError,
+          "expected :new_geometry to be a GeoJSON geometry, a map, got: #{inspect(geometry)}"
+  end
+
+  defp property_names(nil), do: []
+
+  defp property_names(names) when is_list(names) do
+    if Enum.all?(names, &(is_binary(&1) or is_atom(&1))) do
+      Enum.map(names, &to_string/1)
+    else
+      invalid_property_names(names)
+    end
+  end
+
+  defp property_names(names), do: invalid_property_names(names)
+
+  defp invalid_property_names(names) do
+    raise ArgumentError,
+          "expected :remove_properties to be a list of property names, atoms or strings, " <>
+            "got: #{inspect(names)}"
+  end
+
+  # Sorted by name, so the same map always sends the same list.
+  defp properties(nil), do: []
+
+  defp properties(properties) when is_map(properties) do
+    properties
+    |> Enum.map(fn {name, value} -> %{"key" => to_string(name), "value" => value} end)
+    |> Enum.sort_by(& &1["key"])
+  end
+
+  defp properties(properties) do
+    raise ArgumentError,
+          "expected :add_or_update_properties to be a map of property names to values, " <>
+            "got: #{inspect(properties)}"
+  end
+
+  defp feature_id?(id), do: is_integer(id) or is_binary(id)
+
+  defp flag(value, _name) when is_boolean(value), do: value
+
+  defp flag(value, name) do
+    raise ArgumentError, "expected #{name} to be true or false, got: #{inspect(value)}"
+  end
+
+  defp put_flag(map, key, true), do: Map.put(map, key, true)
+  defp put_flag(map, _key, false), do: map
+
+  defp put_list(map, _key, []), do: map
+  defp put_list(map, key, list), do: Map.put(map, key, list)
+
+  defp put_value(map, _key, nil), do: map
+  defp put_value(map, key, value), do: Map.put(map, key, value)
 
   @doc """
   Reads the points a cluster holds, and dispatches them to an action.

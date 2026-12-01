@@ -691,6 +691,99 @@ defmodule HoloMap.APITest do
     end
   end
 
+  describe "update_geojson/3" do
+    @point %{type: "Point", coordinates: [-70.1, 19.2]}
+
+    test "sends the source and the diff as MapLibre's updateData takes it" do
+      feature = %{type: "Feature", id: 9, properties: %{}, geometry: @point}
+
+      assert API.__update_geojson__("fleet",
+               add: [feature],
+               update: [
+                 %{id: 7, new_geometry: @point},
+                 %{
+                   id: "bus-2",
+                   add_or_update_properties: %{:speed => 12, "heading" => 90},
+                   remove_properties: [:delay, "note"]
+                 },
+                 %{id: 8, remove_all_properties: true}
+               ],
+               remove: [3, "bus-1"]
+             ) ==
+               [
+                 "fleet",
+                 %{
+                   "add" => [feature],
+                   "update" => [
+                     %{"id" => 7, "newGeometry" => @point},
+                     %{
+                       "id" => "bus-2",
+                       "addOrUpdateProperties" => [
+                         %{"key" => "heading", "value" => 90},
+                         %{"key" => "speed", "value" => 12}
+                       ],
+                       "removeProperties" => ["delay", "note"]
+                     },
+                     %{"id" => 8, "removeAllProperties" => true}
+                   ],
+                   "remove" => [3, "bus-1"]
+                 }
+               ]
+
+      assert API.__update_geojson__("fleet", remove_all: true, add: [feature]) ==
+               ["fleet", %{"removeAll" => true, "add" => [feature]}]
+
+      assert API.__update_geojson__("fleet", []) == ["fleet", %{}]
+      assert API.update_geojson("explorer", "fleet", remove: [3]) == :ok
+    end
+
+    test "refuses options it does not know, and lists or flags of the wrong kind" do
+      assert_raise ArgumentError, ~r/unknown keys \[:replace\]/, fn ->
+        API.__update_geojson__("fleet", replace: [])
+      end
+
+      assert_raise ArgumentError, ~r/expected the diff to be a keyword list/, fn ->
+        API.__update_geojson__("fleet", %{remove: [3]})
+      end
+
+      assert_raise ArgumentError, ~r/expected :add to be a list of GeoJSON features/, fn ->
+        API.__update_geojson__("fleet", add: [[1, 2]])
+      end
+
+      assert_raise ArgumentError, ~r/expected :remove to be a list of feature ids/, fn ->
+        API.__update_geojson__("fleet", remove: [3.5])
+      end
+
+      assert_raise ArgumentError, ~r/expected :remove_all to be true or false/, fn ->
+        API.__update_geojson__("fleet", remove_all: "yes")
+      end
+
+      assert_raise ArgumentError, ~r/expected the source id to be a string/, fn ->
+        API.update_geojson("explorer", :fleet, remove: [3])
+      end
+    end
+
+    test "refuses an update without an id, with keys it does not know, or of the wrong kind" do
+      for {update, message} <- [
+            {%{new_geometry: @point}, ~r/expected each :update to have an :id/},
+            {%{id: 1.5}, ~r/expected each :update to have an :id/},
+            {%{id: 1, geometry: @point}, ~r/unknown keys \[:geometry\] in an :update/},
+            {%{id: 1, new_geometry: [1, 2]}, ~r/expected :new_geometry to be a GeoJSON geometry/},
+            {%{id: 1, add_or_update_properties: [a: 1]},
+             ~r/expected :add_or_update_properties to be a map/},
+            {%{id: 1, remove_properties: "a"},
+             ~r/expected :remove_properties to be a list of property names/},
+            {%{id: 1, remove_all_properties: 1},
+             ~r/expected :remove_all_properties to be true or false/},
+            {[id: 1], ~r/expected :update to be a list of maps/}
+          ] do
+        assert_raise ArgumentError, message, fn ->
+          API.__update_geojson__("fleet", update: [update])
+        end
+      end
+    end
+  end
+
   describe "trigger_geolocate/1" do
     # The browser runtime finds the map's geolocate control and triggers it
     # (see test/js/controls.test.mjs).

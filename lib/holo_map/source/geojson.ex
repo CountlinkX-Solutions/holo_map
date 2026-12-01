@@ -119,6 +119,11 @@ defmodule HoloMap.Source.GeoJSON do
   through a style change, a style built from scratch and a lost WebGL
   context.
 
+  An application that already knows which features changed can send them
+  itself with `HoloMap.API.update_geojson/3`, which leaves `data` as it was,
+  with or without `incremental`. The source keeps that change until `data`
+  changes, and then holds exactly the new `data`.
+
   ## Feature state
 
   `HoloMap.API.set_feature_state/3` needs every feature to have an id. GeoJSON

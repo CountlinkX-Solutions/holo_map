@@ -335,3 +335,220 @@ describe("an incremental GeoJSON source through a style change", () => {
     assert.deepEqual(dataOf(handle.map), MOVED);
   });
 });
+
+// HoloMap.API.update_geojson/3 sends ["fleet", diff], diff as MapLibre's
+// updateData takes it.
+describe("HoloMap.API.update_geojson/3", () => {
+  const MOVE_TWO = { update: [{ id: 2, newGeometry: { type: "Point", coordinates: [5, 5] } }] };
+  const ADD_FOUR = { add: [vehicle(4, [3, 3])] };
+
+  // FLEET with vehicle 2 at [5, 5] and vehicle 4 added: what the source holds
+  // once MOVE_TWO and ADD_FOUR have landed.
+  const CHANGED = collection(vehicle(1, [0, 0]), vehicle(2, [5, 5]), vehicle(3, [2, 2]), vehicle(4, [3, 3]));
+
+  async function update(handle, diff) {
+    invoke(handle.cid, "updateGeoJSON", ["fleet", diff]);
+    await settle();
+  }
+
+  test("hands the diff to updateData, leaving the declared data alone", async () => {
+    const handle = fleetMap({ incremental: false });
+
+    await update(handle, MOVE_TWO);
+    await update(handle, ADD_FOUR);
+    handle.map.getSource("fleet").applyUpdates();
+
+    assert.deepEqual(handle.map.callsTo("updateData"), [
+      ["fleet", MOVE_TWO],
+      ["fleet", ADD_FOUR],
+    ]);
+    assert.deepEqual(handle.map.callsTo("setData"), []);
+    assert.deepEqual(dataOf(handle.map), CHANGED);
+    assert.deepEqual(logged.warnings, []);
+  });
+
+  test("knows a feature by the property promote_id names", async () => {
+    const tagged = (vid, coordinates) => ({
+      type: "Feature",
+      properties: { vid },
+      geometry: { type: "Point", coordinates },
+    });
+    const handle = fleetMap({ data: collection(tagged("a", [0, 0])), promoteId: "vid" });
+    const diff = { add: [tagged("b", [1, 1])], remove: ["a"] };
+
+    await update(handle, diff);
+
+    assert.deepEqual(handle.map.callsTo("updateData"), [["fleet", diff]]);
+    assert.deepEqual(logged.warnings, []);
+  });
+
+  test("waits for the style, as the other calls do", async () => {
+    const handle = mountMap({ defs: [fleetSource(), DOTS] });
+
+    await update(handle, MOVE_TWO);
+
+    assert.deepEqual(handle.map.callsTo("updateData"), []);
+
+    handle.map.loadStyle();
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("updateData"), [["fleet", MOVE_TWO]]);
+  });
+
+  // The declared data wins: the diff goes from what the source holds,
+  // the call's changes included, to the new data.
+  test("gives way to the next data change, which an incremental source sends as a diff from what it holds", async () => {
+    const handle = fleetMap();
+    const declared = collection(vehicle(1, [0, 0]), vehicle(2, [1, 1]), vehicle(3, [7, 7]));
+
+    await update(handle, MOVE_TWO);
+    await update(handle, ADD_FOUR);
+    handle.map.calls.length = 0;
+    await render(handle, declared);
+
+    assert.deepEqual(handle.map.callsTo("updateData"), [
+      [
+        "fleet",
+        {
+          remove: [4],
+          update: [
+            { id: 2, newGeometry: { type: "Point", coordinates: [1, 1] } },
+            { id: 3, newGeometry: { type: "Point", coordinates: [7, 7] } },
+          ],
+        },
+      ],
+    ]);
+
+    handle.map.getSource("fleet").applyUpdates();
+
+    assert.deepEqual(dataOf(handle.map), declared);
+
+    // From there on, the declared data is what the source holds.
+    handle.map.calls.length = 0;
+    await render(handle, FLEET);
+
+    assert.deepEqual(handle.map.callsTo("updateData"), [
+      ["fleet", { update: [{ id: 3, newGeometry: { type: "Point", coordinates: [2, 2] } }] }],
+    ]);
+  });
+
+  test("gives way to the next data change, which a source without incremental sets whole", async () => {
+    const handle = fleetMap({ incremental: false });
+    const declared = collection(vehicle(1, [0, 0]));
+
+    await update(handle, ADD_FOUR);
+    await render(handle, declared, { incremental: false });
+    handle.map.getSource("fleet").applyUpdates();
+
+    assert.deepEqual(handle.map.callsTo("setData"), [["fleet", declared]]);
+    assert.deepEqual(dataOf(handle.map), declared);
+
+    // A style built from scratch adds the declared data.
+    handle.map.calls.length = 0;
+    invoke(handle.cid, "setStyle", [DARK, { diff: false }]);
+    handle.map.loadStyle(BASEMAP);
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("addSource"), [["fleet", { type: "geojson", data: declared }]]);
+  });
+
+  test("keeps the change through a render that leaves the data, and a source rebuilt for another prop", async () => {
+    const handle = fleetMap();
+
+    await update(handle, MOVE_TWO);
+    await update(handle, ADD_FOUR);
+    handle.map.getSource("fleet").applyUpdates();
+    handle.map.calls.length = 0;
+
+    await render(handle, FLEET, { cluster: true });
+
+    assert.deepEqual(sequence(handle.map, ["setData", "updateData", ...REBUILD]), []);
+    assert.deepEqual(dataOf(handle.map), CHANGED);
+
+    await render(handle, FLEET, { cluster: true, buffer: 64 });
+
+    assert.deepEqual(sequence(handle.map, REBUILD), [
+      ["removeLayer", "dots"],
+      ["removeSource", "fleet"],
+      ["addSource", "fleet"],
+      ["addLayer", "dots"],
+    ]);
+    assert.deepEqual(dataOf(handle.map), CHANGED);
+  });
+
+  test("keeps the change through a style MapLibre diffs and one built from scratch", async () => {
+    const handle = fleetMap();
+    const source = handle.map.getSource("fleet");
+
+    await update(handle, MOVE_TWO);
+    await update(handle, ADD_FOUR);
+    invoke(handle.cid, "setStyle", [DARK, { diff: true }]);
+    handle.map.loadStyle(BASEMAP);
+    await settle();
+    source.applyUpdates();
+
+    assert.equal(handle.map.getSource("fleet"), source);
+    assert.deepEqual(dataOf(handle.map), CHANGED);
+
+    handle.map.calls.length = 0;
+    invoke(handle.cid, "setStyle", [DARK, { diff: false }]);
+    handle.map.loadStyle(BASEMAP);
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("addSource"), [["fleet", { type: "geojson", data: CHANGED }]]);
+    assert.deepEqual(dataOf(handle.map), CHANGED);
+  });
+
+  test("sets the change again on a source MapLibre builds again from a snapshot taken with it in flight", async () => {
+    const handle = fleetMap();
+
+    await update(handle, MOVE_TWO);
+    await update(handle, ADD_FOUR);
+    handle.map.calls.length = 0;
+    handle.map.loseContext();
+    handle.map.restoreContext();
+    handle.map.loadStyle();
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("setData"), [["fleet", CHANGED]]);
+    assert.deepEqual(dataOf(handle.map), CHANGED);
+  });
+
+  test("changes nothing, with a warning, where MapLibre could not apply the diff", async () => {
+    const unnamed = collection(vehicle(1, [0, 0]), anonymous([1, 1]));
+    const cases = [
+      [{}, "lake", MOVE_TWO, /has no HoloMap.Source.GeoJSON "lake"/],
+      [{ data: "https://tiles.test/fleet.geojson" }, "fleet", MOVE_TWO, /not a FeatureCollection given inline/],
+      [{ generateId: true }, "fleet", MOVE_TWO, /generate_id/],
+      [{ data: unnamed }, "fleet", MOVE_TWO, /without an id or with an id another feature has/],
+      [{}, "fleet", { add: [anonymous([4, 4])] }, /adds a feature without an id/],
+      [{}, "fleet", { remove: [null] }, /names a feature by something other than an id/],
+    ];
+
+    for (const [spec, id, diff, warning] of cases) {
+      const handle = fleetMap(spec);
+
+      invoke(handle.cid, "updateGeoJSON", [id, diff]);
+      await settle();
+
+      assert.deepEqual(handle.map.callsTo("updateData"), [], `${warning}`);
+      assert.equal(logged.warnings.length, 1, `${warning}`);
+      assert.match(logged.warnings[0], warning);
+      assert.match(logged.warnings[0], /update_geojson\/3 changes nothing/);
+      logged.warnings.length = 0;
+    }
+  });
+
+  test("leaves a source the style took over to the style, with a warning", async () => {
+    const handle = mountMap({ defs: [fleetSource(), DOTS] });
+    handle.map.loadStyle({ sources: { fleet: { type: "geojson", data: FLEET } } });
+    await settle();
+    logged.warnings.length = 0;
+
+    await update(handle, MOVE_TWO);
+
+    assert.deepEqual(handle.map.callsTo("updateData"), []);
+    assert.equal(logged.warnings.length, 1);
+    assert.match(logged.warnings[0], /has no HoloMap.Source.GeoJSON "fleet"/);
+  });
+});
