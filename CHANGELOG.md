@@ -252,6 +252,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   attribution, which the Imperative API guide's new section, Exporting the
   view, says to add where the image is used. A value either function does
   not take raises `ArgumentError`.
+- The demo's vector page downloads its view as a PNG, exports it as a JPEG
+  data URL, shown with the tiles' credit, and asks again with a 1 kB cap.
+  The browser suite checks that the PNG has the canvas's size and the live
+  frame's pixels, in Chromium and, when Playwright's Firefox is installed,
+  in Firefox, that the JPEG stays within its cap and holds the frame, and
+  that the capped export is answered with an error.
 
 ### Changed
 

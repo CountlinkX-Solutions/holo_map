@@ -95,7 +95,11 @@ taking no focus; a marker's popup opened, with focus, and closed through
 `popup_open`, a click on the pin still opening it in between; on the vector
 page, `show_tile_boundaries` and `show_collision_boxes` switched from a
 button, the tile boundaries' red read back from the canvas as they come and
-go, with the map not rebuilt; a
+go, with the map not rebuilt; then `download_image/2` saving
+`vector-map.png`, a PNG of the canvas's size whose pixel over Germany must
+match the live frame's, read in a `render` event, `export_image/2` answering
+with a JPEG data URL within its `max_bytes` that holds the same pixel, and an
+export over a 1 kB cap answered with an error and nothing sent; a
 cluster radius change made in place with `setClusterOptions`, the source and
 its three layers kept as the same objects, then a mouse click on a cluster,
 which `expand_cluster_on_click` must ease to the zoom and point MapLibre's
@@ -183,7 +187,9 @@ requests MapLibre's worker makes, and a new key on MapLibre's next request;
 teardown releasing the WebGL context; and, in a
 Chromium started without WebGL, a map MapLibre cannot build reporting it
 through `on_error`, each of two maps on a page reporting its own failure, and
-nothing thrown uncaught.
+nothing thrown uncaught; and, when Playwright's Firefox is installed, the
+same `download_image/2` check in Firefox, which the suite reports as skipped
+otherwise (`npx playwright install firefox` installs it).
 
 `layers.mjs` asks whether every declared layer actually draws something. It
 exists because of a bug the other suites could not see: a filter naming a

@@ -1,4 +1,5 @@
-import { chromium } from "playwright";
+import { readFileSync } from "node:fs";
+import { chromium, firefox } from "playwright";
 
 const BASE = process.env.HOLO_MAP_DEMO_URL || "http://localhost:4000";
 const results = [];
@@ -781,6 +782,103 @@ await step("debug views: tile boundaries and collision boxes switch live", async
   record("debug views: the map was not rebuilt", sameCanvas === true, String(sameCanvas));
   record("debug views: nothing errored", consoleErrors.length === errorsBefore,
     consoleErrors.slice(errorsBefore, errorsBefore + 2).join(" | "));
+});
+
+// --- vector page: the view as an image --------------------------------------
+// download_image/2 saves the next frame MapLibre draws as a file, and
+// export_image/2 hands it to an action as a data URL, measured against its
+// cap in the browser. MapLibre's canvas keeps a frame only until the browser
+// shows it, so an image read at the wrong time is blank: each image's pixel
+// over Germany must match the live frame's, read in a `render` event, and be
+// opaque.
+const GERMANY = [10.0, 48.0];
+const livePixel = (target, cid, lngLat) => target.evaluate(({ cid, lngLat }) => new Promise((resolve) => {
+  const map = window.HoloMap.map(cid);
+  map.once("render", () => {
+    const canvas = map.getCanvas();
+    const ratio = canvas.width / canvas.clientWidth;
+    const point = map.project(lngLat);
+    const copy = document.createElement("canvas");
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    const context = copy.getContext("2d");
+    context.drawImage(canvas, 0, 0);
+    const x = Math.round(point.x * ratio);
+    const y = Math.round(point.y * ratio);
+    resolve({ at: [x, y], size: [canvas.width, canvas.height], rgba: Array.from(context.getImageData(x, y, 1, 1).data) });
+  });
+  map.triggerRepaint();
+}), { cid, lngLat });
+
+const imagePixel = (target, url, [x, y]) => target.evaluate(async ({ url, x, y }) => {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  const copy = document.createElement("canvas");
+  copy.width = image.width;
+  copy.height = image.height;
+  const context = copy.getContext("2d");
+  context.drawImage(image, 0, 0);
+  return { size: [image.width, image.height], rgba: Array.from(context.getImageData(x, y, 1, 1).data) };
+}, { url, x, y });
+
+const sameColour = (a, b, tolerance) => a.every((value, at) => Math.abs(value - b[at]) <= tolerance);
+
+// Clicks the page's Download PNG button and checks the file the browser
+// saved: a PNG of the canvas's size whose pixel over Germany is the live
+// frame's. `label` names the browser.
+async function checkDownload(target, label) {
+  const live = await livePixel(target, "vector", GERMANY);
+  const [download] = await Promise.all([
+    target.waitForEvent("download", { timeout: 15000 }),
+    target.getByRole("button", { name: "Download PNG", exact: true }).click(),
+  ]);
+  const bytes = readFileSync(await download.path());
+  const png = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  const size = [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
+  const saved = await imagePixel(target, `data:image/png;base64,${bytes.toString("base64")}`, live.at);
+
+  record(`download_image (${label}): the browser saved vector-map.png, a PNG of the canvas's size`,
+    download.suggestedFilename() === "vector-map.png" && png &&
+      JSON.stringify(size) === JSON.stringify(live.size),
+    `${download.suggestedFilename()}, png ${png}, ${size.join("x")} for a ${live.size.join("x")} canvas`);
+  record(`download_image (${label}): the file holds the frame, opaque, as the live map draws it`,
+    saved.rgba[3] === 255 && sameColour(saved.rgba, live.rgba, 8),
+    `file ${saved.rgba} live ${live.rgba}`);
+}
+
+await step("export: download_image saves the view as a PNG", () => checkDownload(page, "Chromium"));
+
+await step("export: export_image answers with a bounded JPEG data URL", async () => {
+  const live = await livePixel(page, "vector", GERMANY);
+  await page.getByRole("button", { name: "Export JPEG", exact: true }).click();
+  await page.waitForFunction(
+    () => document.querySelector(".snapshot img")?.getAttribute("src")?.startsWith("data:image/jpeg;base64,"),
+    null, { timeout: 15000 });
+  const url = await page.locator(".snapshot img").getAttribute("src");
+  const status = await page.locator(".export-status").innerText();
+  const image = await imagePixel(page, url, live.at);
+
+  record("export: the action received a JPEG data URL within its max_bytes",
+    url.length <= 2_000_000 && status.startsWith(`image/jpeg, ${live.size[0]}×${live.size[1]} px, ${url.length} bytes`),
+    `${status} (data URL ${url.length} bytes)`);
+  record("export: the exported image holds the frame as the live map draws it",
+    JSON.stringify(image.size) === JSON.stringify(live.size) && sameColour(image.rgba, live.rgba, 20),
+    `image ${image.rgba} live ${live.rgba}`);
+});
+
+await step("export: an image over max_bytes is answered with an error, and not sent", async () => {
+  const before = await page.locator(".snapshot img").getAttribute("src");
+  await page.getByRole("button", { name: "Export with a 1 kB cap", exact: true }).click();
+  await page.waitForFunction(
+    () => document.querySelector(".export-status")?.textContent.startsWith("Not exported"),
+    null, { timeout: 15000 });
+  const status = await page.locator(".export-status").innerText();
+  const after = await page.locator(".snapshot img").getAttribute("src");
+
+  record("export: the action received an error naming the size and the cap",
+    /is \d+ bytes as a data URL, more than max_bytes, 1000, so it was not sent/.test(status), status);
+  record("export: the image shown is still the one exported before", after === before);
 });
 
 // --- clustering: a cluster radius change made in place ----------------------
@@ -2214,6 +2312,33 @@ record("no WebGL: each of two maps on a page reported its own failure",
   reported.length === 2, reported.join(", ") || "none");
 record("no WebGL: nothing was thrown uncaught", uncaught.length === 0, uncaught.slice(0, 1).join(""));
 await noWebGL.close();
+
+// --- Firefox: download_image saves the view as a PNG -------------------------
+// The same check in Firefox, when Playwright's Firefox is installed. Without
+// it, the check is skipped and says so, rather than failing the suite.
+let gecko = null;
+
+try {
+  gecko = await firefox.launch();
+} catch (error) {
+  console.log(`SKIP  download_image (Firefox): Playwright's Firefox is not installed — ${String(error.message).split("\n")[0]}`);
+}
+
+if (gecko) {
+  const fox = await gecko.newPage({ viewport: { width: 1280, height: 900 } });
+  const foxErrors = [];
+  fox.on("pageerror", (e) => foxErrors.push(e.message.slice(0, 120)));
+
+  await step("download_image (Firefox): the vector page", async () => {
+    await fox.goto(`${BASE}/vector`, { waitUntil: "domcontentloaded" });
+    await fox.waitForFunction(() => window.HoloMap?.map?.("vector")?.loaded(), null, { timeout: 30000 });
+    await checkDownload(fox, "Firefox");
+  });
+
+  record("download_image (Firefox): nothing was thrown uncaught", foxErrors.length === 0,
+    foxErrors.slice(0, 1).join(""));
+  await gecko.close();
+}
 
 console.log(results.join("\n"));
 console.log(`\n${results.length - failures}/${results.length} checks passed`);
