@@ -202,6 +202,19 @@ describe("an incremental GeoJSON source", () => {
     assert.match(logged.warnings[0], /setData/);
   });
 
+  // From data it holds by id, as from data that lacks them.
+  test("sets data with a shared id whole after data it could diff, warning once", async () => {
+    const handle = fleetMap();
+    const shared = collection(vehicle(1, [0, 0]), vehicle(2, [1, 1]), vehicle(2, [5, 5]));
+
+    await render(handle, shared);
+
+    assert.deepEqual(handle.map.callsTo("setData"), [["fleet", shared]]);
+    assert.deepEqual(handle.map.callsTo("updateData"), []);
+    assert.equal(logged.warnings.length, 1);
+    assert.match(logged.warnings[0], /without an id or with an id another feature has/);
+  });
+
   // generateId numbers the features in the worker, so an id in the data
   // names no feature there.
   test("sets the data whole with generate_id, warning once", async () => {
@@ -497,6 +510,63 @@ describe("HoloMap.API.update_geojson/3", () => {
 
     assert.deepEqual(handle.map.callsTo("addSource"), [["fleet", { type: "geojson", data: CHANGED }]]);
     assert.deepEqual(dataOf(handle.map), CHANGED);
+  });
+
+  // What the runtime keeps of the call is what MapLibre's source holds:
+  // the geometry and the properties each update sets or takes away.
+  test("keeps the properties an update sets and takes away, for the source added again and the next diff", async () => {
+    const handle = fleetMap();
+    const restyled = collection(
+      vehicle(1, [0, 0], { speed: 4 }),
+      vehicle(2, [5, 5], { name: "vehicle 2", speed: 9 }),
+      vehicle(3, [2, 2], {}),
+    );
+
+    await update(handle, {
+      update: [
+        { id: 1, removeAllProperties: true, addOrUpdateProperties: [{ key: "speed", value: 4 }] },
+        {
+          id: 2,
+          newGeometry: { type: "Point", coordinates: [5, 5] },
+          addOrUpdateProperties: [{ key: "speed", value: 9 }],
+        },
+        { id: 3, removeProperties: ["name"] },
+      ],
+    });
+    handle.map.calls.length = 0;
+    invoke(handle.cid, "setStyle", [DARK, { diff: false }]);
+    handle.map.loadStyle(BASEMAP);
+    await settle();
+
+    assert.deepEqual(handle.map.callsTo("addSource"), [["fleet", { type: "geojson", data: restyled }]]);
+
+    handle.map.calls.length = 0;
+    await render(handle, collection(vehicle(1, [0, 0]), vehicle(2, [1, 1]), vehicle(3, [7, 7])));
+
+    assert.deepEqual(handle.map.callsTo("updateData"), [
+      [
+        "fleet",
+        {
+          update: [
+            {
+              id: 1,
+              removeProperties: ["speed"],
+              addOrUpdateProperties: [{ key: "name", value: "vehicle 1" }],
+            },
+            {
+              id: 2,
+              newGeometry: { type: "Point", coordinates: [1, 1] },
+              removeProperties: ["speed"],
+            },
+            {
+              id: 3,
+              newGeometry: { type: "Point", coordinates: [7, 7] },
+              addOrUpdateProperties: [{ key: "name", value: "vehicle 3" }],
+            },
+          ],
+        },
+      ],
+    ]);
   });
 
   test("sets the change again on a source MapLibre builds again from a snapshot taken with it in flight", async () => {
