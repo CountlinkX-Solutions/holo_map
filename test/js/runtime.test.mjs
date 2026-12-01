@@ -1494,6 +1494,123 @@ describe("update", () => {
     assert.deepEqual(dispatched, []);
   });
 
+  // MapLibre's setPadding sets the padding the popup keeps from the map's
+  // edges as it picks its anchor, and takes nothing for none.
+  test("sets a popup's padding in place as it changes", async () => {
+    const spec = { lngLat: [0, 0], html: "<p>Hi</p>" };
+    const handle = mountMap({ defs: [{ ...INFO, spec: { ...spec, padding: { top: 8 } } }] });
+    const [popup] = handle.map.popups;
+    dispatched.length = 0;
+
+    assert.deepEqual(popup.options.padding, { top: 8 });
+
+    handle.setSpec("info", { ...spec, padding: { left: 24, right: 24 } });
+    await settle();
+
+    assert.deepEqual([...handle.map.popups], [popup]);
+    assert.deepEqual(popup.options.padding, { left: 24, right: 24 });
+
+    handle.setSpec("info", spec);
+    await settle();
+
+    assert.deepEqual([...handle.map.popups], [popup]);
+    assert.equal(popup.options.padding, undefined);
+    assert.equal(popup.focusMoves, 1);
+    assert.deepEqual(dispatched, []);
+  });
+
+  // MapLibre has no setter for locationOccludedOpacity, the opacity of a
+  // popup whose coordinate is behind the globe.
+  test("replaces an open popup whose location_occluded_opacity changes, reporting no close or open", async () => {
+    const handle = mountMap({ defs: [INFO] });
+    const [before] = handle.map.popups;
+    dispatched.length = 0;
+
+    handle.setSpec("info", { ...INFO.spec, locationOccludedOpacity: 0.3 });
+    await settle();
+
+    const [after] = handle.map.popups;
+    assert.notEqual(after, before);
+    assert.ok(after.isOpen());
+    assert.equal(after.options.locationOccludedOpacity, 0.3);
+    assert.equal(after.focusMoves, 0);
+    assert.deepEqual(dispatched, []);
+  });
+
+  // trackPointer() makes a popup follow the pointer in place of its
+  // coordinate, and setLngLat() anchors it again, each in place (trackPointer
+  // and setLngLat in src/ui/popup.ts).
+  describe("a popup that follows the pointer", () => {
+    const HOVER = { trackPointer: true, html: "<p>Hover</p>" };
+    const trackPointerCalls = (popup) => popup.calls.filter(([name]) => name === "trackPointer");
+
+    test("follows the pointer, and hands MapLibre no trackPointer option", () => {
+      const handle = mountMap({ defs: [{ kind: "popup", key: "hover", spec: HOVER }] });
+      const [popup] = handle.map.popups;
+
+      assert.ok(popup.isOpen());
+      assert.equal(popup.tracking, true);
+      assert.equal(popup.html, "<p>Hover</p>");
+      assert.deepEqual(popup.options, {});
+      assert.ok(handle.map.getCanvasContainer().classList.contains("maplibregl-track-pointer"));
+    });
+
+    test("goes on following it through changes to its content and coordinate", async () => {
+      const handle = mountMap({ defs: [{ kind: "popup", key: "hover", spec: HOVER }] });
+      const [popup] = handle.map.popups;
+
+      handle.setSpec("hover", {
+        ...HOVER,
+        lngLat: [3, 4],
+        html: "<p>Moved</p>",
+        padding: { top: 8 },
+      });
+      await settle();
+
+      assert.deepEqual([...handle.map.popups], [popup]);
+      assert.equal(popup.tracking, true);
+      assert.equal(popup.html, "<p>Moved</p>");
+      assert.equal(trackPointerCalls(popup).length, 1);
+    });
+
+    test("goes to its coordinate without track_pointer, and back to the pointer with it, in place", async () => {
+      const handle = mountMap({ defs: [{ kind: "popup", key: "hover", spec: HOVER }] });
+      const [popup] = handle.map.popups;
+
+      handle.setSpec("hover", { lngLat: [3, 4], html: "<p>Hover</p>" });
+      await settle();
+
+      assert.deepEqual([...handle.map.popups], [popup]);
+      assert.equal(popup.tracking, false);
+      assert.deepEqual(popup.lngLat, [3, 4]);
+
+      handle.setSpec("hover", { ...HOVER, lngLat: [3, 4] });
+      await settle();
+
+      assert.deepEqual([...handle.map.popups], [popup]);
+      assert.equal(popup.tracking, true);
+      assert.equal(trackPointerCalls(popup).length, 2);
+      assert.equal(popup.focusMoves, 1);
+    });
+
+    test("built again for new options, follows the pointer still, and leaves focus where it is", async () => {
+      const handle = mountMap({ defs: [{ ...INFO, key: "info", spec: HOVER }] });
+      const [before] = handle.map.popups;
+      dispatched.length = 0;
+
+      handle.setSpec("info", { ...HOVER, closeOnClick: false, closeButton: false });
+      await settle();
+
+      const [after] = handle.map.popups;
+      assert.notEqual(after, before);
+      assert.ok(after.isOpen());
+      assert.equal(after.tracking, true);
+      assert.equal(after.focusMoves, 0);
+      assert.deepEqual(after.options, { closeOnClick: false, closeButton: false });
+      assert.deepEqual(dispatched, []);
+    });
+  });
+
   // setHTML rebuilds the content, so a popup following a moving feature would
   // lose its scroll position and take focus back on every move.
   test("rewrites an open popup's content only when its content changes", async () => {

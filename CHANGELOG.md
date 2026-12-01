@@ -178,6 +178,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   URL or whose features lack ids, and a diff that adds a feature without an
   id change nothing and log a console warning. A diff of the wrong shape
   raises `ArgumentError`.
+- `HoloMap.Popup`'s `track_pointer`, which makes the popup follow the
+  pointer over the map with MapLibre's `trackPointer()`, in place of
+  `lng_lat`, which it then does not need. It switches either way in place,
+  and a popup built again for new options goes on following the pointer.
+  Also `padding`, the pixels MapLibre keeps between the popup and the map's
+  edges as it picks the side the popup opens on, set in place with
+  `setPadding`, and `location_occluded_opacity`, the popup's opacity while
+  its coordinate is behind the globe, which builds the popup again, as
+  MapLibre has no setter for it. `HoloMap.Marker`'s `popup_options` take
+  both. A `padding` that is not a map of `:top`, `:bottom`, `:left` and
+  `:right` to numbers raises `ArgumentError`, and so does a `HoloMap.Popup`
+  with neither `lng_lat` nor `track_pointer`.
 
 ### Changed
 

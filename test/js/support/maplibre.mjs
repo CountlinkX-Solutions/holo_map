@@ -3575,11 +3575,40 @@ export class Popup extends Evented {
     // How many times MapLibre moved keyboard focus into the popup (see
     // focusFirstElement).
     this.focusMoves = 0;
+    // Whether the popup follows the pointer rather than its coordinate.
+    this.tracking = false;
   }
 
+  // Anchors the popup to a coordinate, and stops it following the pointer
+  // (setLngLat in src/ui/popup.ts).
   setLngLat(lngLat) {
     this.lngLat = lngLat;
+    this.tracking = false;
+    this.markTracking();
     return this;
+  }
+
+  // Makes the popup follow the pointer instead of its coordinate, which it
+  // keeps (trackPointer in src/ui/popup.ts).
+  trackPointer() {
+    this.calls.push(["trackPointer"]);
+    this.tracking = true;
+    this.markTracking();
+    return this;
+  }
+
+  // MapLibre puts `maplibregl-track-pointer` on the canvas container while a
+  // popup that follows the pointer is open, and takes it off when the popup
+  // stops following it or closes.
+  markTracking() {
+    if (this.map) {
+      this.map.getCanvasContainer().classList.toggle("maplibregl-track-pointer", this.tracking);
+    }
+  }
+
+  // Returns nothing in MapLibre, unlike most setters.
+  setPadding(padding) {
+    this.options.padding = padding;
   }
 
   // MapLibre replaces the content node's children, which loses whatever the
@@ -3645,6 +3674,7 @@ export class Popup extends Evented {
     // container, so two spaces in a row reach classList as an empty name.
     const names = this.options.className ? this.options.className.split(" ") : [];
     this.classes = new Set(names.map(classToken));
+    this.markTracking();
     this.focusFirstElement();
     this.fire("open");
     return this;
@@ -3658,6 +3688,7 @@ export class Popup extends Evented {
   remove() {
     if (this.map) {
       ["click", "move", "remove"].forEach((type) => this.map.off(type, this.onClose));
+      this.map.getCanvasContainer().classList.remove("maplibregl-track-pointer");
       this.map.popups.delete(this);
       this.map = null;
       this.classes = null;

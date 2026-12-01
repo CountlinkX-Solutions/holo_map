@@ -1824,6 +1824,47 @@ describe("the fake's popup focus", () => {
   });
 });
 
+// A popup follows the pointer from trackPointer() until setLngLat() anchors it
+// to a coordinate again, each replacing the other (trackPointer and setLngLat
+// in src/ui/popup.ts). While a popup that follows the pointer is open, the
+// canvas container carries `maplibregl-track-pointer`, which MapLibre's
+// stylesheet uses to show the popup only while the pointer is over the map.
+// setPadding writes the popup's padding option and returns nothing.
+describe("the fake's popup position", () => {
+  test("follows the pointer from trackPointer() until setLngLat()", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const popup = new maplibre.Popup();
+    const tracking = () => map.getCanvasContainer().classList.contains("maplibregl-track-pointer");
+
+    assert.equal(popup.trackPointer(), popup);
+    assert.equal(popup.tracking, true);
+
+    popup.addTo(map);
+    assert.equal(tracking(), true);
+
+    popup.setLngLat([1, 2]);
+    assert.equal(popup.tracking, false);
+    assert.deepEqual(popup.lngLat, [1, 2]);
+    assert.equal(tracking(), false);
+
+    popup.trackPointer();
+    assert.equal(tracking(), true);
+
+    popup.remove();
+    assert.equal(tracking(), false);
+  });
+
+  test("keeps the padding setPadding gives it in its options", () => {
+    const popup = new maplibre.Popup({ padding: { top: 4 } });
+
+    assert.equal(popup.setPadding({ left: 12 }), undefined);
+    assert.deepEqual(popup.options.padding, { left: 12 });
+
+    popup.setPadding(undefined);
+    assert.equal(popup.options.padding, undefined);
+  });
+});
+
 // setTerrain fires `terrain` with the terrain it was given, or null, whether
 // it puts terrain in place or takes it away, and a style that loads or a diff
 // that changes the terrain go through it (setTerrain in src/ui/map.ts, _load

@@ -24,7 +24,8 @@ defmodule HoloMap.Popup do
   | Prop | Type | Notes |
   | ---- | ---- | ----- |
   | `id` | string | **Required.** Identity across re-renders |
-  | `lng_lat` | `{lng, lat}` | **Required.** Where the popup points |
+  | `lng_lat` | `{lng, lat}` | **Required**, unless `track_pointer` is set. Where the popup points |
+  | `track_pointer` | boolean | Follow the pointer over the map in place of `lng_lat`. See [Following the pointer](#module-following-the-pointer) |
   | `html` | string | Content as an HTML string, inserted as markup, instead of slot content |
   | `text` | string | Content as plain text, never read as markup. Wins over `html` and slot content |
   | `close_button` | boolean | Show MapLibre's own close button |
@@ -36,6 +37,8 @@ defmodule HoloMap.Popup do
   | `max_width` | string | CSS max-width, default `"240px"` |
   | `focus_after_open` | boolean | Move keyboard focus into the popup |
   | `subpixel_positioning` | boolean | Position on fractional pixels |
+  | `padding` | map | Pixels to keep between the popup and the map's edges as MapLibre picks the side it opens on: any of `:top`, `:bottom`, `:left` and `:right`. Applies when `anchor` is not set |
+  | `location_occluded_opacity` | number or string | CSS opacity of the popup while its coordinate is behind the globe. Left out, the popup keeps its opacity |
 
 
   > #### `html` is inserted as markup {: .warning}
@@ -61,6 +64,28 @@ defmodule HoloMap.Popup do
   >
   > A value that only needs showing, such as a place name, is safer in
   > `text`. See the [Limitations guide](limitations.html#untrusted-content-in-popups).
+
+  ## Following the pointer
+
+  `track_pointer` makes the popup follow the pointer over the map, as
+  MapLibre's `trackPointer()` does, and `lng_lat` is then not needed. It suits
+  a hover readout:
+
+      {%if @hovered}
+        <HoloMap.Popup id="hover" track_pointer close_button={false}
+                       close_on_click={false} focus_after_open={false}>
+          {@hovered.name}
+        </HoloMap.Popup>
+      {/if}
+
+  MapLibre shows such a popup only while the pointer is over the map, from
+  its first move there, and hides it on a touch screen, which has no pointer
+  to follow. It closes the popup on a map click unless `close_on_click` is
+  `false`, and moves keyboard focus into it as it opens unless
+  `focus_after_open` is `false`, which is why both are set above. The popup
+  keeps following the pointer through changes to its other props. Set back
+  to `false` or `nil`, `track_pointer` anchors the popup to `lng_lat` again,
+  in place, and set again it follows the pointer from its next move.
 
   ## Text, HTML or slot content
 
@@ -124,8 +149,10 @@ defmodule HoloMap.Popup do
   `on_close` fires for every close MapLibre performs on its own. Neither fires
   when the application stops rendering the popup, since that close already
   comes from its own state, nor when a change to `anchor`, `close_button`,
-  `close_on_click`, `close_on_move` or `focus_after_open` replaces an open
-  popup with one built with the new options: the popup stays open throughout.
+  `close_on_click`, `close_on_move`, `focus_after_open` or
+  `location_occluded_opacity` replaces an open popup with one built with the
+  new options: the popup stays open throughout. MapLibre has no setter for
+  any of them. The other props change the popup in place.
   Neither carries a payload.
 
   > #### Slot content is cloned {: .warning}
@@ -156,23 +183,27 @@ defmodule HoloMap.Popup do
     class_name: "className",
     max_width: "maxWidth",
     focus_after_open: "focusAfterOpen",
-    subpixel_positioning: "subpixelPositioning"
+    subpixel_positioning: "subpixelPositioning",
+    padding: "padding",
+    location_occluded_opacity: "locationOccludedOpacity"
   ]
 
   @option_names Keyword.keys(@options)
 
-  @keys @options ++ [html: "html", text: "text"]
+  @keys @options ++ [html: "html", text: "text", track_pointer: "trackPointer"]
 
   @booleans [
     :close_button,
     :close_on_click,
     :close_on_move,
     :focus_after_open,
-    :subpixel_positioning
+    :subpixel_positioning,
+    :track_pointer
   ]
 
   prop :id, :string, required: true
-  prop :lng_lat, :any, required: true
+  # Required unless track_pointer is set (see build/1).
+  prop :lng_lat, :any, default: nil
   prop :html, :string, default: nil
   prop :text, :string, default: nil
   prop :close_button, :any, default: nil
@@ -184,6 +215,9 @@ defmodule HoloMap.Popup do
   prop :max_width, :string, default: nil
   prop :focus_after_open, :any, default: nil
   prop :subpixel_positioning, :any, default: nil
+  prop :padding, :any, default: nil
+  prop :location_occluded_opacity, :any, default: nil
+  prop :track_pointer, :any, default: nil
 
   prop :on_close, :any, default: nil
   prop :on_open, :any, default: nil
@@ -196,6 +230,7 @@ defmodule HoloMap.Popup do
       data-hm-key={@id}
       data-hm-map={HoloMap.Def.map_cid!(@map_cid)}
       data-hm-spec={HoloMap.Popup.build(%{
+        id: @id,
         lng_lat: @lng_lat,
         html: @html,
         text: @text,
@@ -207,7 +242,10 @@ defmodule HoloMap.Popup do
         class_name: @class_name,
         max_width: @max_width,
         focus_after_open: @focus_after_open,
-        subpixel_positioning: @subpixel_positioning
+        subpixel_positioning: @subpixel_positioning,
+        padding: @padding,
+        location_occluded_opacity: @location_occluded_opacity,
+        track_pointer: @track_pointer
       })}
       data-hm-events={HoloMap.Def.events(close: @on_close, open: @on_open)}
     ><div data-hm-content><slot /></div></div>
@@ -217,12 +255,25 @@ defmodule HoloMap.Popup do
   @doc false
   @spec build(map()) :: String.t()
   def build(props) do
+    props = props |> HoloMap.Spec.booleans(@booleans) |> padding()
+
+    if is_nil(props.lng_lat) and props.track_pointer != true do
+      raise ArgumentError,
+            "HoloMap.Popup #{inspect(props.id)} needs a lng_lat to point at, " <>
+              "unless track_pointer makes it follow the pointer"
+    end
+
     props
-    |> HoloMap.Spec.booleans(@booleans)
     |> HoloMap.Spec.take(@keys)
     |> Map.put("lngLat", HoloMap.Spec.lng_lat(props.lng_lat))
     |> HoloMap.Def.spec()
   end
+
+  # MapLibre's PaddingOptions, which HoloMap.API.set_padding/2 takes as well.
+  defp padding(%{padding: padding} = props) when not is_nil(padding),
+    do: %{props | padding: HoloMap.API.__padding__(padding)}
+
+  defp padding(props), do: props
 
   # MapLibre popup options from a map in this component's vocabulary, which is
   # what `HoloMap.Marker`'s `popup_options` takes. The atom keys this component
@@ -235,6 +286,7 @@ defmodule HoloMap.Popup do
     converted =
       options
       |> HoloMap.Spec.booleans(@booleans)
+      |> padding()
       |> HoloMap.Spec.take(@options)
 
     Enum.reduce(options, converted, fn
