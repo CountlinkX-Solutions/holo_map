@@ -154,6 +154,69 @@ Or, if your application has a CSS pipeline, import it there instead:
 @import "maplibre-gl/dist/maplibre-gl.css";
 ```
 
+## Trusted Types
+
+A page whose Content Security Policy enforces Trusted Types, with
+`require-trusted-types-for 'script'`, has the browser refuse a string where it
+would become script or markup, unless a policy the page allows made it. Three
+parties on a page with a map reach such places:
+
+* Hologram, which evaluates the code of each page with `new Function` and
+  loads page bundles by setting a script's `src`.
+* MapLibre, which starts its workers from a URL, and parses the attribution
+  of a source with a `DOMParser`, to sanitize it.
+* `HoloMap`'s components: a marker's slot markup, which the browser runtime
+  clones with `innerHTML`, and a popup's `html` or slot content and a
+  marker's `popup_html`, which MapLibre's `setHTML` inserts with `innerHTML`.
+
+`HoloMap.Map`'s `trusted_types_policy` covers MapLibre's. The browser runtime
+creates a policy of that name for MapLibre, which lets it start a worker only
+from the page's own origin, or from the `blob:` URL MapLibre makes from a
+worker on another origin, and hands an attribution on to MapLibre's
+sanitizer. Allow the name in the page's policy, and set it on every map:
+
+```text
+Content-Security-Policy: require-trusted-types-for 'script'; trusted-types default holo-map
+```
+
+```elixir
+<HoloMap.Map cid="explorer" style={@style} trusted_types_policy="holo-map" />
+```
+
+Every map, because each page bundle carries its own copy of MapLibre (see
+the [Registering JavaScript guide](javascript.html#why-not-js_import)), and a
+copy without a policy cannot build its map on such a page: MapLibre reports
+that it "could not build the map", since the browser refuses its
+attribution's markup. The first map of each copy sets the policy (see
+`HoloMap.Map`'s "Settings for the whole page"). The browser runtime creates
+the policy once per page and hands it to every copy, so the directive needs
+no `'allow-duplicates'`. A browser without Trusted Types gets no policy, and
+needs none.
+
+The rest belongs to the page's `default` policy, which the application
+creates in a script its layout loads before Hologram's: Hologram's code and
+page bundles, and the components' markup.
+
+```javascript
+trustedTypes.createPolicy("default", {
+  // The code Hologram evaluates for each page.
+  createScript: (code) => code,
+  // Hologram's page bundles.
+  createScriptURL: (url) => {
+    if (new URL(url, location.href).pathname.startsWith("/hologram/")) return url;
+    throw new TypeError(`Blocked script URL ${url}`);
+  },
+  // HoloMap's marker slot markup, popup html and slot content, and popup_html.
+  createHTML: (html) => html,
+});
+```
+
+`createHTML` above passes markup on unchanged, so what `HoloMap.Popup` and
+`HoloMap.Marker` say about escaping an untrusted value still holds. A page
+whose popups use `text` and `popup_text`, and whose markers have no slot
+content, gives the components' markup nothing to create, and can leave
+`createHTML` out.
+
 ## Tile servers that want a header or a cookie
 
 A tile server behind authentication needs nothing installed:

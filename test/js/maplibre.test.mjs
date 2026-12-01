@@ -2391,6 +2391,43 @@ describe("the fake's fullscreen control", () => {
   });
 });
 
+// MapLibre keeps the worker URL, the worker count, the most image requests at
+// a time and the Trusted Types policy in its module, for every map its copy
+// builds, and prewarm() starts the workers early (src/index.ts,
+// src/util/trusted_types.ts and src/util/global_worker_pool.ts). The fake
+// records each call, and each Map it builds, in `globalCalls`, in order.
+describe("the fake's settings for the whole page", () => {
+  test("keeps each setting, and records the calls with the maps built", () => {
+    const calls = maplibre.globalCalls.length;
+    const policy = { createHTML: (html) => html, createScriptURL: (url) => url };
+
+    maplibre.setWorkerCount(3);
+    maplibre.setMaxParallelImageRequests(24);
+    maplibre.setTrustedTypesPolicy(policy);
+    maplibre.prewarm();
+    new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+
+    assert.equal(maplibre.getWorkerCount(), 3);
+    assert.equal(maplibre.getMaxParallelImageRequests(), 24);
+    assert.equal(maplibre.trustedTypesPolicy, policy);
+    assert.deepEqual(maplibre.globalCalls.slice(calls), [
+      ["setWorkerCount", 3],
+      ["setMaxParallelImageRequests", 24],
+      ["setTrustedTypesPolicy", policy],
+      ["prewarm"],
+      ["Map"],
+    ]);
+  });
+
+  test("starts from MapLibre's defaults outside Safari", async () => {
+    const copy = await import(`./support/maplibre.mjs?defaults`);
+
+    assert.equal(copy.getWorkerCount(), 1);
+    assert.equal(copy.getMaxParallelImageRequests(), 16);
+    assert.equal(copy.trustedTypesPolicy, undefined);
+  });
+});
+
 // The debug toggles are properties of the map, false unless set, with no
 // option and no setter method. Each assignment of a new value draws again,
 // and turning showCollisionBoxes on generates the boxes for the style's

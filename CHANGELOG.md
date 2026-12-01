@@ -216,6 +216,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   names once the map is built and as they change. `show_collision_boxes`
   waits for a style, as a layer does, since MapLibre draws the boxes from the
   style's tiles and throws turning them on while the WebGL context is lost.
+- `HoloMap.Map`'s settings for the whole page, next to `worker_url`:
+  `worker_count`, `max_parallel_image_requests`, `trusted_types_policy` and
+  `prewarm`, which the browser runtime hands MapLibre's `setWorkerCount`,
+  `setMaxParallelImageRequests`, `setTrustedTypesPolicy` and `prewarm`
+  before it builds the first map, and keeps out of the map's options. The
+  first map to boot with a copy of MapLibre sets them, and a later map that
+  asks for another value of one runs with the page's, with a console warning
+  that names the setting, once for each value; a change on a built map warns
+  as well. `trusted_types_policy` names the Trusted Types policy the browser
+  runtime creates for MapLibre, which lets it start workers only from the
+  page's own origin, or from a `blob:` URL it made, and hands an attribution
+  to MapLibre's sanitizer. The runtime creates the policy once per page and
+  hands it to the copy of MapLibre each page bundle carries, so the page's
+  `trusted-types` directive needs no `'allow-duplicates'`; a name the
+  browser refuses is warned about. A count that is not a positive integer,
+  or a policy name the directive could not list, raises `ArgumentError`. The
+  Installation guide's new Trusted Types section shows a page that enforces
+  them, with the `default` policy Hologram's code and the components' markup
+  need.
 
 ### Changed
 

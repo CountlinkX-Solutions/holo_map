@@ -56,10 +56,51 @@ const LIGHT_PROPERTIES = [
   ...["position", "color", "intensity"].flatMap((name) => [name, `${name}-transition`]),
 ];
 
+// The settings MapLibre keeps in its module, for every map it builds, with
+// its defaults outside Safari: one worker, and 16 image requests at a time
+// (WorkerPool.workerCount in src/util/worker_pool.ts, config in
+// src/util/config.ts, setTrustedTypesPolicy in src/util/trusted_types.ts).
+// `globalCalls` records each call that sets one, prewarm() and each Map built,
+// in order.
+export const globalCalls = [];
+
 export let workerUrl = null;
+export let trustedTypesPolicy;
+let workerCount = 1;
+let maxParallelImageRequests = 16;
 
 export function setWorkerUrl(url) {
+  globalCalls.push(["setWorkerUrl", url]);
   workerUrl = url;
+}
+
+export function setWorkerCount(count) {
+  globalCalls.push(["setWorkerCount", count]);
+  workerCount = count;
+}
+
+export function getWorkerCount() {
+  return workerCount;
+}
+
+export function setMaxParallelImageRequests(count) {
+  globalCalls.push(["setMaxParallelImageRequests", count]);
+  maxParallelImageRequests = count;
+}
+
+export function getMaxParallelImageRequests() {
+  return maxParallelImageRequests;
+}
+
+export function setTrustedTypesPolicy(policy) {
+  globalCalls.push(["setTrustedTypesPolicy", policy]);
+  trustedTypesPolicy = policy;
+}
+
+// Starts the workers ahead of the first map, and keeps them once the last
+// map is gone (prewarm in src/util/global_worker_pool.ts).
+export function prewarm() {
+  globalCalls.push(["prewarm"]);
 }
 
 // The package version, as maplibre-gl 6.19.0 returns it (getVersion in its
@@ -448,6 +489,7 @@ class FakeMap extends Evented {
   // been returned to its state before the constructor (_cleanupContainer).
   constructor(options) {
     super();
+    globalCalls.push(["Map"]);
     checkLimits(options);
     this.options = options;
     this.calls = [];
