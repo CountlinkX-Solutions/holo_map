@@ -230,6 +230,30 @@ built from scratch, and one whose `url` changes in that time can end up with
 the icons of the URL whose load finished last. A sprite that stays as it is
 long enough for its icons to arrive, about one round trip, is not affected.
 
+## A style that fails to load
+
+MapLibre reports a style it cannot load through `on_error`, or the browser
+console, and the browser runtime ends the change that asked for it (see
+"Changing the style" in `HoloMap.Map`). What it does not do:
+
+- **It does not ask again.** The `style` prop keeps the value the page
+  rendered, so rendering the same value again asks for nothing. To try a
+  failed URL again, set the prop to another value first, or call
+  `HoloMap.API.set_style/3`, which asks every time it is called.
+- **It does not give up on a request that never ends.** MapLibre sets no
+  time limit on the style's request, so a server that never answers holds
+  the change, and the work waiting for it, until the browser gives up on the
+  request.
+- **A map left with no style answers no request.** A style built from
+  scratch, or the map's first style, that fails to load leaves the map
+  without one: `HoloMap.API.request/4` answers with an `:error` until the map
+  is asked for another style, and the components and the other
+  `HoloMap.API` calls wait for that style.
+- **A context lost while a style loads still leaves nothing to wait for.**
+  MapLibre drops a style it was loading when the browser takes the WebGL
+  context away, and reports nothing more of it, so the map waits until its
+  `style` changes, as "Losing the WebGL context" in `HoloMap.Map` says.
+
 ## A light MapLibre refuses reaches only the console
 
 MapLibre validates the light `HoloMap.Light` sets, and leaves the light as

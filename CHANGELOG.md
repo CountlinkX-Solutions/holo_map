@@ -25,7 +25,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   every call, so a function registered later is used from then on. An image
   a `HoloMap.Image` declares is left to the component. What the resolver
   throws or rejects with is reported through `on_error`; what the transform
-  throws fails that request, which MapLibre reports the same way.
+  throws fails that request, which MapLibre reports the same way, the
+  style's first request among them, which MapLibre makes while it builds the
+  map: the browser runtime hands MapLibre the error as a promise that
+  rejects, so that the failure comes once `on_error` listens.
 - The demo's JavaScript page, which registers a custom WebGL layer, a
   custom control, a `demo://` protocol, a request transform and a missing
   image resolver from a script its layout loads, and the browser suites'
@@ -97,6 +100,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   holding `registry` alone, so code that waits for a map should ask
   `window.HoloMap?.map?.(cid)` rather than
   `window.HoloMap && window.HoloMap.map(cid)`.
+
+### Fixed
+
+- A style that failed to load held the map's work for good. A `style`
+  change, or `HoloMap.API.set_style/3`, whose URL answered 404, could not be
+  reached or was not JSON left the definitions rendered meanwhile,
+  `HoloMap.API` calls and requests waiting until another style loaded, on a
+  map that went on drawing the style it had. MapLibre's error now ends the
+  change: the work runs on the style the map kept. A style built from
+  scratch, or the map's first, leaves the map with no style, so the requests
+  that waited, and every request made until the map is asked for another
+  style, are answered with an `:error` naming MapLibre's; the definitions and
+  the other calls wait for that style, and a `set_style/3` call asks for it
+  at once. The failure reaches `on_error`, or the browser console. The
+  browser runtime listens for MapLibre's `error` event only while a style
+  loads, and logs what nothing else hears, as MapLibre does. The `style`
+  prop keeps the value the page rendered; "Changing the style" in
+  `HoloMap.Map` says how to ask for a failed style again.
 
 ## [0.3.0] - 2026-11-30
 

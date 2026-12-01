@@ -217,7 +217,9 @@ defmodule HoloMap.API do
   back to their props, losing what `HoloMap.API` set on them.
   `HoloMap.Map`'s [Changing the style](HoloMap.Map.html#module-changing-the-style)
   describes what is kept, and when MapLibre builds the new style from scratch
-  instead. Calls made while the new style loads wait for it.
+  instead. Calls made while the new style loads wait for it. A style MapLibre
+  cannot load ends the wait, and the same section says what the map is left
+  with. On a map left with no style, the call asks for the new style at once.
 
       HoloMap.API.set_style("explorer", "https://tiles.example.com/dark.json")
 
@@ -384,7 +386,9 @@ defmodule HoloMap.API do
       the method returns rejects, when the answer holds something that is
       not plain data (such as a DOM element), or when the map is not there to
       answer: it did not boot within five seconds, MapLibre could not build
-      it, or `HoloMap.Runtime.destroy/1` tore it down.
+      it, or `HoloMap.Runtime.destroy/1` tore it down. Also when the map has
+      no style to answer from: MapLibre could not load a style it built from
+      scratch, or its first.
 
   A method that finds features, `queryRenderedFeatures` or
   `querySourceFeatures`, or with `:source` a clustered GeoJSON source's
@@ -424,7 +428,11 @@ defmodule HoloMap.API do
   ## When it is answered
 
   A request waits, as a call does, for a map that has not booted yet and for
-  a style that is loading, and is answered after the calls made before it.
+  a style that is loading, and is answered after the calls made before it. A
+  style that fails to load and leaves the map with no style answers it with
+  an `:error`, as it answers every request made until the map is asked for
+  another style (see `HoloMap.Map`'s
+  [Changing the style](HoloMap.Map.html#module-changing-the-style)).
   The answer reaches the page only while the map's container is on it: once
   a navigation has taken the page away, nobody is waiting for it, and it is
   dropped.

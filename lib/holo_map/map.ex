@@ -259,7 +259,9 @@ defmodule HoloMap.Map do
   request the `request_rules` made (see [Request rules](#module-request-rules)),
   or `{url}`. It answers the request to make instead, `{url, headers,
   credentials}`, or a promise of one, or nothing to leave `request` as it is.
-  An error it throws fails that request, which `on_error` hears.
+  An error it throws fails that request, which `on_error` hears, the style's
+  first request among them. A style whose request fails ends the style change
+  that asked for it (see [Changing the style](#module-changing-the-style)).
 
   MapLibre calls the `missing_image_resolver` function for each image a tile
   needs that neither the style's sprite nor the map holds, with the image's
@@ -362,6 +364,25 @@ defmodule HoloMap.Map do
   put in place again. `HoloMap.API.set_style/3` with `diff: false` asks for that
   on purpose. Either way, changes and `HoloMap.API` calls made while the style
   changes wait for it.
+
+  A style MapLibre cannot load ends the change all the same: a URL that
+  answers 404 or cannot be reached, a body that is not JSON, a
+  `transform_request` function that throws for the style's request, and a
+  style that fails MapLibre's validation. MapLibre's error reaches
+  `on_error`, or the browser console. A style MapLibre was to diff leaves the
+  map with the style it had, and the changes and calls that waited run on it.
+  A style built from scratch, and the map's first style, leave the map with
+  no style at all: `HoloMap.API.request/4` answers the requests that waited
+  with an `:error` naming MapLibre's, and answers so every request made until
+  the map is asked for another style. The changes and the other calls wait
+  for that style, as they wait for a first one, and a
+  `HoloMap.API.set_style/3` call asks for it at once.
+
+  The `style` prop keeps the value the page rendered, so rendering the same
+  value again asks for nothing: setting it back to the style the map kept
+  diffs that style against itself, which changes nothing, and asking for a
+  failed URL again takes another value first, or `HoloMap.API.set_style/3`,
+  which asks every time it is called.
 
   ## Losing the WebGL context
 

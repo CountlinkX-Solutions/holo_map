@@ -18,6 +18,13 @@ defmodule Demo.StylesPage do
   # Both basemaps have this label layer. The halo goes beneath it.
   @before_labels "waterway_line_label"
 
+  # A style URL the demo does not serve: its router answers 404.
+  @missing "/styles/missing.json"
+
+  # The halo's colour, and the one it turns with the style that fails to load.
+  @halo "#f59e0b"
+  @halo_after_failure "#16a34a"
+
   def init(_params, component, _server) do
     put_state(component,
       style: @bright,
@@ -26,6 +33,7 @@ defmodule Demo.StylesPage do
       dem: @dem,
       icon: @icon,
       stations: stations(),
+      halo: @halo,
       last: ""
     )
   end
@@ -51,12 +59,18 @@ defmodule Demo.StylesPage do
       again once the new style has loaded. The last button asks for that on purpose, with
       <code>HoloMap.API.set_style/3</code> and <code>diff: false</code>.
     </p>
+    <p>
+      The last button asks for a style the demo does not serve, and turns the halo green in the
+      same render. MapLibre reports the 404 in the browser console, the map keeps the basemap it
+      had, and the halo's new colour, which waited for the new style, reaches that basemap.
+    </p>
 
     <div class="controls">
       <button $click={:choose_style, name: "bright"}>Bright</button>
       <button $click={:choose_style, name: "positron"}>Positron</button>
       <button $click={:choose_style, name: "plain"}>Plain (built from scratch)</button>
       <button $click={:reload_style}>Reload from scratch (imperative)</button>
+      <button $click={:choose_missing}>A style that is not there</button>
       <span>style {@choice}{@last}</span>
     </div>
 
@@ -83,7 +97,7 @@ defmodule Demo.StylesPage do
         id="stations-halo"
         source="stations"
         before_id={@before_labels}
-        paint={%{circle_radius: 18, circle_color: "#f59e0b", circle_opacity: 0.35}}
+        paint={%{circle_radius: 18, circle_color: @halo, circle_opacity: 0.35}}
       />
 
       <HoloMap.Layer.Symbol
@@ -109,7 +123,21 @@ defmodule Demo.StylesPage do
   end
 
   def action(:choose_style, params, component) do
-    put_state(component, style: Demo.StylesPage.style(params.name), choice: params.name, last: "")
+    put_state(component,
+      style: Demo.StylesPage.style(params.name),
+      choice: params.name,
+      halo: @halo,
+      last: ""
+    )
+  end
+
+  def action(:choose_missing, _params, component) do
+    put_state(component,
+      style: @missing,
+      choice: "missing",
+      halo: @halo_after_failure,
+      last: ", which the demo does not serve"
+    )
   end
 
   def action(:reload_style, _params, component) do

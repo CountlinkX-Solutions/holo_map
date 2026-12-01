@@ -130,6 +130,17 @@ first style has loaded. That returns the map to the state above: the runtime
 declares everything it owns again on the next `style.load`, and the work that
 waited runs after it.
 
+A style MapLibre cannot load fires no `style.load`: MapLibre reports it
+through the map's `error` event, and nothing else. So the runtime listens for
+`error` while it waits for a style, and only then. A listener stops MapLibre
+logging the errors nothing listens to, so this one logs what nothing else
+hears, the failure among them. A change MapLibre was to diff, whose request
+fails before any JSON arrives, ends as a diff that changed nothing does: the
+work that waited runs on the style the map kept. A new style, the first among
+them, fails on the style object MapLibre built for it, whose errors carry it,
+and leaves the map with no style: the requests that waited are answered with
+an error, and the rest waits for the next style.
+
 A WebGL context loss takes the style away: MapLibre destroys it, and once the
 browser gives the context back, builds it again from a snapshot taken at the
 loss, which holds the runtime's own sources, layers, sprites, terrain, sky,
@@ -216,8 +227,9 @@ the BEAM:
   fake `maplibre-gl` and a minimal DOM, both in `test/js/support/`. The tests
   change definition attributes the way Hologram does and assert on what the
   reconciler asked MapLibre for: which call a prop change becomes, what waits
-  for `style.load`, what a style change keeps and what it declares again.
-  `test/js/maplibre.test.mjs` checks the fake's model of a style change
+  for `style.load`, what a style change keeps and what it declares again,
+  and what ends a style that fails to load. `test/js/maplibre.test.mjs`
+  checks the fake's model of a style change, and of the ways a style fails,
   against MapLibre's. The tests need Node.js 22.15 or later and nothing else,
   so no npm install, browser or network:
 

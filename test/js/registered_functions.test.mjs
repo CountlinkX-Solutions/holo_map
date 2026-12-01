@@ -127,7 +127,10 @@ describe("transform_request", () => {
 
   // MapLibre awaits the transform in each of its requests, and reports what
   // it throws as the failure of that request, through the map's `error`
-  // event: the request is not made without it.
+  // event: the request is not made without it. MapLibre makes the style's
+  // request while it builds the map, before `on_error` can listen, so the
+  // runtime hands it the error as a promise that rejects, which it reports
+  // once the map is built.
   test("lets an error the function throws fail the request it was asked about, which on_error hears", async () => {
     registerFunction("throws-transform", () => {
       throw new Error("no token");
@@ -142,7 +145,7 @@ describe("transform_request", () => {
       dispatched.map(([action, , params]) => [action, params.error.message]),
       [["map_error", "no token"]],
     );
-    assert.throws(() => handle.map.transform("https://tiles.test/1/1/1.pbf", "Tile"), /no token/);
+    await assert.rejects(handle.map.transform("https://tiles.test/1/1/1.pbf", "Tile"), /no token/);
   });
 });
 

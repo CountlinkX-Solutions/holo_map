@@ -188,6 +188,222 @@ describe("the fake's setStyle", () => {
   });
 });
 
+// A style can fail before MapLibre has any of it to diff or load: the request
+// transform throws, or its promise rejects; the fetch fails, with an
+// AJAXError for a status that is not ok, or with status 0 for a network error
+// (makeFetchRequest in src/util/ajax.ts); or the body is not JSON, and
+// response.json() rejects with a SyntaxError. A URL setStyle is fetching to
+// diff fails in _diffStyle (src/ui/map.ts), which fires the error on the map
+// and leaves the style on it as it was. A new style's URL, the first style's
+// among them, fails in loadURL (src/style/style.ts), which fires it on the new
+// style object, so that it reaches the map carrying that style as `style`, and
+// the style object stays empty and never loads. A new style that fails
+// validation is reported by that style object too, in _load.
+describe("the fake's failed style requests", () => {
+  const MISSING = "https://tiles.test/missing.json";
+  const notFound = () => new maplibre.AJAXError(404, "Not Found", MISSING, new Blob());
+  const TYPES = ["styledataloading", "style.load", "error"];
+
+  // Each error event `map` fires from now on.
+  function errorsOf(map) {
+    const heard = [];
+    map.on("error", (event) => heard.push(event));
+    return heard;
+  }
+
+  test("builds an AJAXError with MapLibre's message, status and URL", () => {
+    const error = notFound();
+
+    assert.ok(error instanceof Error);
+    assert.equal(error.message, `AJAXError: Not Found (404): ${MISSING}`);
+    assert.equal(error.status, 404);
+    assert.equal(error.statusText, "Not Found");
+    assert.equal(error.url, MISSING);
+  });
+
+  test("fails a URL it was fetching to diff, keeping the style on the map", () => {
+    const { map, events } = loadedMap(TYPES);
+    const heard = errorsOf(map);
+    const error = notFound();
+
+    map.setStyle(MISSING);
+    assert.ok(map._diffStyleRequest);
+
+    map.failStyle(error);
+
+    assert.deepEqual(events, ["error"]);
+    assert.equal(heard[0].error, error);
+    assert.equal(heard[0].style, undefined);
+    assert.equal(map._diffStyleRequest, null);
+    assert.deepEqual(map.getLayersOrder(), ["background", "places"]);
+    assert.ok(map.hasImage("pin"));
+    // Loaded as it was: the style methods work.
+    map.addLayer({ id: "more", type: "circle", source: "places" });
+  });
+
+  test("fails a new style's URL, leaving an empty style object that never loads", () => {
+    const { map, events } = loadedMap(TYPES);
+    const heard = errorsOf(map);
+
+    map.setStyle(MISSING, { diff: false });
+    const style = map.style;
+    assert.equal(map._diffStyleRequest, null);
+
+    map.failStyle(new SyntaxError("Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON"));
+
+    assert.deepEqual(events, ["styledataloading", "error"]);
+    assert.ok(style);
+    assert.equal(heard[0].style, style);
+    assert.match(heard[0].error.message, /is not valid JSON/);
+    assert.deepEqual(map.getLayersOrder(), []);
+    assert.throws(() => map.addLayer(BACKGROUND), /Style is not done loading/);
+    assert.throws(() => map.failStyle(notFound()), /no style request/);
+  });
+
+  test("fails the first style's URL the same way", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: MISSING });
+    const heard = errorsOf(map);
+
+    map.failStyle(notFound());
+
+    assert.equal(heard.length, 1);
+    assert.equal(heard[0].style, map.style);
+    assert.throws(() => map.addLayer(BACKGROUND), /Style is not done loading/);
+  });
+
+  test("reports a new style that fails validation with that style object", () => {
+    const { map, events } = loadedMap(TYPES);
+    const heard = errorsOf(map);
+
+    map.setStyle({ ...SECOND, layers: [{ id: "lost", type: "circle", source: "nowhere" }] }, {
+      diff: false,
+    });
+    map.loadStyle();
+
+    assert.deepEqual(events, ["styledataloading", "error"]);
+    assert.ok(heard[0].style);
+    assert.equal(heard[0].style, map.style);
+    assert.throws(() => map.addLayer(BACKGROUND), /Style is not done loading/);
+  });
+
+  // A diff's validation is the style object's as well (setState).
+  test("reports a diff that fails validation with the style on the map", () => {
+    const { map } = loadedMap();
+    const heard = errorsOf(map);
+
+    map.setStyle({ ...SECOND, layers: [{ id: "lost", type: "circle", source: "nowhere" }] });
+
+    assert.ok(heard[0].style);
+    assert.equal(heard[0].style, map.style);
+  });
+
+  // Both await the transform inside their try, so what it throws is caught
+  // before they return, and reported then.
+  test("fails a style's request at once, before setStyle returns, for a transform that throws", () => {
+    for (const diff of [true, false]) {
+      const { map, events } = loadedMap(TYPES);
+      const heard = errorsOf(map);
+      map.setTransformRequest(() => {
+        throw new Error("no token");
+      });
+
+      map.setStyle(MISSING, { diff });
+
+      assert.deepEqual(events, diff ? ["error"] : ["styledataloading", "error"]);
+      assert.equal(heard[0].error.message, "no token");
+      assert.equal(heard[0].style, diff ? undefined : map.style);
+      assert.equal(map._diffStyleRequest, null);
+      assert.equal(map.styleRequest, null);
+    }
+  });
+
+  // The map's own listeners are added once the constructor has returned.
+  test("fails the first style's request inside the constructor, before anything listens, for a transform that throws", () => {
+    const map = new maplibre.Map({
+      container: document.createElement("div"),
+      style: MISSING,
+      transformRequest: () => {
+        throw new Error("no token");
+      },
+    });
+
+    assert.equal(logged.errors.length, 1);
+    assert.match(logged.errors[0], /no token/);
+    logged.errors.length = 0;
+    assert.equal(map.styleRequest, null);
+  });
+
+  test("fails a style's request once the promise the transform answers with rejects", async () => {
+    const rejects = () => Promise.reject(new Error("token expired"));
+    const first = new maplibre.Map({
+      container: document.createElement("div"),
+      style: MISSING,
+      transformRequest: rejects,
+    });
+    const heardFirst = errorsOf(first);
+
+    await nextTask();
+
+    assert.deepEqual(
+      heardFirst.map((event) => [event.error.message, event.style === first.style]),
+      [["token expired", true]],
+    );
+
+    const { map } = loadedMap();
+    const heard = errorsOf(map);
+    map.setTransformRequest(rejects);
+    map.setStyle(MISSING);
+
+    assert.deepEqual(heard, []);
+    assert.ok(map._diffStyleRequest);
+
+    await nextTask();
+
+    assert.deepEqual(
+      heard.map((event) => [event.error.message, event.style]),
+      [["token expired", undefined]],
+    );
+    assert.equal(map._diffStyleRequest, null);
+    assert.deepEqual(map.getLayersOrder(), ["background", "places"]);
+  });
+
+  // loadURL leaves a failure it hears of after a newer request replaced its
+  // own unreported (abortController.signal.aborted).
+  test("leaves unreported a rejection for a style request another has replaced", async () => {
+    const { map, events } = loadedMap(TYPES);
+    map.setTransformRequest((url) =>
+      url === MISSING ? Promise.reject(new Error("token expired")) : { url },
+    );
+
+    map.setStyle(MISSING, { diff: false });
+    map.setStyle(FIRST, { diff: false });
+    await nextTask();
+
+    assert.deepEqual(events, ["styledataloading", "styledataloading"]);
+
+    map.loadStyle();
+
+    assert.deepEqual(events, ["styledataloading", "styledataloading", "style.load"]);
+  });
+
+  test("hands the style's request to the transform each time setStyle asks for a URL", () => {
+    const { map } = loadedMap();
+    map.transformed.length = 0;
+
+    map.setStyle(MISSING);
+    map.setStyle("https://tiles.test/other.json", { diff: false });
+    map.setStyle(SECOND);
+
+    assert.deepEqual(
+      map.transformed.map(([url, resourceType]) => [url, resourceType]),
+      [
+        [MISSING, "Style"],
+        ["https://tiles.test/other.json", "Style"],
+      ],
+    );
+  });
+});
+
 // The runtime's global_state rests on where MapLibre keeps the style's global
 // state and when it resets it (setGlobalStateProperty, setGlobalState,
 // _setGlobalStateValues, _load and setState in src/style/style.ts, and the
@@ -1644,23 +1860,39 @@ describe("the fake's error events", () => {
     assert.equal(heard[0].error, error);
     assert.deepEqual(logged.errors, []);
   });
-});
 
-describe("the fake's request transform that throws", () => {
-  test("fails the style's request, reported once the constructor has returned", async () => {
-    const map = new maplibre.Map({
-      container: document.createElement("div"),
-      style: "https://tiles.test/style.json",
-      transformRequest: () => {
-        throw new Error("no token");
-      },
-    });
-    const errors = [];
-    map.on("error", (event) => errors.push(event.error.message));
+  // Evented.listens, which fire asks before it hands an event over.
+  test("says whether anything listens for a type", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    const listener = () => {};
 
-    await Promise.resolve();
+    assert.equal(map.listens("error"), false);
+    map.on("error", listener);
+    assert.equal(map.listens("error"), true);
+    map.off("error", listener);
+    assert.equal(map.listens("error"), false);
+    map.once("error", listener);
+    assert.equal(map.listens("error"), true);
+  });
 
-    assert.deepEqual(errors, ["no token"]);
+  // What the style object reports reaches the map as an ErrorEvent, logged
+  // when nothing listens, as any other.
+  test("reports what the style refuses as an ErrorEvent, logged when nothing listens", () => {
+    const map = new maplibre.Map({ container: document.createElement("div"), style: FIRST });
+    map.loadStyle();
+
+    map.removeLayer("nowhere");
+
+    assert.equal(logged.errors.length, 1);
+    assert.match(logged.errors[0], /Cannot remove non-existing layer "nowhere"/);
+    logged.errors.length = 0;
+
+    const heard = [];
+    map.on("error", (event) => heard.push(event));
+    map.removeLayer("nowhere");
+
+    assert.ok(heard[0] instanceof maplibre.ErrorEvent);
+    assert.deepEqual(logged.errors, []);
   });
 });
 
