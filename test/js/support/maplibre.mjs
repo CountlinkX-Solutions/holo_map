@@ -655,6 +655,7 @@ class FakeMap extends Evented {
     this.canvas.getContext = (type) => (type === "webgl2" ? this.gl : null);
     this.canvas.setAttribute("tabindex", interactive ? "0" : "-1");
     this.canvasContainer.appendChild(this.canvas);
+    this.setupCanvasImage();
 
     this.controlContainer = document.createElement("div");
     this.controlContainer.className = "maplibregl-control-container";
@@ -668,6 +669,48 @@ class FakeMap extends Evented {
     });
 
     container.appendChild(this.controlContainer);
+  }
+
+  // What toDataURL and toBlob read from the canvas. MapLibre asks for a WebGL
+  // context without preserveDrawingBuffer unless the options'
+  // canvasContextAttributes ask for it, and the browser clears such a
+  // canvas's drawing buffer once it has shown a frame, so a read outside the
+  // frame finds it blank, here an image of no bytes. renderFrame() draws a
+  // frame and fires `render` while it is there. `imageBytes` sizes the image
+  // a read makes, and `unsupportedImageTypes` lists the formats the browser
+  // does not write, for which it writes a PNG. A canvas of no pixels makes no
+  // image: toDataURL answers "data:," and toBlob hands over null.
+  setupCanvasImage() {
+    const attributes = this.options.canvasContextAttributes || {};
+    this.preserveDrawingBuffer = Boolean(attributes.preserveDrawingBuffer);
+    this.drawn = false;
+    this.imageBytes = 64;
+    this.unsupportedImageTypes = [];
+    this.canvas.width = 800;
+    this.canvas.height = 400;
+    this.canvas.toDataURL = (type, quality) => this.readCanvas(type, quality);
+    this.canvas.toBlob = (callback, type, quality) => {
+      const url = this.readCanvas(type, quality);
+      const blob =
+        url === "data:,"
+          ? null
+          : new Blob([Buffer.from(url.slice(url.indexOf(",") + 1), "base64")], {
+              type: url.slice(5, url.indexOf(";")),
+            });
+      setTimeout(() => callback(blob), 0);
+    };
+  }
+
+  readCanvas(type = "image/png") {
+    if (this.canvas.width === 0 || this.canvas.height === 0) {
+      return "data:,";
+    }
+
+    const written = this.unsupportedImageTypes.includes(type) ? "image/png" : type;
+    const shown = this.drawn || this.preserveDrawingBuffer;
+    const image = shown ? Buffer.from("x".repeat(this.imageBytes)).toString("base64") : "";
+
+    return `data:${written};base64,${image}`;
   }
 
   // _cleanupContainer, which both a failed constructor and remove() run.
@@ -727,7 +770,7 @@ class FakeMap extends Evented {
     return ids.filter((id) => this.images.has(id));
   }
 
-  // One frame MapLibre draws, for its custom layers (drawCustom in
+  // One frame MapLibre draws, ending in `render`, for its custom layers (drawCustom in
   // src/webgl/draw/draw_custom.ts): the offscreen pass calls each one's
   // prerender, on its object, and then the translucent pass its render, each
   // with the WebGL context and the frame's projection.
@@ -747,6 +790,16 @@ class FakeMap extends Evented {
     });
 
     custom.forEach(({ implementation }) => implementation.render(this.gl, frame));
+
+    // MapLibre fires `render` once it has drawn the frame, while the canvas
+    // still holds it.
+    this.drawn = true;
+
+    try {
+      this.fire("render", { type: "render", target: this });
+    } finally {
+      this.drawn = false;
+    }
   }
 
   triggerRepaint() {

@@ -21,6 +21,8 @@ whole point. That is the category `HoloMap.API` exists for.
 | Zoom in on a clicked cluster | a layer's `expand_cluster_on_click`, or `expand_cluster/4` |
 | The points in a cluster | `get_cluster_leaves/4` |
 | A feed that sends the few features that changed | `update_geojson/3`, or a GeoJSON source's `incremental` |
+| Let the user save the view as a file | `download_image/2` |
+| The view as an image in an action, for a report | `export_image/2` |
 
 An imperative change lasts until the reconciler sets the same thing from the
 props. A paint or layout property is set again when that property's declared
@@ -373,6 +375,62 @@ A map that fails to build, or that `HoloMap.Runtime.destroy/1` tears down,
 answers with an `:error` rather than leaving the action waiting. Once a
 navigation has taken the page away, an answer still on its way is dropped:
 the page that asked is not there to hear it.
+
+## Exporting the view
+
+`download_image/2` saves what the map shows as an image file, from the
+browser, as any download is saved. Nothing crosses into Elixir:
+
+```elixir
+def action(:download_map, _params, component) do
+  HoloMap.API.download_image("explorer", filename: "parcels.png")
+  component
+end
+```
+
+`export_image/2` brings the image to an action instead, as a `data:` URL,
+for a report or a preview. It is a question, so it takes a `:reply`, and the
+browser measures the data URL before it sends anything: one longer than
+`:max_bytes`, a million bytes unless set, is answered with an `:error`, and
+the image stays in the browser.
+
+```elixir
+def action(:snapshot, _params, component) do
+  HoloMap.API.export_image("explorer",
+    reply: :snapshot_ready,
+    format: "image/jpeg",
+    quality: 0.8,
+    max_bytes: 2_000_000
+  )
+
+  component
+end
+
+def action(:snapshot_ready, %{result: %{data_url: url, width: width, height: height}}, component) do
+  put_state(component, :snapshot, %{url: url, width: width, height: height})
+end
+
+def action(:snapshot_ready, %{error: error}, component) do
+  put_state(component, :notice, error.message)
+end
+```
+
+Both take `:format`, `"image/png"`, `"image/jpeg"` or `"image/webp"`, and
+`:quality` for the last two. A data URL holds the image in base64, a third
+bigger than the image, and a JPEG is usually far smaller than a PNG of the
+same view.
+
+The image is the map's canvas: what MapLibre draws with WebGL, at the
+canvas's size in pixels, which is the map's size on the page times the
+pixel ratio. Markers, popups, controls and the attribution are elements of
+the page, and are not in it. Map data whose licence asks for attribution,
+as OpenStreetMap's does, needs that attribution wherever the image is shown
+or printed: add the text next to the image, or into the report it goes in.
+
+MapLibre's canvas keeps a frame only until the browser has shown it, so the
+browser runtime asks for a frame and reads the canvas as MapLibre finishes
+it; the map needs no `preserveDrawingBuffer`. Both wait, as the other calls
+do, for the map to boot and for its style.
 
 ## Anything else
 

@@ -43,6 +43,8 @@ defmodule HoloMap.API do
   | The points in a cluster | `get_cluster_leaves/4` |
   | A feed that sends the few features that changed | `update_geojson/3` |
   | Locate the user from an action | `trigger_geolocate/1` |
+  | Let the user save the view as a file | `download_image/2` |
+  | The view as an image in an action | `export_image/2` |
 
   An imperative change lasts until the reconciler sets the same thing from the
   props: a paint or layout property when that property's declared value
@@ -1218,6 +1220,183 @@ defmodule HoloMap.API do
   def __expand_cluster__(source_id, cluster_id, opts) do
     opts = Keyword.validate!(opts, @expand_cluster_options)
     [source_id(source_id), cluster_id(cluster_id), camera_options(opts)]
+  end
+
+  @image_formats ["image/png", "image/jpeg", "image/webp"]
+  @image_extensions %{"image/png" => "png", "image/jpeg" => "jpg", "image/webp" => "webp"}
+  @default_max_image_bytes 1_000_000
+
+  @doc """
+  Saves the map's current view as an image file, from the browser.
+
+      def action(:download_map, _params, component) do
+        HoloMap.API.download_image("explorer", filename: "parcels.png")
+        component
+      end
+
+  The browser saves the file as it saves any download, and nothing crosses
+  into Elixir, whatever the image's size. To get the image in an action
+  instead, use `export_image/2`.
+
+  ## Options
+
+    * `:filename` - the name the browser offers the file under. Defaults to
+      the map's cid with the format's extension, such as `"explorer.png"`.
+    * `:format` - `"image/png"`, the default, `"image/jpeg"` or
+      `"image/webp"`. A browser that cannot write the format writes a PNG.
+    * `:quality` - for `"image/jpeg"` and `"image/webp"`, a number from 0 to
+      1. Left out, the browser picks its own.
+
+  An option it does not take raises `ArgumentError`, and so does a value it
+  does not take.
+
+  ## What the image holds
+
+  The image is the map's canvas, at its size in pixels: the size the map
+  takes on the page times the device's pixel ratio, or `HoloMap.Map`'s
+  `pixel_ratio`. It holds what MapLibre draws with WebGL. Markers, popups,
+  controls and the attribution are elements of the page and are not in it,
+  so an image of map data whose licence asks for attribution, as
+  OpenStreetMap's does, needs the attribution added where the image is used.
+
+  MapLibre's WebGL context keeps a frame only until the browser has shown
+  it, so the browser runtime asks MapLibre for a frame and reads the canvas
+  as MapLibre finishes drawing it: no `preserveDrawingBuffer` is needed. A
+  failure, such as a canvas the browser makes no image of, is reported
+  through the map's `on_error`, or the browser console. Like the other
+  calls, it waits for the map to boot and for a style to load.
+  """
+  @spec download_image(String.t(), keyword()) :: :ok
+  def download_image(cid, opts \\ []) do
+    Runtime.call(cid, "downloadImage", [__download_image__(cid, opts)])
+  end
+
+  @doc false
+  @spec __download_image__(String.t(), keyword()) :: map()
+  def __download_image__(cid, opts) do
+    opts = Keyword.validate!(opts, [:filename, :quality, format: "image/png"])
+    format = image_format(opts[:format])
+
+    %{
+      "filename" => filename(opts[:filename] || "#{cid}.#{@image_extensions[format]}"),
+      "format" => format,
+      "quality" => image_quality(opts[:quality])
+    }
+    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+    |> Map.new()
+  end
+
+  @doc """
+  Reads the map's current view as an image, and dispatches it to an action
+  as a data URL, if it is no bigger than `:max_bytes`.
+
+      def action(:snapshot, _params, component) do
+        HoloMap.API.export_image("explorer",
+          reply: :snapshot_ready,
+          format: "image/jpeg",
+          quality: 0.8,
+          max_bytes: 2_000_000
+        )
+
+        component
+      end
+
+      def action(:snapshot_ready, %{result: image}, component) do
+        put_state(component, :snapshot, image.data_url)
+      end
+
+      def action(:snapshot_ready, %{error: error}, component) do
+        put_state(component, :notice, error.message)
+      end
+
+  ## Options
+
+    * `:reply` - required. The action that receives the image; see
+      `request/4`.
+    * `:format` - `"image/png"`, the default, `"image/jpeg"` or
+      `"image/webp"`.
+    * `:quality` - for `"image/jpeg"` and `"image/webp"`, a number from 0 to
+      1. Left out, the browser picks its own.
+    * `:max_bytes` - the most bytes the data URL may hold, a positive
+      integer. Defaults to #{@default_max_image_bytes}.
+
+  An option it does not take raises `ArgumentError`, and so does a value it
+  does not take.
+
+  ## The answer
+
+  `:result` is a map with `:data_url`, the image as a `data:` URL, `:format`,
+  the format the browser wrote, which is `"image/png"` for a format it
+  cannot write, and `:width` and `:height`, the image's size in pixels.
+
+  The browser runtime measures the data URL before anything is sent, and a
+  data URL longer than `:max_bytes` is answered with an `:error` that says
+  how big it was, the image left in the browser. A data URL holds the image
+  in base64, which takes a third more bytes than the image itself. A JPEG or
+  a WebP is usually far smaller than a PNG of the same view; a map at a high
+  pixel ratio is far bigger than one at 1. For a file the user keeps, without
+  the image crossing into Elixir, use `download_image/2`.
+
+  An `:error` also comes for a canvas the browser makes no image of, and
+  whenever `request/4` answers with one, such as a map that never booted.
+  The image holds what `download_image/2` says, MapLibre's canvas alone,
+  without the attribution, and waits as a request does.
+  """
+  @spec export_image(String.t(), keyword()) :: :ok
+  def export_image(cid, opts) do
+    Runtime.request(cid, __export_image__(opts))
+  end
+
+  @doc false
+  @spec __export_image__(keyword()) :: map()
+  def __export_image__(opts) do
+    opts =
+      Keyword.validate!(opts, [
+        :reply,
+        :quality,
+        format: "image/png",
+        max_bytes: @default_max_image_bytes
+      ])
+
+    options =
+      %{
+        "format" => image_format(opts[:format]),
+        "quality" => image_quality(opts[:quality]),
+        "maxBytes" => max_image_bytes(opts[:max_bytes])
+      }
+      |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+      |> Map.new()
+
+    request_spec("exportImage", [options], Keyword.take(opts, [:reply]))
+  end
+
+  defp image_format(format) when format in @image_formats, do: format
+
+  defp image_format(other) do
+    raise ArgumentError,
+          ~s(expected :format to be "image/png", "image/jpeg" or "image/webp", ) <>
+            "got: #{inspect(other)}"
+  end
+
+  defp image_quality(nil), do: nil
+
+  defp image_quality(quality) when is_number(quality) and quality >= 0 and quality <= 1,
+    do: quality
+
+  defp image_quality(other) do
+    raise ArgumentError, "expected :quality to be a number from 0 to 1, got: #{inspect(other)}"
+  end
+
+  defp max_image_bytes(bytes) when is_integer(bytes) and bytes > 0, do: bytes
+
+  defp max_image_bytes(other) do
+    raise ArgumentError, "expected :max_bytes to be a positive integer, got: #{inspect(other)}"
+  end
+
+  defp filename(name) when is_binary(name) and name != "", do: name
+
+  defp filename(other) do
+    raise ArgumentError, "expected :filename to be a file name, got: #{inspect(other)}"
   end
 
   @doc """
