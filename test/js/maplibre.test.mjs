@@ -1084,6 +1084,140 @@ describe("the fake's camera", () => {
   });
 });
 
+// The constructor options a built map can change: setZoomSnap and
+// setAnisotropicFilterPitch in src/ui/map.ts, and the map's
+// cancelPendingTileRequestsWhileZooming property, which
+// src/tile/tile_manager.ts reads on each update.
+describe("the fake's options a built map changes", () => {
+  const optionsMap = (options = {}) =>
+    new maplibre.Map({ container: document.createElement("div"), style: FIRST, ...options });
+
+  test("starts with MapLibre's defaults, or the options it is built with", () => {
+    const map = optionsMap();
+    assert.deepEqual(
+      [map.getZoomSnap(), map.getAnisotropicFilterPitch(), map.cancelPendingTileRequestsWhileZooming],
+      [0, 20, true],
+    );
+
+    const built = optionsMap({
+      zoomSnap: 0.5,
+      anisotropicFilterPitch: 40,
+      cancelPendingTileRequestsWhileZooming: false,
+    });
+    assert.deepEqual(
+      [
+        built.getZoomSnap(),
+        built.getAnisotropicFilterPitch(),
+        built.cancelPendingTileRequestsWhileZooming,
+      ],
+      [0.5, 40, false],
+    );
+  });
+
+  test("sets the zoom snap and the anisotropic filter pitch, the pitch's default for null", () => {
+    const map = optionsMap();
+
+    map.setZoomSnap(0.25);
+    map.setAnisotropicFilterPitch(45);
+    assert.deepEqual([map.getZoomSnap(), map.getAnisotropicFilterPitch()], [0.25, 45]);
+
+    map.setAnisotropicFilterPitch(null);
+    assert.equal(map.getAnisotropicFilterPitch(), 20);
+  });
+
+  test("refuses an anisotropic filter pitch outside 0 to 180, keeping the one it has", () => {
+    const map = optionsMap({ anisotropicFilterPitch: 40 });
+
+    assert.throws(
+      () => map.setAnisotropicFilterPitch(200),
+      /anisotropicFilterPitch must be less than or equal to 180/,
+    );
+    assert.throws(
+      () => map.setAnisotropicFilterPitch(-1),
+      /anisotropicFilterPitch must be greater than or equal to 0/,
+    );
+    assert.equal(map.getAnisotropicFilterPitch(), 40);
+  });
+});
+
+// The handler settings HoloMap.Map's handler props send: scrollZoom's
+// enable(), which does nothing while the handler is on, and its rates
+// (src/ui/handler/scroll_zoom.ts); touchZoomRotate's rotation switch, rate
+// and threshold (src/ui/handler/shim/two_fingers_touch.ts and
+// src/ui/handler/two_fingers_touch.ts); the keyboard's rotation switch
+// (src/ui/handler/keyboard.ts).
+describe("the fake's interaction handlers", () => {
+  const handlerMap = (options = {}) =>
+    new maplibre.Map({ container: document.createElement("div"), style: FIRST, ...options });
+
+  test("keeps scroll zoom's settings while it is on, as MapLibre's enable() does", () => {
+    const map = handlerMap({ scrollZoom: { around: "center" } });
+
+    map.scrollZoom.enable({ around: "pointer" });
+    assert.deepEqual(map.scrollZoom.settings, { around: "center" });
+
+    map.scrollZoom.disable();
+    map.scrollZoom.enable({ around: "pointer" });
+    assert.deepEqual(map.scrollZoom.settings, { around: "pointer" });
+
+    // The other handlers take new settings while they are on.
+    map.dragRotate.enable({ around: "pointer" });
+    assert.deepEqual(map.dragRotate.settings, { around: "pointer" });
+  });
+
+  test("sets the scroll and pinch rates, a pinch's back to MapLibre's default for undefined", () => {
+    const map = handlerMap();
+
+    assert.deepEqual([map.scrollZoom.zoomRate, map.scrollZoom.wheelZoomRate], [1 / 100, 1 / 450]);
+    assert.deepEqual([map.touchZoomRotate.zoomRate, map.touchZoomRotate.zoomThreshold], [1, 0.1]);
+
+    map.scrollZoom.setZoomRate(1 / 50);
+    map.scrollZoom.setWheelZoomRate(1 / 300);
+    map.touchZoomRotate.setZoomRate(0.5);
+    map.touchZoomRotate.setZoomThreshold(0.3);
+    assert.deepEqual([map.scrollZoom.zoomRate, map.scrollZoom.wheelZoomRate], [1 / 50, 1 / 300]);
+    assert.deepEqual([map.touchZoomRotate.zoomRate, map.touchZoomRotate.zoomThreshold], [0.5, 0.3]);
+
+    map.touchZoomRotate.setZoomRate(undefined);
+    map.touchZoomRotate.setZoomThreshold(undefined);
+    assert.deepEqual([map.touchZoomRotate.zoomRate, map.touchZoomRotate.zoomThreshold], [1, 0.1]);
+  });
+
+  test("turns keyboard and touch rotation off and on, through the handler turning off and on", () => {
+    const map = handlerMap();
+
+    map.keyboard.disableRotation();
+    map.touchZoomRotate.disableRotation();
+    map.keyboard.disable();
+    map.keyboard.enable();
+    map.touchZoomRotate.disable();
+    map.touchZoomRotate.enable(true);
+
+    assert.deepEqual([map.keyboard.rotationDisabled, map.touchZoomRotate.rotationDisabled], [
+      true,
+      true,
+    ]);
+    // Rotation aside, both are on.
+    assert.ok(map.keyboard.isEnabled() && map.touchZoomRotate.isEnabled());
+
+    map.keyboard.enableRotation();
+    map.touchZoomRotate.enableRotation();
+    assert.deepEqual([map.keyboard.rotationDisabled, map.touchZoomRotate.rotationDisabled], [
+      false,
+      false,
+    ]);
+    assert.deepEqual(
+      map.calls.map(([name]) => name).filter((name) => /Rotation$/.test(name)),
+      [
+        "keyboard.disableRotation",
+        "touchZoomRotate.disableRotation",
+        "keyboard.enableRotation",
+        "touchZoomRotate.enableRotation",
+      ],
+    );
+  });
+});
+
 // The runtime's reply channel turns what these return into plain data for
 // Elixir, so the fake returns MapLibre's own types where MapLibre does
 // (LngLat in src/geo/lng_lat.ts, LngLatBounds in src/geo/lng_lat_bounds.ts,

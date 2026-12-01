@@ -303,6 +303,11 @@ const NO_PADDING = { top: 0, bottom: 0, left: 0, right: 0 };
 const DEFAULT_FOV = (0.6435011087932844 * 180) / Math.PI;
 const FOV_RANGE = [0.1, 150];
 
+// The pitch above which MapLibre filters raster layers anisotropically, and
+// the range it takes (defaultAnisotropicFilterPitch, defaultMinPitch and
+// maxPitchThreshold in src/ui/map.ts).
+const DEFAULT_ANISOTROPIC_PITCH = 20;
+
 // The interaction handlers a map exposes as properties of the same names that
 // its `interactive` option covers, and the defaults their options and
 // `interactive` take (createMapHandlers in src/ui/handler/create_map_handlers.ts,
@@ -351,6 +356,89 @@ class Handler {
     return this.enabled;
   }
 }
+
+// scrollZoom's enable() does nothing while the handler is on, so new settings
+// reach it only through disable() first (enable in
+// src/ui/handler/scroll_zoom.ts). Its trackpad and wheel zoom rates are set
+// apart, and its setters take no default for undefined.
+class ScrollZoomHandler extends Handler {
+  constructor(map, name) {
+    super(map, name);
+    this.zoomRate = 1 / 100;
+    this.wheelZoomRate = 1 / 450;
+  }
+
+  enable(settings) {
+    if (this.enabled) {
+      this.map.record(`${this.name}.enable`, settings);
+      return;
+    }
+
+    super.enable(settings);
+  }
+
+  setZoomRate(zoomRate) {
+    this.map.record(`${this.name}.setZoomRate`, zoomRate);
+    this.zoomRate = zoomRate;
+  }
+
+  setWheelZoomRate(wheelZoomRate) {
+    this.map.record(`${this.name}.setWheelZoomRate`, wheelZoomRate);
+    this.wheelZoomRate = wheelZoomRate;
+  }
+}
+
+// A handler whose rotation can be switched off on its own: the keyboard's
+// Shift and arrow keys, and touchZoomRotate's two fingers, which still pan
+// or zoom. The switch holds while the handler turns off and on
+// (disableRotation and enableRotation in src/ui/handler/keyboard.ts and
+// src/ui/handler/shim/two_fingers_touch.ts).
+class RotatingHandler extends Handler {
+  constructor(map, name) {
+    super(map, name);
+    this.rotationDisabled = false;
+  }
+
+  disableRotation() {
+    this.map.record(`${this.name}.disableRotation`);
+    this.rotationDisabled = true;
+  }
+
+  enableRotation() {
+    this.map.record(`${this.name}.enableRotation`);
+    this.rotationDisabled = false;
+  }
+}
+
+// A pinch's zoom rate and the zoom it must reach before it zooms, each back
+// to its default for undefined (setZoomRate and setZoomThreshold in
+// src/ui/handler/two_fingers_touch.ts).
+const TOUCH_ZOOM_RATE = 1;
+const TOUCH_ZOOM_THRESHOLD = 0.1;
+
+class TouchZoomRotateHandler extends RotatingHandler {
+  constructor(map, name) {
+    super(map, name);
+    this.zoomRate = TOUCH_ZOOM_RATE;
+    this.zoomThreshold = TOUCH_ZOOM_THRESHOLD;
+  }
+
+  setZoomRate(zoomRate) {
+    this.map.record(`${this.name}.setZoomRate`, zoomRate);
+    this.zoomRate = zoomRate ?? TOUCH_ZOOM_RATE;
+  }
+
+  setZoomThreshold(zoomThreshold) {
+    this.map.record(`${this.name}.setZoomThreshold`, zoomThreshold);
+    this.zoomThreshold = zoomThreshold ?? TOUCH_ZOOM_THRESHOLD;
+  }
+}
+
+const HANDLER_CLASSES = {
+  scrollZoom: ScrollZoomHandler,
+  keyboard: RotatingHandler,
+  touchZoomRotate: TouchZoomRotateHandler,
+};
 
 class FakeMap extends Evented {
   // As MapLibre's constructor does: the options are checked before anything
@@ -441,6 +529,12 @@ class FakeMap extends Evented {
     // north a bearing snaps back to it (defaultOptions in src/ui/map.ts).
     this.centerClampedToGround = options.centerClampedToGround ?? true;
     this.bearingSnap = options.bearingSnap ?? 7;
+    // The options a built map changes with a setter, or a property of its
+    // own, as MapLibre's constructor reads them (src/ui/map.ts).
+    this.zoomSnap = options.zoomSnap ?? 0;
+    this.anisotropicFilterPitch = options.anisotropicFilterPitch ?? DEFAULT_ANISOTROPIC_PITCH;
+    this.cancelPendingTileRequestsWhileZooming =
+      (options.cancelPendingTileRequestsWhileZooming ?? true) === true;
 
     // Features a test places under the pointer, by layer id, for the layer
     // events a click delegates.
@@ -618,7 +712,7 @@ class FakeMap extends Evented {
   // truthy, and cooperative gestures whenever their option is.
   createHandlers(options) {
     INTERACTIVE_HANDLERS.forEach((name) => {
-      this[name] = new Handler(this, name);
+      this[name] = new (HANDLER_CLASSES[name] || Handler)(this, name);
 
       if (options.interactive && options[name]) {
         this[name].enabled = true;
@@ -2353,6 +2447,44 @@ class FakeMap extends Evented {
     }
 
     return this;
+  }
+
+  // The zoom levels a zoom snaps to multiples of, none for 0 (setZoomSnap in
+  // src/ui/map.ts).
+  setZoomSnap(zoomSnap) {
+    this.record("setZoomSnap", zoomSnap);
+    this.zoomSnap = zoomSnap;
+    return this;
+  }
+
+  getZoomSnap() {
+    return this.zoomSnap;
+  }
+
+  // MapLibre's default for null or undefined, and a pitch outside 0 to 180
+  // thrown (setAnisotropicFilterPitch in src/ui/map.ts).
+  setAnisotropicFilterPitch(pitch) {
+    this.record("setAnisotropicFilterPitch", pitch);
+    const value = pitch ?? DEFAULT_ANISOTROPIC_PITCH;
+
+    if (value > MAX_PITCH_THRESHOLD) {
+      throw new Error(
+        `anisotropicFilterPitch must be less than or equal to ${MAX_PITCH_THRESHOLD}`,
+      );
+    }
+
+    if (value < DEFAULT_LIMITS.minPitch) {
+      throw new Error(
+        `anisotropicFilterPitch must be greater than or equal to ${DEFAULT_LIMITS.minPitch}`,
+      );
+    }
+
+    this.anisotropicFilterPitch = value;
+    return this;
+  }
+
+  getAnisotropicFilterPitch() {
+    return this.anisotropicFilterPitch;
   }
 
   // A setting the camera reads on its next move; nothing moves now.

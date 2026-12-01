@@ -125,7 +125,17 @@ image provides, a drag where `on_move` with `throttle: 250` must dispatch at
 most one action per 250 ms of MapLibre's own `move` events and the last must
 carry where the camera stopped, as `on_move_end` does, and the WebGL context
 lost and restored through `WEBGL_lose_context`, each reported;
-`HoloMap.API.fly_to/2`; on the JavaScript page, the JavaScript the layout's
+`HoloMap.API.fly_to/2`; on the camera page's turntable map, handler
+settings: a right-button drag with `drag_rotate={%{around: "pointer"}}` must
+turn the map about the point where it started, which must keep its place on
+screen, and the same drag about the centre must carry that point away;
+`keyboard={%{rotation: false}}` must keep Shift and an arrow key from turning
+the map while the arrow keys still pan it, and must turn it by MapLibre's 15
+degrees once rotation is let back in; and in a context with touch, two
+fingers turning 45 degrees, sent through CDP's `Input.dispatchTouchEvent`,
+must not turn the map under `touch_zoom_rotate={%{rotation: false}}`, and must
+turn it once rotation is let back in for touch alone, while the keyboard still
+does not; on the JavaScript page, the JavaScript the layout's
 `holo_map_extensions.js` registers: a `HoloMap.Layer.Custom` drawing its
 colour in raw WebGL, read back from the canvas, a new colour reaching its
 `update()`, and the same layer object staying in its place through a style
