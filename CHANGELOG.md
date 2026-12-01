@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
+This release completes the camera, takes MapLibre's remaining options as props,
+and adds the places where an application plugs in its own JavaScript: custom
+layers, controls and protocols. The one change that can break an application
+that upgrades is marked **Breaking** below.
+
 ### Added
 
 - `window.HoloMap.registry`, where an application registers the JavaScript
@@ -997,7 +1004,8 @@ can break an application that upgrades are marked **Breaking** below.
 - Elixir 1.19+, OTP 28.1+, Hologram 0.11+
 - MapLibre GL JS 6.x, installed and served by the host application
 
-[Unreleased]: https://github.com/CountlinkX-Solutions/holo_map/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/CountlinkX-Solutions/holo_map/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/CountlinkX-Solutions/holo_map/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/CountlinkX-Solutions/holo_map/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/CountlinkX-Solutions/holo_map/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/CountlinkX-Solutions/holo_map/compare/v0.1.0...v0.1.1

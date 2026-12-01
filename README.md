@@ -46,7 +46,7 @@ flickers, and there is no JavaScript in your application.
 | Layers | `Fill`, `Line`, `Circle`, `Symbol`, `Raster`, `Heatmap`, `Hillshade`, `ColorRelief`, `FillExtrusion`, `Background`, plus a generic `Layer`, and `Custom`, drawn by your own WebGL code |
 | Overlays | `Marker`, `Popup` |
 | Images | `Image`, for registering your own icons and patterns, and `Sprite`, for a whole icon sprite |
-| Controls | `Navigation`, `Scale`, `Geolocate`, `Fullscreen`, `Attribution`, `Globe`, `Terrain`, plus `Custom`, built by your own JavaScript |
+| Controls | `Navigation`, `Scale`, `Geolocate`, `Fullscreen`, `Attribution`, `Logo`, `Globe`, `Terrain`, plus `Custom`, built by your own JavaScript |
 | 3D | `Terrain`, `Sky`, `Light` |
 | Imperative | `HoloMap.API`: `fly_to/2`, `fit_bounds/3`, `set_feature_state/3`, … |
 
@@ -61,7 +61,7 @@ flickers, and there is no JavaScript in your application.
 
 ```elixir
 def deps do
-  [{:holo_map, "~> 0.3"}]
+  [{:holo_map, "~> 0.4"}]
 end
 ```
 

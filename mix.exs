@@ -1,7 +1,7 @@
 defmodule HoloMap.MixProject do
   use Mix.Project
 
-  @version "0.3.0"
+  @version "0.4.0"
   @source_url "https://github.com/CountlinkX-Solutions/holo_map"
   @maplibre_version "6.19.0"
 
