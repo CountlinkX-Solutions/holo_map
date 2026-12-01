@@ -27,7 +27,9 @@ defmodule Demo.ControlsPage do
       through <code>on_geolocate</code>, and starting and stopping to follow through
       <code>on_track_start</code> and <code>on_track_end</code>. A refusal arrives through
       <code>on_error</code>. The fullscreen control reports <code>on_enter</code> and
-      <code>on_exit</code>.
+      <code>on_exit</code>. It makes the status line and the map fullscreen together, since
+      its <code>container</code> names the element that holds both. MapLibre's logo sits in the
+      bottom-left corner, through <code>HoloMap.Control.Logo</code>.
     </p>
     <p>
       "Locate me" calls <code>HoloMap.API.trigger_geolocate/1</code>, which does what the
@@ -40,36 +42,44 @@ defmodule Demo.ControlsPage do
       <button $click={:toggle_accuracy}>{Demo.ControlsPage.accuracy_label(@zoom_to_accuracy)}</button>
     </div>
 
-    <p class="controls-status">
-      Position: {Demo.ControlsPage.position_label(@position)}.
-      Following: {Demo.ControlsPage.yes_no(@tracking)}.
-      Fullscreen: {Demo.ControlsPage.yes_no(@fullscreen)}.
-    </p>
+    <div id="controls-frame">
+      <p class="controls-status">
+        Position: {Demo.ControlsPage.position_label(@position)}.
+        Following: {Demo.ControlsPage.yes_no(@tracking)}.
+        Fullscreen: {Demo.ControlsPage.yes_no(@fullscreen)}.
+      </p>
 
-    {%if @notice}
-      <p role="alert">Location unavailable: {@notice}</p>
-    {/if}
+      {%if @notice}
+        <p role="alert">Location unavailable: {@notice}</p>
+      {/if}
 
-    <HoloMap.Map
-      cid="controls"
-      style={@style}
-      center={{-70.0, 19.0}}
-      zoom={5}
-      height="480px"
-      class="map"
-    >
-      <HoloMap.Control.Navigation position="top-right" />
-      <HoloMap.Control.Geolocate
-        position="top-right"
-        track_user_location
-        zoom_to_user_accuracy={@zoom_to_accuracy}
-        on_geolocate={:located}
-        on_error={:location_failed}
-        on_track_start={:tracking_started}
-        on_track_end={:tracking_stopped}
-      />
-      <HoloMap.Control.Fullscreen position="top-left" on_enter={:entered} on_exit={:left} />
-    </HoloMap.Map>
+      <HoloMap.Map
+        cid="controls"
+        style={@style}
+        center={{-70.0, 19.0}}
+        zoom={5}
+        height="480px"
+        class="map"
+      >
+        <HoloMap.Control.Navigation position="top-right" />
+        <HoloMap.Control.Geolocate
+          position="top-right"
+          track_user_location
+          zoom_to_user_accuracy={@zoom_to_accuracy}
+          on_geolocate={:located}
+          on_error={:location_failed}
+          on_track_start={:tracking_started}
+          on_track_end={:tracking_stopped}
+        />
+        <HoloMap.Control.Fullscreen
+          position="top-left"
+          container="controls-frame"
+          on_enter={:entered}
+          on_exit={:left}
+        />
+        <HoloMap.Control.Logo position="bottom-left" compact />
+      </HoloMap.Map>
+    </div>
 
     <h2>Control events</h2>
     <ul class="log">

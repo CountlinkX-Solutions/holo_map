@@ -14,7 +14,8 @@ defmodule Demo.VectorPage do
       tiles: @tiles,
       last: "",
       filter_europe: false,
-      fill_colour: "#334155"
+      fill_colour: "#334155",
+      debug: false
     )
   end
 
@@ -43,12 +44,18 @@ defmodule Demo.VectorPage do
       The globe button switches the projection. Mercator inflates everything far from the
       equator, which is the wrong story for a world view. Press it and the distortion goes.
     </p>
+    <p>
+      The debug button turns on MapLibre's tile boundaries and collision boxes through
+      <code>show_tile_boundaries</code> and <code>show_collision_boxes</code>, which apply as they
+      change, without rebuilding the map.
+    </p>
 
     <div class="controls">
       <button $click={:toggle_filter}>{Demo.VectorPage.filter_label(@filter_europe)}</button>
       <button $click={:set_colour, colour: "#334155"}>Slate</button>
       <button $click={:set_colour, colour: "#166534"}>Green</button>
       <button $click={:reset_view}>Reset view</button>
+      <button $click={:toggle_debug}>{Demo.VectorPage.debug_label(@debug)}</button>
     </div>
 
     <p>
@@ -73,6 +80,8 @@ defmodule Demo.VectorPage do
       height="480px"
       class="map"
       attribution_control={false}
+      show_tile_boundaries={@debug}
+      show_collision_boxes={@debug}
     >
       <HoloMap.Source.Vector id="demo" url={@tiles} max_zoom={5} encoding="mvt" />
 
@@ -108,11 +117,19 @@ defmodule Demo.VectorPage do
   def filter_label(false), do: "Filter to Europe"
 
   @doc false
+  def debug_label(true), do: "Hide debug views"
+  def debug_label(false), do: "Show debug views"
+
+  @doc false
   def europe_filter(false), do: nil
   def europe_filter(true), do: ["==", ["get", "CONTINENT"], "Europe"]
 
   def action(:toggle_filter, _params, component) do
     put_state(component, :filter_europe, !component.state.filter_europe)
+  end
+
+  def action(:toggle_debug, _params, component) do
+    put_state(component, :debug, !component.state.debug)
   end
 
   def action(:set_colour, params, component) do

@@ -93,6 +93,12 @@
   @apply mt-3;
 }
 
+/* The controls page makes this element fullscreen, the status line and the
+   map together, and the browser gives a fullscreen element no background. */
+#controls-frame:fullscreen {
+  @apply overflow-auto bg-white p-6 dark:bg-zinc-950;
+}
+
 .log {
   @apply mt-4 space-y-1 font-mono text-[13px] text-zinc-600 dark:text-zinc-400;
 }
