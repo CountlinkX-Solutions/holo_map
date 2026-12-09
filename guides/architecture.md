@@ -12,7 +12,9 @@ A map library needs three hooks from its framework:
 
 Hologram 0.13 offers one and a half, as 0.12 did. `init/2` and `init/3` run once per
 component instance, and `put_action/2` can schedule client-side work from there
-which covers mount. There is no "props changed" hook and no unmount hook. And
+which covers mount, except on a page restored from history, where `init` does
+not run (see "Pages restored from history" below). There is no "props changed"
+hook and no unmount hook. And
 JavaScript interop runs **only inside action handlers**: it is a no-op during
 server-side rendering and inside `init` itself.
 
@@ -224,6 +226,38 @@ dispatches: MapLibre goes on firing for the outgoing map in the moment between
 the patch and its disposal, and a `sourcedata` it fired then reached the
 destination page's `action/3` until the dispatch guard used the same test.
 
+## Pages restored from history
+
+When the browser goes Back or Forward, Hologram restores the page from a
+snapshot of its components' state, taken when the page was left, and runs no
+`init`. The boot action `init` puts in place on a first load never comes, and
+the container would stay empty. So `HoloMap.Map` renders, after its
+definitions, a script that dispatches the same boot action through
+`Hologram.dispatchAction`. Hologram runs a script when it puts it in the page:
+on a first load, on a navigation and on a restore. It keys a script by its
+code, which names the cid, so a render that keeps the script does not run it
+again. On a first load and on a navigation both boots come, and the second
+finds the map built on its container and only reconciles it. The script
+carries the cid as the text of two JavaScript strings, which Hologram escapes
+for a string inside a script, on the server and in the browser alike, so a
+cid built from text a user wrote can end neither the string nor the element.
+
+The boot goes through an action, rather than from the script straight into
+the runtime, because of where the runtime lives. Hologram builds one bundle per
+page, and each carries its own copy of `runtime.mjs`, with its own registry of
+maps. Hologram keeps one set of JavaScript bindings per Elixir module, which
+the page bundle that loaded last sets, so `HoloMap.Runtime` reaches that
+bundle's copy whatever page is on screen, and a page restored without loading
+its bundle again leaves the bindings as they are. A boot through
+`HoloMap.Runtime` lands in the copy that every `HoloMap.API` call and request
+reaches as well.
+
+`Hologram.dispatchAction` runs the action in a task of its own, after the
+MutationObserver callbacks of the render that put the restored page in. When
+the page left held a map in the same place, that render patched its container
+into the restored map's, and the copy of the runtime that built the left map
+has removed it by the time the restored map is built on the same element.
+
 ## Testing
 
 Three suites, because the library has two halves and only one of them runs on
@@ -253,4 +287,6 @@ The split is forced: Hologram's JS interop is a no-op on the server, so no
 amount of ExUnit reaches `runtime.mjs`. The unit tests run on every push to
 `main` and on every pull request; only the browser suite shows that MapLibre
 accepts what the reconciler hands it. Both navigation bugs above were found by
-the browser suite and are pinned there.
+the browser suite and are pinned there. Its navigation script also goes Back
+and Forward between pages with and without maps, and checks that each
+restored map works as on a first load and that no map outlives its page.

@@ -66,6 +66,11 @@ end
 > end
 > ```
 
+An action chained from `init` does not run on a page the browser goes Back or
+Forward to, which Hologram restores without running `init`: the map starts
+where its props put it (see "Pages restored from history" in the
+[Limitations guide](limitations.html)).
+
 Calls made before the map has booted, or before its style finishes loading, are
 queued and replayed in order, so an action scheduled from `init` is not lost,
 even when it runs before the map's own boot action. Calls for a map that has not
