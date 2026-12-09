@@ -32,7 +32,11 @@ defmodule Demo.MainLayout do
        {:live, "Live data", Demo.LiveDataPage}
      ]},
     {"Overlays",
-     [{:markers, "Markers", Demo.MarkersPage}, {:controls, "Controls", Demo.ControlsPage}]},
+     [
+       {:markers, "Markers", Demo.MarkersPage},
+       {:controls, "Controls", Demo.ControlsPage},
+       {:stacking, "Stacking order", Demo.StackingPage}
+     ]},
     {"Elevation",
      [
        {:terrain, "Terrain", Demo.TerrainPage},

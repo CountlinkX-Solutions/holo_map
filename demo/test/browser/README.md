@@ -193,6 +193,10 @@ the demo's `Plug.Static` answers, then a `request_rules` header on the
 towns' GeoJSON request and on no other, the sprite's and PMTiles' own reads
 of the archive among them, read from the browser context, which sees the
 requests MapLibre's worker makes, and a new key on MapLibre's next request;
+on the stacking page, three fill layers and three markers rendered in a
+`{%for}` from one list in state, MapLibre's stack and the markers' elements
+following the list as it is reversed and its bottom item raised, each layer
+and marker the object it was;
 teardown releasing the WebGL context; and, in a
 Chromium started without WebGL, a map MapLibre cannot build reporting it
 through `on_error`, each of two maps on a page reporting its own failure, and

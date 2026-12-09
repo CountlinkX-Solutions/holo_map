@@ -2374,6 +2374,74 @@ record("pmtiles: nothing errored, and on_error heard nothing",
   consoleErrors.length === errorsBeforePMTiles && (await page.getByRole("alert").count()) === 0,
   consoleErrors.slice(errorsBeforePMTiles, errorsBeforePMTiles + 2).join(" | "));
 
+// --- stacking: layers and markers rendered in a {%for} follow the list -------
+// The stacking page renders three fill layers and three markers from one list
+// in its state, bottom first. Hologram keys the loop's items by their :id and
+// moves their elements when the list is reordered, and the browser runtime
+// reconciles the definitions by data-hm-key: the layers must then stack in
+// MapLibre as the list does, and the markers' elements follow it among the
+// map's markers, the last one drawn over the others. Each layer and each
+// marker is tagged on the first reading, so a layer or marker taken off the
+// map and built again would show as untagged.
+await step("stacking: layers and markers in a {%for} follow the list", async () => {
+  const errorsBefore = consoleErrors.length;
+  await page.goto(`${BASE}/stacking`, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => window.HoloMap?.map?.("stacking")?.loaded(), null, { timeout: 20000 });
+  await page.waitForFunction(
+    () => document.querySelectorAll("#hm--stacking .maplibregl-marker.stack-chip").length === 3,
+    null, { timeout: 10000 });
+
+  const reading = () => page.evaluate(() => {
+    const map = window.HoloMap.map("stacking");
+    const markers = Array.from(document.querySelectorAll("#hm--stacking .maplibregl-marker.stack-chip"));
+    const swatchOf = (element) =>
+      Array.from(element.classList).find((name) => name.startsWith("stack-chip-")).slice("stack-chip-".length);
+    return {
+      layers: map.getLayersOrder().filter((id) => id.startsWith("square-")).map((id) => id.slice("square-".length)),
+      markers: markers.map(swatchOf),
+      sameLayers: ["amber", "teal", "violet"].every((id) => map.getLayer(`square-${id}`)?.__stackTag === id),
+      sameMarkers: markers.every((element) => element.__stackTag === swatchOf(element)),
+      list: document.getElementById("stacking-order").textContent.trim(),
+    };
+  });
+
+  await page.evaluate(() => {
+    const map = window.HoloMap.map("stacking");
+    ["amber", "teal", "violet"].forEach((id) => { map.getLayer(`square-${id}`).__stackTag = id; });
+    document.querySelectorAll("#hm--stacking .maplibregl-marker.stack-chip").forEach((element) => {
+      element.__stackTag = Array.from(element.classList)
+        .find((name) => name.startsWith("stack-chip-")).slice("stack-chip-".length);
+    });
+  });
+
+  const first = await reading();
+  record("stacking: the layers stack as the list is ordered, the first at the bottom",
+    first.layers.join() === "amber,teal,violet", JSON.stringify(first));
+  record("stacking: the markers' elements follow the list, the last one on top",
+    first.markers.join() === "amber,teal,violet", JSON.stringify(first));
+
+  const reorder = async (button, list, expected, what) => {
+    await page.getByRole("button", { name: button }).click();
+    await page.waitForFunction((list) =>
+      document.getElementById("stacking-order").textContent.trim() === list, list, { timeout: 5000 });
+    await page.waitForTimeout(800);
+    const after = await reading();
+    record(`stacking: ${what}, the layers moved in MapLibre's stack`,
+      after.layers.join() === expected, JSON.stringify(after));
+    record(`stacking: ${what}, the markers' elements moved with the list`,
+      after.markers.join() === expected, JSON.stringify(after));
+    record(`stacking: ${what}, every layer and marker is the object it was`,
+      after.sameLayers && after.sameMarkers, JSON.stringify(after));
+  };
+
+  await reorder("Reverse the list", "Violet, Teal, Amber", "violet,teal,amber", "reversed");
+  await reorder("Bring the bottom one to the top", "Teal, Amber, Violet", "teal,amber,violet",
+    "the bottom one raised");
+
+  record("stacking: nothing errored", consoleErrors.length === errorsBefore,
+    consoleErrors.slice(errorsBefore, errorsBefore + 2).join(" | "));
+});
+
 // --- teardown: navigating away must dispose the WebGL context ---------------
 await page.goto(`${BASE}/basic`, { waitUntil: "domcontentloaded" });
 await waitForMap("basic");

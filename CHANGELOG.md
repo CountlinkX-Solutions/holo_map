@@ -21,6 +21,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   that builds the map through a `map_cid` state key, which Hologram 0.13
   rejects because the component does not declare it. The cid is now the
   action's param. Nothing an application can reach read that key.
+- **Breaking:** layers and markers rendered in a `{%for}` follow the list
+  when it is reordered. Hologram 0.13 keys a loop's items and moves their
+  elements, and the browser runtime now moves the layers in MapLibre's stack
+  to where the template puts them, and the markers' elements among the map's
+  markers, so that each marker is drawn over the ones declared before it.
+  Every layer and marker stays the object it was. Before, a reorder left
+  both as they were: MapLibre's stack no longer matched the template, which
+  `HoloMap.Layer`'s Ordering section says it follows, and the markers kept
+  the order they were added in. A marker added after the others, rendered
+  conditionally or built again for an option MapLibre takes only at build
+  time, still goes on top of them until a reorder.
 
 ### Security
 
