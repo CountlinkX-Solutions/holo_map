@@ -2129,6 +2129,29 @@ describe("definitions that move to another place in the template", () => {
     assert.deepEqual(handle.map.callsTo("removeLayer"), []);
   });
 
+  // An unkeyed item's element stays where it is, and takes the attributes of
+  // the item now at its place: the definitions carry their keys to new
+  // elements, and arrive in the new order all the same.
+  test("restacks a reorder written into the definitions' elements in place", async () => {
+    const handle = loadedCitiesMap([HALO]);
+    const [circles, labels, halo] = ["cities-circles", "cities-labels", "cities-halo"].map(
+      (key) => handle.def(key),
+    );
+    const attributes = (element) =>
+      ["data-hm-key", "data-hm-spec"].map((name) => [name, element.getAttribute(name)]);
+    const [circlesAttributes, haloAttributes] = [circles, halo].map(attributes);
+
+    haloAttributes.forEach(([name, value]) => circles.setAttribute(name, value));
+    circlesAttributes.forEach(([name, value]) => halo.setAttribute(name, value));
+    await settle();
+
+    assert.equal(handle.def("cities-labels"), labels);
+    assert.deepEqual(handle.map.layerIds(), ["cities-halo", "cities-labels", "cities-circles"]);
+    assert.deepEqual(handle.map.callsTo("removeLayer"), []);
+    assert.deepEqual(handle.map.callsTo("addLayer"), []);
+    assert.equal(handle.map.callsTo("moveLayer").length, 2);
+  });
+
   test("moves no layer when only a source moves", async () => {
     const handle = loadedCitiesMap();
 
