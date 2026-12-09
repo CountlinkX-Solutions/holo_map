@@ -908,18 +908,21 @@ defmodule HoloMap.Map do
 
   # Booting has to happen in an action: Hologram's JS interop is a no-op during
   # server-side rendering and inside `init`, so the map can only be constructed
-  # once the client runtime is live. `put_action/2` is the supported way to
+  # once the client runtime is live. `put_action/3` is the supported way to
   # schedule that for mount time.
+  #
+  # The cid travels as the action's param, so the component puts nothing in
+  # its state: since Hologram 0.13 every state key has to be declared, and the
+  # state is the application's to read.
   defp mount(props, component) do
     component
-    |> put_state(:map_cid, props.cid)
     |> put_context(Def.context_key(), props.cid)
-    |> put_action(:__holo_map_boot__)
+    |> put_action(:__holo_map_boot__, cid: props.cid)
   end
 
   @impl Hologram.Component
-  def action(:__holo_map_boot__, _params, component) do
-    Runtime.boot(component.state.map_cid)
+  def action(:__holo_map_boot__, params, component) do
+    Runtime.boot(params.cid)
     component
   end
 

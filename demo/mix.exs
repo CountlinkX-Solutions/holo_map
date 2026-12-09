@@ -300,7 +300,7 @@ defmodule Demo.MixProject do
   defp deps do
     [
       {:holo_map, path: ".."},
-      {:hologram, "~> 0.12.11"},
+      {:hologram, "~> 0.13.0"},
       {:bandit, "~> 1.5"}
     ]
   end

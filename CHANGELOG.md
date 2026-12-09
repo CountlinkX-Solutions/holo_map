@@ -6,6 +6,35 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `HoloMap` now requires Hologram `~> 0.13.0`, that is 0.13.0
+  or a later 0.13 release, and is tested on 0.13.0. Hologram 0.12 is no longer
+  supported: 0.13.0 fixes GHSA-j232-gr87-p7h2 (see Security) and 0.12 gets no
+  backport. An application upgrades Hologram together with `HoloMap`, and
+  Hologram 0.13 brings breaking changes of its own, listed in the Upgrading
+  section of its release post: every key a page or component puts in its
+  state has to be declared with `state/2` or `state/3`, or Hologram raises
+  `Hologram.StateError`, and pages are sent with a strict Content Security
+  Policy by default.
+- `HoloMap.Map` keeps no state of its own. It handed its cid to the action
+  that builds the map through a `map_cid` state key, which Hologram 0.13
+  rejects because the component does not declare it. The cid is now the
+  action's param. Nothing an application can reach read that key.
+
+### Security
+
+- Hologram 0.13.0 fixes
+  [GHSA-j232-gr87-p7h2](https://github.com/bartblast/hologram/security/advisories/GHSA-j232-gr87-p7h2),
+  a stored XSS in server-rendered pages (CVSS 8.7): user text holding one of
+  the renderer's placeholder tokens could inject attributes, event handlers
+  among them, into a page rendered on the server. It affects Hologram 0.2.0
+  up to, not including, 0.13.0, and 0.12 gets no backport. The vulnerable code
+  is Hologram's, not `HoloMap`'s, but every `HoloMap` component renders the
+  data an application gives it into `data-*` attributes on the first load,
+  which is the pattern the advisory describes. Upgrade Hologram to 0.13, which
+  this release requires.
+
 ## [0.4.0] - 2026-12-01
 
 This release completes the camera, takes MapLibre's remaining options as props,
