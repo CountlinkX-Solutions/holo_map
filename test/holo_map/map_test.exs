@@ -844,13 +844,6 @@ defmodule HoloMap.MapTest do
       assert before_script =~ ~s(id="hm--explorer--defs")
     end
 
-    test "writes the cid into the script as the text of a JavaScript string" do
-      html = render(HoloMap.Map, cid: ~s(a"b</script>), style: "s.json")
-
-      assert html =~ ~S|"__holo_map_boot__", "a\"b\u{3C}/script>", {cid: "a\"b\u{3C}/script>"}|
-      refute html =~ ~s(a"b</script>)
-    end
-
     test "the boot action boots the map the param names, reading no state" do
       component = %Hologram.Component{state: %{}}
 
@@ -872,6 +865,168 @@ defmodule HoloMap.MapTest do
 
       assert %Hologram.Component.Action{name: :__holo_map_boot__, params: %{cid: "explorer"}} =
                component.next_action
+    end
+  end
+
+  # An application can build a cid from text a user wrote. The boot script
+  # writes the cid into two JavaScript string literals, which Hologram escapes
+  # as the text of a string literal, and the element ids and the definitions'
+  # data-hm-map attribute carry it as attribute values. The markup is read
+  # with an HTML parser (LazyHTML, which Hologram depends on), as a browser
+  # reads it, and the script's text with the grammar of a JavaScript string.
+  describe "a cid built from user text" do
+    @hostile_cids [
+      ~s|a");alert(1);//|,
+      ~s|</script><img src=x onerror=alert(1)>|,
+      ~s|<!--<script>|,
+      "back\\slash\\",
+      "quote' back` dollar ${alert(1)}",
+      "line\nfeed",
+      "carriage\rreturn",
+      "line\u2028separator\u2029paragraph",
+      "nul\0byte"
+    ]
+
+    for cid <- @hostile_cids do
+      test "is read back exactly from the boot script, one statement: #{inspect(cid)}" do
+        cid = unquote(cid)
+        html = LazyHTML.from_fragment(render(HoloMap.Map, cid: cid, style: "s.json"))
+
+        # The wrapper, the container, the definitions, the map definition and
+        # the script, and nothing the cid could have added.
+        assert html |> LazyHTML.query("*") |> Enum.map(&LazyHTML.tag/1) ==
+                 [["div"], ["div"], ["div"], ["div"], ["script"]]
+
+        text = html |> LazyHTML.query("script") |> LazyHTML.text()
+
+        assert parse_boot_call(text) == {:ok, ["__holo_map_boot__", cid, cid]}
+      end
+
+      # The HTML parser reads a carriage return in an attribute of the page
+      # the server sends as a line feed, and a NUL as U+FFFD, as it reads any
+      # attribute value. In a browser, Hologram's first render then sets the
+      # attribute to the value the page rendered, which a map whose cid holds
+      # a carriage return was seen to boot on.
+      test "is read back from the container's, the definitions' and the map definition's attributes: #{inspect(cid)}" do
+        cid = unquote(cid)
+        html = LazyHTML.from_fragment(render(HoloMap.Map, cid: cid, style: "s.json"))
+
+        in_document =
+          cid |> String.replace(["\r\n", "\r"], "\n") |> String.replace(<<0>>, "\ufffd")
+
+        assert html |> LazyHTML.query("[id]") |> LazyHTML.attribute("id") ==
+                 ["hm--" <> in_document, "hm--" <> in_document <> "--defs"]
+
+        assert html |> LazyHTML.query("[data-hm-map]") |> LazyHTML.attribute("data-hm-map") ==
+                 [in_document]
+      end
+    end
+
+    # The boot script holds exactly one statement: the call below, its three
+    # strings decoded. Anything else, before, between or after, is an error.
+    defp parse_boot_call(text) do
+      with {:ok, rest} <- expect(text, "globalThis.Hologram?.dispatchAction?.("),
+           {:ok, action, rest} <- js_string(rest),
+           {:ok, rest} <- expect(rest, ", "),
+           {:ok, target, rest} <- js_string(rest),
+           {:ok, rest} <- expect(rest, ", {cid: "),
+           {:ok, param, rest} <- js_string(rest),
+           {:ok, ""} <- expect(rest, "});") do
+        {:ok, [action, target, param]}
+      end
+    end
+
+    defp expect(text, prefix) do
+      if String.starts_with?(text, prefix) do
+        {:ok, binary_part(text, byte_size(prefix), byte_size(text) - byte_size(prefix))}
+      else
+        {:error, {:expected, prefix, text}}
+      end
+    end
+
+    # A double-quoted StringLiteral of ECMA-262: a code point other than the
+    # quote, a backslash, LF and CR stands for itself (U+2028 and U+2029 too,
+    # since ES2019), and an escape sequence for the code point it names.
+    # Returns the decoded string and the text after the closing quote.
+    defp js_string(<<?", rest::binary>>), do: js_chars(rest, [])
+    defp js_string(text), do: {:error, {:expected_string, text}}
+
+    defp js_chars(<<?", rest::binary>>, acc) do
+      {:ok, acc |> Enum.reverse() |> IO.iodata_to_binary(), rest}
+    end
+
+    defp js_chars(<<?\\, rest::binary>>, acc) do
+      with {:ok, decoded, rest} <- js_escape(rest), do: js_chars(rest, [decoded | acc])
+    end
+
+    defp js_chars(<<char, _rest::binary>> = text, _acc) when char in [?\n, ?\r] do
+      {:error, {:line_terminator, text}}
+    end
+
+    defp js_chars(<<char::utf8, rest::binary>>, acc), do: js_chars(rest, [<<char::utf8>> | acc])
+    defp js_chars(text, _acc), do: {:error, {:unterminated, text}}
+
+    @single_escapes %{?b => "\b", ?f => "\f", ?n => "\n", ?r => "\r", ?t => "\t", ?v => "\v"}
+
+    defp js_escape(<<"u{", rest::binary>>) do
+      with [digits, rest] <- String.split(rest, "}", parts: 2),
+           {:ok, code_point} <- hex(digits, 1..6),
+           true <- code_point <= 0x10FFFF and code_point not in 0xD800..0xDFFF do
+        {:ok, <<code_point::utf8>>, rest}
+      else
+        _invalid -> {:error, {:escape, "u{" <> rest}}
+      end
+    end
+
+    defp js_escape(<<?u, digits::binary-size(4), rest::binary>>) do
+      case hex(digits, 4..4) do
+        {:ok, code_point} when code_point not in 0xD800..0xDFFF ->
+          {:ok, <<code_point::utf8>>, rest}
+
+        _invalid ->
+          {:error, {:escape, "u" <> digits}}
+      end
+    end
+
+    defp js_escape(<<?x, digits::binary-size(2), rest::binary>>) do
+      case hex(digits, 2..2) do
+        {:ok, code_point} -> {:ok, <<code_point::utf8>>, rest}
+        :error -> {:error, {:escape, "x" <> digits}}
+      end
+    end
+
+    defp js_escape(<<?0, next, _rest::binary>> = text) when next in ?0..?9 do
+      {:error, {:legacy_octal_escape, text}}
+    end
+
+    defp js_escape(<<?0, rest::binary>>), do: {:ok, <<0>>, rest}
+
+    defp js_escape(<<digit, _rest::binary>> = text) when digit in ?1..?9 do
+      {:error, {:legacy_octal_escape, text}}
+    end
+
+    # A line continuation stands for nothing.
+    defp js_escape(<<"\r\n", rest::binary>>), do: {:ok, "", rest}
+
+    defp js_escape(<<char::utf8, rest::binary>>) when char in [?\n, ?\r, 0x2028, 0x2029] do
+      {:ok, "", rest}
+    end
+
+    defp js_escape(<<char, rest::binary>>) when is_map_key(@single_escapes, char) do
+      {:ok, @single_escapes[char], rest}
+    end
+
+    # Any other code point, a quote, a backslash or a dollar sign among them,
+    # stands for itself.
+    defp js_escape(<<char::utf8, rest::binary>>), do: {:ok, <<char::utf8>>, rest}
+    defp js_escape(text), do: {:error, {:escape, text}}
+
+    defp hex(digits, lengths) do
+      if String.length(digits) in lengths and digits =~ ~r/\A[0-9a-fA-F]+\z/ do
+        {:ok, String.to_integer(digits, 16)}
+      else
+        :error
+      end
     end
   end
 end

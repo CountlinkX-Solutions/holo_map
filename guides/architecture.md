@@ -237,7 +237,10 @@ definitions, a script that dispatches the same boot action through
 on a first load, on a navigation and on a restore. It keys a script by its
 code, which names the cid, so a render that keeps the script does not run it
 again. On a first load and on a navigation both boots come, and the second
-finds the map built on its container and only reconciles it.
+finds the map built on its container and only reconciles it. The script
+carries the cid as the text of two JavaScript strings, which Hologram escapes
+for a string inside a script, on the server and in the browser alike, so a
+cid built from text a user wrote can end neither the string nor the element.
 
 The boot goes through an action, rather than from the script straight into
 the runtime, because of where the runtime lives. Hologram builds one bundle per
