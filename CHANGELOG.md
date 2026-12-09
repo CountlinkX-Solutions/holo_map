@@ -6,6 +6,32 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+This release moves `HoloMap` to Hologram 0.13, which fixes a stored XSS in
+server-rendered pages. An application on `HoloMap` 0.4 changes this when it
+upgrades, and the Installation guide's "Upgrading from HoloMap 0.4" section
+has the details:
+
+1. Require `{:hologram, "~> 0.13.0"}` together with this release; 0.4 requires
+   Hologram 0.12, and this release requires 0.13.
+2. Declare every key its pages and components put in their state, with
+   `state/2` or `state/3`. Hologram 0.13 raises `Hologram.StateError` for one
+   that is not declared. `HoloMap`'s components put nothing in their own
+   state, so there is nothing of `HoloMap`'s to declare.
+3. Configure any Content Security Policy with `config :hologram,
+   :content_security_policy` rather than a response header. Hologram sends a
+   strict one with every page, and `HoloMap` needs nothing added to it; inline
+   `on*` attributes, in a popup's or a marker's markup among other places, no
+   longer run. A policy that sets `default-src` needs the directives the
+   Installation guide lists.
+4. On a page that enforces Trusted Types, list `holo-map` in
+   `trusted_types` and keep `trusted_types_policy` on every map. Hologram
+   creates its own policy, so the page's `default` policy keeps only its
+   `createHTML`, and only for markup in markers and popups.
+5. Keep Node.js and npm for `maplibre-gl`, which Hologram never installed and
+   still does not. Hologram itself no longer runs npm.
+
+The changes that can break an application are marked **Breaking** below.
+
 ### Changed
 
 - **Breaking:** `HoloMap` now requires Hologram `~> 0.13.0`, that is 0.13.0
@@ -32,6 +58,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the order they were added in. A marker added after the others, rendered
   conditionally or built again for an option MapLibre takes only at build
   time, still goes on top of them until a reorder.
+
+- The README, the guides and the modules' examples describe Hologram 0.13:
+  every example that puts state declares it, the Installation guide's
+  Content Security Policy and Trusted Types sections say what a browser was
+  seen to do under Hologram 0.13's policy, with and without the directives
+  an application adds, and Node.js is described as what installs
+  `maplibre-gl`, not as a requirement of Hologram's.
 
 ### Security
 

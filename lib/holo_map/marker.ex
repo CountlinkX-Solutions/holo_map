@@ -96,6 +96,8 @@ defmodule HoloMap.Marker do
   > it. `Plug.HTML.html_escape/1`, which comes with Phoenix, does that. Call
   > it on the server, in `init/3` or a command:
   >
+  >     state :popup_html, :string
+  >
   >     name = Plug.HTML.html_escape(place.name)
   >     put_state(component, :popup_html, "Hi \#{name}")
   >
@@ -122,6 +124,8 @@ defmodule HoloMap.Marker do
 
   `on_click`, `on_drag_start`, `on_drag`, `on_drag_end`. Handlers receive
   `lng_lat`, which for the drag events is the position the marker moved to:
+
+      state :coords, :tuple
 
       def action(:pin_moved, params, component) do
         [lng, lat] = params.lng_lat

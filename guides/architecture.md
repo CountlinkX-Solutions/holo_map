@@ -10,7 +10,7 @@ A map library needs three hooks from its framework:
 2. **Update**: push every prop change into that long-lived object.
 3. **Unmount**: call `map.remove()` and release the WebGL context.
 
-Hologram 0.12 offers one and a half. `init/2` and `init/3` run once per
+Hologram 0.13 offers one and a half, as 0.12 did. `init/2` and `init/3` run once per
 component instance, and `put_action/2` can schedule client-side work from there
 which covers mount. There is no "props changed" hook and no unmount hook. And
 JavaScript interop runs **only inside action handlers**: it is a no-op during
@@ -95,6 +95,11 @@ of the library testable at all.
 Definitions render inside `#hm--<cid>--defs`, a hidden sibling of the canvas
 container. MapLibre owns `#hm--<cid>`; Hologram owns the defs. Keeping them
 apart means MapLibre's DOM and Hologram's DOM never contend for the same node.
+
+A definition's place among the others is its template order. Hologram keys
+the items of a `{%for}` and moves their elements when the list is reordered,
+so the runtime reads the same keys in a new order: it moves the layers in
+MapLibre's stack and the markers' elements to match, and keeps every object.
 
 ## Readiness
 

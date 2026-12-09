@@ -13,6 +13,8 @@ defmodule MyAppWeb.ExplorerPage do
   route "/explorer"
   layout MyAppWeb.Layout
 
+  state :style, :string
+
   def init(_params, component, _server) do
     put_state(component, :style, "https://demotiles.maplibre.org/style.json")
   end
@@ -68,6 +70,9 @@ routinely feeds several layers:
 anything else, typically a command, since that is what runs on the server:
 
 ```elixir
+state :style, :string
+state :parcels, :map
+
 def init(_params, component, _server) do
   component
   |> put_state(style: @style_url, parcels: empty_collection())
@@ -111,6 +116,9 @@ paint={%{
 Nothing special is required. Props are props:
 
 ```elixir
+state :colour, :string, default: "#3b82f6"
+state :filter, :list, default: ["all"]
+
 def template do
   ~HOLO"""
   <button $click={:toggle_colour}>Toggle</button>
@@ -162,6 +170,8 @@ MapLibre's `global-state` expression:
 ```
 
 ```elixir
+state :theme, :string, default: "light"
+
 def action(:set_theme, params, component) do
   put_state(component, :theme, params.theme)
 end
@@ -191,6 +201,8 @@ Add an event prop; write an ordinary action:
 ```
 
 ```elixir
+state :selected, :any
+
 def action(:parcel_clicked, params, component) do
   case params.features do
     [%{properties: %{parcel_id: id}} | _rest] -> put_state(component, :selected, id)
@@ -265,6 +277,8 @@ re-rendering the same centre twice should not re-animate. For that, use the
 imperative API from inside an action:
 
 ```elixir
+state :selected, :any
+
 def action(:show_result, params, component) do
   HoloMap.API.fly_to("explorer", center: {params.lng, params.lat}, zoom: 16, duration: 1_500)
   put_state(component, :selected, params.id)

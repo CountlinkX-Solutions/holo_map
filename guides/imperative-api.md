@@ -41,6 +41,8 @@ treats rendered props as the source of truth.
 Always from an action, always with the map's `cid` first:
 
 ```elixir
+state :selected, :any
+
 def action(:show_parcel, params, component) do
   HoloMap.API.fly_to("explorer", center: {params.lng, params.lat}, zoom: 17)
   put_state(component, :selected, params.id)
@@ -55,6 +57,8 @@ end
 > To move the camera at mount time, chain an action from `init`:
 >
 > ```elixir
+> state :style, :string
+>
 > def init(_params, component, _server) do
 >   component
 >   |> put_state(:style, @style_url)
@@ -242,6 +246,9 @@ reply channel described below, as features:
 ```elixir
 HoloMap.API.get_cluster_leaves("explorer", "stops", id, limit: 20, reply: :leaves_loaded)
 
+state :leaves, :list
+state :more, :boolean
+
 def action(:leaves_loaded, %{result: leaves, truncated: more}, component) do
   put_state(component, leaves: leaves, more: more)
 end
@@ -285,6 +292,10 @@ names the action that receives it, with `:reply`, and the answer arrives
 there as that action's params:
 
 ```elixir
+state :notice, :string
+state :selection, :list
+state :more_than_shown, :boolean
+
 def action(:select_in_box, params, component) do
   HoloMap.API.query_rendered_features("explorer",
     box: {{params.x1, params.y1}, {params.x2, params.y2}},
@@ -314,6 +325,9 @@ sends several questions to one action can tell the answers apart:
 ```elixir
 HoloMap.API.request("explorer", "getZoom", [], reply: %{action: :read, params: %{ref: "zoom"}})
 HoloMap.API.request("explorer", "getBounds", [], reply: %{action: :read, params: %{ref: "bounds"}})
+
+state :zoom, :float
+state :bounds, :list
 
 def action(:read, %{ref: "zoom", result: zoom}, component), do: put_state(component, :zoom, zoom)
 def action(:read, %{ref: "bounds", result: bounds}, component), do: put_state(component, :bounds, bounds)
@@ -395,6 +409,9 @@ browser measures the data URL before it sends anything: one longer than
 the image stays in the browser.
 
 ```elixir
+state :snapshot, :map
+state :notice, :string
+
 def action(:snapshot, _params, component) do
   HoloMap.API.export_image("explorer",
     reply: :snapshot_ready,

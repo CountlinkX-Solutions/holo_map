@@ -108,8 +108,10 @@ jobs:
           elixir-version: ${{ env.ELIXIR_VERSION }}
           otp-version: ${{ env.OTP_VERSION }}
 
-      # The Hologram compiler npm-installs its own assets and bundles with
-      # esbuild, and the demo's maplibre-gl comes from npm too.
+      # The demo's maplibre-gl comes from npm, with the other packages its
+      # layout and stylesheet use. Hologram itself needs no Node.js: it
+      # installs no npm package, and downloads its own esbuild from the npm
+      # registry the first time it compiles.
       - uses: actions/setup-node@v7
         with:
           node-version: "22"

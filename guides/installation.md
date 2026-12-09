@@ -5,19 +5,24 @@ dependency, the `maplibre-gl` npm package, and two static files served at a URL
 it can reach. Only the first is automatic.
 
 The reason is structural. Hologram resolves bare import specifiers such as `"maplibre-gl"`
-against the **host application's** `assets/package.json`, and its compiler
-npm-installs only its own. A library has no way to reach into either.
+against the **host application's** `assets/node_modules`, and installs no npm
+package itself. A library has no way to reach into either.
 
 ## Prerequisites
 
-Hologram 0.12 sets the floor, and it is a high one:
+Hologram 0.13 sets the floor, and it is a high one:
 
 | | Minimum |
 | --- | --- |
 | Elixir | 1.19 |
 | OTP | 28.1 |
-| Node.js | 20 |
 | A working Phoenix application | any |
+
+Node.js and npm install `maplibre-gl` (step 2), which declares Node.js 16.14
+and npm 8.1 or later in 6.20.0. Hologram itself no longer needs either: it
+installs no npm package, and downloads its own esbuild binary from the npm
+registry the first time it compiles, so that compile has to reach
+`registry.npmjs.org`.
 
 With `asdf`:
 
@@ -38,21 +43,23 @@ $ sudo apt install inotify-tools     # Debian/Ubuntu
 ```elixir
 def deps do
   [
-    {:hologram, "~> 0.12.11"},
-    {:holo_map, "~> 0.4"}
+    {:hologram, "~> 0.13.0"},
+    {:holo_map, "~> 0.5"}
   ]
 end
 ```
 
-`HoloMap` supports Hologram 0.12.11, the version it is tested on, and later 0.12
+`HoloMap` supports Hologram 0.13.0, the version it is tested on, and later 0.13
 releases. Hologram is not yet at 1.0, and a minor release can change behaviour
-the library depends on, as 0.12 did for prop validation and attribute escaping.
-The requirement therefore stops below 0.13.
+the library depends on, as 0.13 did by requiring declared state. The
+requirement therefore stops below 0.14. An application on `HoloMap` 0.4 and
+Hologram 0.12 upgrades both together, as
+[Upgrading from HoloMap 0.4](#upgrading-from-holomap-0-4) describes.
 
 Follow Hologram's own [installation guide](https://hologram.page/docs/installation)
 for the compiler entry, the router plug and the formatter, all of which belong
 to the application that owns the Phoenix endpoint, not to `HoloMap`. Hologram
-0.12 serves its bundles from its router, so the guide no longer has a static
+has served its bundles from its router since 0.12, so the guide has no static
 path step. An application set up with Hologram 0.11's guide can remove
 `"hologram"` from its endpoint's `Plug.Static` `only:` list, as
 [Serving the bundles](#serving-the-bundles) explains.
@@ -154,68 +161,133 @@ Or, if your application has a CSS pipeline, import it there instead:
 @import "maplibre-gl/dist/maplibre-gl.css";
 ```
 
+## Content Security Policy
+
+Hologram sends every page it renders a Content Security Policy of its own.
+On 0.13.0 the header reads:
+
+```text
+base-uri 'none'; form-action 'self'; frame-ancestors 'self'; object-src 'none';
+script-src 'nonce-…' 'strict-dynamic' 'unsafe-inline' https:
+```
+
+`HoloMap` needs nothing added to it. All 22 pages of the demo application,
+21 of them with maps, loaded in Chromium under that policy with no violation
+reported: MapLibre started its workers from
+`/assets/maplibre-gl-worker.mjs` and loaded styles, tiles, sprites, glyphs
+and images from the demo's own origin and from other hosts, which the policy
+does not restrict, and the `<script>` tags of the demo's layout, which load
+`pmtiles.js` and the script that registers JavaScript with `HoloMap`, ran
+with the nonce Hologram gives them. The policy refuses inline `on*`
+attributes, so markup a popup shows through `html` or a marker's slot cannot
+run a handler written into it: one inserted as markup was refused, and the
+browser reported it.
+
+The policy is configured with `config :hologram, :content_security_policy`,
+not with a header of the application's: Hologram raises when a page it
+renders carries a `content-security-policy` header put with
+`put_response_header`. A directive given in the configuration replaces
+Hologram's default for that directive, `false` removes one, and Hologram's
+documentation describes the rest.
+
+### A stricter policy
+
+A `default-src` restricts what Hologram's policy leaves open, and a page with
+a map then needs more. With `default-src 'self'` added to Hologram's policy,
+the demo's maps did not load, and the browser refused:
+
+* the `style` attribute `HoloMap.Map` renders on the map's container for its
+  `height` and `width` (`style-src-attr`);
+* the `data:` images in MapLibre's stylesheet, the icons of its controls
+  (`img-src`);
+* every request MapLibre made to another host for a style, tiles, a sprite,
+  glyphs or an image (`connect-src`).
+
+MapLibre's workers needed nothing more: the policy names no `worker-src`, so
+the browser checks a worker against Hologram's `script-src`. With these
+directives as well, ten of the demo's pages, among them its vector, raster,
+image, PMTiles, terrain, sprite, glyph and font pages, loaded with nothing
+refused:
+
+```elixir
+config :hologram, :content_security_policy,
+  default_src: [:self],
+  style_src_attr: [:unsafe_inline],
+  img_src: [:self, "data:"],
+  # Every host your styles, tiles, sprites, glyphs and images come from.
+  connect_src: [:self, "https://demotiles.maplibre.org", "https://tiles.openfreemap.org"]
+```
+
 ## Trusted Types
 
 A page whose Content Security Policy enforces Trusted Types, with
-`require-trusted-types-for 'script'`, has the browser refuse a string where it
-would become script or markup, unless a policy the page allows made it. Three
-parties on a page with a map reach such places:
+`require-trusted-types-for 'script'`, has the browser refuse a string where
+it would become script or markup, unless a policy the page allows made it.
+Add the two directives to Hologram's policy:
 
-* Hologram, which evaluates the code of each page with `new Function` and
-  loads page bundles by setting a script's `src`.
-* MapLibre, which starts its workers from a URL, and parses the attribution
-  of a source with a `DOMParser`, to sanitize it.
-* `HoloMap`'s components: a marker's slot markup, which the browser runtime
-  clones with `innerHTML`, and a popup's `html` or slot content and a
-  marker's `popup_html`, which MapLibre's `setHTML` inserts with `innerHTML`.
-
-`HoloMap.Map`'s `trusted_types_policy` covers MapLibre's. The browser runtime
-creates a policy of that name for MapLibre, which lets it start a worker only
-from the page's own origin, or from the `blob:` URL MapLibre makes from a
-worker on another origin, and hands an attribution on to MapLibre's
-sanitizer. Allow the name in the page's policy, and set it on every map:
-
-```text
-Content-Security-Policy: require-trusted-types-for 'script'; trusted-types default holo-map
+```elixir
+config :hologram, :content_security_policy,
+  require_trusted_types_for: [:script],
+  trusted_types: ["holo-map"]
 ```
+
+Hologram adds the name of its own policy, `hologram`, to `trusted_types`,
+and creates that policy for its own code: a page that followed a link loaded
+the next page's bundle through it, with nothing refused. Hologram 0.12 left
+its code to the page's `default` policy; on 0.13 the application creates no
+policy for Hologram.
+
+MapLibre needs a policy to start its workers from a URL, and to parse the
+attribution of a source with a `DOMParser`. `HoloMap.Map`'s
+`trusted_types_policy` has the browser runtime create a policy of that name
+for MapLibre, which lets it start a worker only from a URL of the page's own
+origin, and hands an attribution on to MapLibre's sanitizer. Set it on every
+map:
 
 ```elixir
 <HoloMap.Map cid="explorer" style={@style} trusted_types_policy="holo-map" />
 ```
 
+With the directives above and the prop, a map loaded its style and its tiles
+through its workers, with nothing refused and no `default` policy. On a page
+whose directive allowed `hologram` but not `holo-map`, the browser refused to
+create the policy, then MapLibre's workers and its attribution's markup, and
+the map did not load.
+
 Every map, because each page bundle carries its own copy of MapLibre (see
 the [Registering JavaScript guide](javascript.html#why-not-js_import)), and a
-copy without a policy cannot build its map on such a page: MapLibre reports
-that it "could not build the map", since the browser refuses its
-attribution's markup. The first map of each copy sets the policy (see
-`HoloMap.Map`'s "Settings for the whole page"). The browser runtime creates
-the policy once per page and hands it to every copy, so the directive needs
-no `'allow-duplicates'`. A browser without Trusted Types gets no policy, and
-needs none.
+copy without a policy cannot build its map on such a page. The first map of
+each copy sets the policy (see `HoloMap.Map`'s "Settings for the whole
+page"). The browser runtime creates the policy once per page and hands it to
+every copy, so the directive needs no `'allow-duplicates'`. A browser without
+Trusted Types gets no policy, and needs none.
 
-The rest belongs to the page's `default` policy, which the application
-creates in a script its layout loads before Hologram's: Hologram's code and
-page bundles, and the components' markup.
+The components' own markup belongs to the page's `default` policy: a
+marker's slot content, which the browser runtime clones with `innerHTML`, and
+a popup's slot content or `html` and a marker's `popup_html`, which MapLibre's
+`setHTML` inserts with `innerHTML`. Without a `default` policy the browser
+refused a marker's slot markup and a popup's slot content; with this one,
+created before the page's own scripts ran and its name allowed, both showed
+with nothing refused. Create it in a script your layout loads:
 
 ```javascript
 trustedTypes.createPolicy("default", {
-  // The code Hologram evaluates for each page.
-  createScript: (code) => code,
-  // Hologram's page bundles.
-  createScriptURL: (url) => {
-    if (new URL(url, location.href).pathname.startsWith("/hologram/")) return url;
-    throw new TypeError(`Blocked script URL ${url}`);
-  },
   // HoloMap's marker slot markup, popup html and slot content, and popup_html.
   createHTML: (html) => html,
 });
 ```
 
+```elixir
+config :hologram, :content_security_policy,
+  require_trusted_types_for: [:script],
+  trusted_types: ["holo-map", "default"]
+```
+
 `createHTML` above passes markup on unchanged, so what `HoloMap.Popup` and
 `HoloMap.Marker` say about escaping an untrusted value still holds. A page
 whose popups use `text` and `popup_text`, and whose markers have no slot
-content, gives the components' markup nothing to create, and can leave
-`createHTML` out.
+content, gives the components' markup nothing to create, and needs no
+`default` policy.
 
 ## Tile servers that want a header or a cookie
 
@@ -325,8 +397,8 @@ that uses `HoloMap` therefore carries its own copy, around 1.1 MB minified and
 download reused five times. That is inherent to Hologram's page-bundle model,
 not something this library can avoid.
 
-Hologram 0.12 takes care of most of what that implies. Hologram's router serves
-the bundles from Hologram's own build directory, as the gzip copies its compiler
+Hologram takes care of most of what that implies, as it has since 0.12.
+Hologram's router serves the bundles from Hologram's own build directory, as the gzip copies its compiler
 writes next to them, and with `cache-control: public, max-age=31536000,
 immutable`, which is safe because every bundle is named by its content hash. The
 application needs no `Plug.Static` or compression step of its own for them.
@@ -380,6 +452,8 @@ defmodule MyAppWeb.MapPage do
   route "/map"
   layout MyAppWeb.Layout
 
+  state :style, :string
+
   def init(_params, component, _server) do
     put_state(component, :style, "https://demotiles.maplibre.org/style.json")
   end
@@ -396,6 +470,66 @@ end
 
 You should get a world map with zoom buttons. If you get a coloured rectangle
 with no countries in it, step 3 is the one to revisit.
+
+## Upgrading from HoloMap 0.4
+
+`HoloMap` 0.5 requires Hologram 0.13, and 0.4 requires Hologram 0.12, so an
+application upgrades both together:
+
+```elixir
+{:hologram, "~> 0.13.0"},
+{:holo_map, "~> 0.5"}
+```
+
+```console
+$ mix deps.update hologram holo_map
+```
+
+Hologram 0.13 fixes a stored XSS in server-rendered pages,
+[GHSA-j232-gr87-p7h2](https://github.com/bartblast/hologram/security/advisories/GHSA-j232-gr87-p7h2),
+and `HoloMap`'s components render the data an application gives them into
+attributes on the first load, which is the pattern it describes. The Upgrading
+section of Hologram's [0.13 release post](https://hologram.page/blog/hologram-v0-13)
+lists Hologram's own breaking changes. These are the ones a page with a map
+meets:
+
+1. **Declare the state your pages and components put.** Hologram 0.13 raises
+   `Hologram.StateError` for a key that is not declared with `state/2` or
+   `state/3`, and every page that puts a style, data or a colour in its state
+   for a map does:
+
+   ```elixir
+   state :style, :string
+   state :parcels, :map
+   ```
+
+   `HoloMap.Map` itself puts nothing in its state, so there is nothing of
+   `HoloMap`'s to declare.
+
+2. **Move a Content Security Policy into Hologram's configuration.** Hologram
+   0.13 sends its own policy with every page, and `HoloMap` needs nothing
+   added to it. A policy the application set as a header goes into
+   `config :hologram, :content_security_policy` instead; one that restricts
+   styles, images or connections needs what [A stricter
+   policy](#a-stricter-policy) lists. Inline `on*` attributes no longer run,
+   in the markup of a popup's `html` or slot, or a marker's slot or
+   `popup_html`, among other places: use `on_click` and Hologram's event
+   bindings.
+
+3. **Trim the `default` Trusted Types policy.** On a page that enforces
+   Trusted Types, Hologram 0.13 creates its own policy, so the `createScript`
+   and `createScriptURL` the `default` policy had for Hologram can go, and the
+   directives move into the configuration, as [Trusted Types](#trusted-types)
+   shows. `trusted_types_policy` on every map is still needed, and the
+   `default` policy's `createHTML` too if the page has markup in its markers or
+   popups.
+
+4. **Keep Node.js for `maplibre-gl`.** Hologram no longer runs npm and
+   downloads its own esbuild, but `maplibre-gl` still comes from npm into the
+   application's `assets/`, so the `assets.install` step stays.
+
+Layers and markers rendered in a `{%for}` now follow the list when it is
+reordered, as the CHANGELOG describes; nothing needs changing for it.
 
 ## Troubleshooting
 

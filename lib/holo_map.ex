@@ -22,8 +22,9 @@ defmodule HoloMap do
   [Architecture guide](architecture.html) for why it works this way.
 
   The practical consequence: adding a layer, changing a paint property or
-  filtering features is an ordinary Hologram state update. You write
-  `put_state(component, :fill_color, "#ef4444")` and the map follows.
+  filtering features is an ordinary Hologram state update. You declare
+  `state :fill_color, :string`, write
+  `put_state(component, :fill_color, "#ef4444")`, and the map follows.
 
   ## Component index
 

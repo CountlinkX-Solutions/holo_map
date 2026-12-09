@@ -13,6 +13,8 @@ defmodule HoloMap.Source.GeoJSON do
         put_action(server, :parcels_loaded, parcels: Repo.geojson(params.bbox))
       end
 
+      state :parcels, :map
+
       def action(:parcels_loaded, params, component) do
         put_state(component, :parcels, params.parcels)
       end

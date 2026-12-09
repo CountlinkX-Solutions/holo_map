@@ -31,6 +31,8 @@ defmodule HoloMap.Control.Globe do
         <HoloMap.Control.Globe />
       </HoloMap.Map>
 
+      state :projection, :any
+
       def action(:projection_changed, params, component) do
         put_state(component, :projection, params.projection)
       end

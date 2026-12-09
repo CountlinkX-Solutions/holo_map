@@ -60,6 +60,8 @@ defmodule HoloMap.Layer do
   under the pointer, each with `id`, `source`, `source_layer`, `properties` and
   `geometry`:
 
+      state :selected, :any
+
       def action(:parcel_clicked, params, component) do
         case params.features do
           [%{properties: %{parcel_id: id}} | _rest] -> put_state(component, :selected, id)

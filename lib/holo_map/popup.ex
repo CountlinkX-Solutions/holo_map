@@ -59,6 +59,8 @@ defmodule HoloMap.Popup do
   > it. `Plug.HTML.html_escape/1`, which comes with Phoenix, does that. Call
   > it on the server, in `init/3` or a command:
   >
+  >     state :html, :string
+  >
   >     name = Plug.HTML.html_escape(place.name)
   >     put_state(component, :html, "<b>\#{name}</b>")
   >
@@ -94,7 +96,7 @@ defmodule HoloMap.Popup do
     * `text`, through MapLibre's `setText`, which puts it in a text node.
       Nothing in it is markup: `text={@name}` with a `@name` of
       `<img src=x onerror=alert(1)>` shows those characters. Written as a
-      literal, `text` arrives as any literal attribute does in Hologram 0.12,
+      literal, `text` arrives as any literal attribute does since Hologram 0.12,
       with its character references decoded and any inserted value joined
       unescaped, and the result shows as text all the same.
     * `html`, through MapLibre's `setHTML`, which inserts it as markup.
@@ -129,6 +131,8 @@ defmodule HoloMap.Popup do
           <h3>{@selected.name}</h3>
         </HoloMap.Popup>
       {/if}
+
+      state :selected, :map
 
       def action(:selection_cleared, _params, component) do
         put_state(component, :selected, nil)
