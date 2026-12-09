@@ -55,21 +55,23 @@ flickers, and there is no JavaScript in your application.
 ## Requirements
 
 - Elixir 1.19+, OTP 28.1+ (Hologram's own floor)
-- Hologram `~> 0.12.11`: 0.12.11, the version it is tested on, or a later 0.12 release
+- Hologram `~> 0.13.0`: 0.13.0, the version it is tested on, or a later 0.13 release
 - MapLibre GL JS `^6.19.0`, installed in the host application: written against 6.19.0, browser
   suites run on 6.19.0 and 6.20.0
+- Node.js and npm, to install `maplibre-gl` in the host application's `assets/`. Hologram itself
+  no longer needs them: it downloads its own esbuild, and installs no npm package
 
 ## Installation
 
 ```elixir
 def deps do
-  [{:holo_map, "~> 0.4"}]
+  [{:holo_map, "~> 0.5"}]
 end
 ```
 
 `HoloMap` cannot ship its npm dependency, because Hologram resolves bare import specifiers against the
-*host application's* `assets/package.json`. Three steps, once per application, and the
-[Installation guide](guides/installation.md) walks through them:
+*host application's* `assets/node_modules`, which Hologram does not install. Three steps, once per
+application, and the [Installation guide](guides/installation.md) walks through them:
 
 1. `npm install --prefix assets maplibre-gl@^6.19.0`
 2. Serve `maplibre-gl-worker.mjs` from `/assets/`. MapLibre's own resolution of its worker breaks

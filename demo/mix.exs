@@ -37,13 +37,14 @@ defmodule Demo.MixProject do
         "assets.data",
         "assets.gzip"
       ],
-      # Hologram npm-installs its own assets/package.json, never the host
-      # application's — it only puts assets/node_modules on esbuild's NODE_PATH.
-      # Installing maplibre-gl is therefore this app's job.
+      # Hologram installs no npm package, its own or the application's: it
+      # only puts assets/node_modules on esbuild's NODE_PATH, and downloads
+      # its own esbuild. Installing maplibre-gl, and the other packages this
+      # app uses, Tailwind among them, is therefore this app's job.
       "assets.install": &install_npm_deps/1,
-      # Hologram bundles the JavaScript itself. The only static assets this app
-      # owns are two stylesheets, one of which npm put in node_modules during
-      # compilation — so this runs after compile, not before.
+      # Hologram bundles the JavaScript itself. This copies the files this app
+      # serves as they are, MapLibre's stylesheet and worker and PMTiles'
+      # script among them, from the node_modules assets.install filled.
       "assets.copy": &copy_static_assets/1,
       "assets.css": &build_css/1,
       "assets.sprite": &build_sprite/1,
