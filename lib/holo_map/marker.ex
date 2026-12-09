@@ -94,12 +94,18 @@ defmodule HoloMap.Marker do
   >
   > The application must escape an untrusted value before it interpolates
   > it. `Plug.HTML.html_escape/1`, which comes with Phoenix, does that. Call
-  > it on the server, in `init/3` or a command:
+  > it on the server: in `init/3`, or in a command, which hands the escaped
+  > value to an action with `put_action/3`, since a command gets the server
+  > struct and cannot put state.
   >
   >     state :popup_html, :string
   >
-  >     name = Plug.HTML.html_escape(place.name)
-  >     put_state(component, :popup_html, "Hi \#{name}")
+  >     def init(_params, component, _server) do
+  >       place = MyApp.Places.get!(1)
+  >       name = Plug.HTML.html_escape(place.name)
+  >
+  >       put_state(component, :popup_html, "Hi \#{name}")
+  >     end
   >
   > A value that only needs showing, such as a place name, is safer in
   > `popup_text`, which MapLibre's `setText` puts in a text node:

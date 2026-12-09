@@ -48,10 +48,13 @@ The changes that can break an application are marked **Breaking** below.
   rejects because the component does not declare it. The cid is now the
   action's param. Nothing an application can reach read that key.
 - **Breaking:** layers and markers rendered in a `{%for}` follow the list
-  when it is reordered. Hologram 0.13 keys a loop's items and moves their
-  elements, and the browser runtime now moves the layers in MapLibre's stack
-  to where the template puts them, and the markers' elements among the map's
-  markers, so that each marker is drawn over the ones declared before it.
+  when it is reordered. Hologram 0.13 moves the elements of a loop's keyed
+  items, those with an `:id` or a `$key`, and writes unkeyed items into the
+  elements at their new places; either way the browser runtime, which
+  matches each definition by its `data-hm-key`, reads them in the new order.
+  It now moves the layers in MapLibre's stack to where the template puts
+  them, and the markers' elements among the map's markers, so that each
+  marker is drawn over the ones declared before it.
   Only the layers and markers out of place move, as few as can be: one item
   moved anywhere in the list costs one `moveLayer` or one move of a marker's
   element, and a list whose layers MapLibre already stacks in the new order

@@ -83,7 +83,9 @@ to write them:
 The application must therefore escape any value it does not control, such as
 user input or a field from an external service, before it interpolates it.
 `Plug.HTML.html_escape/1`, which comes with Phoenix, does that. Call it on the
-server, in `init/3` or a command, where the value arrives:
+server, where the value arrives: in `init/3`, or in a command, which hands the
+escaped value to an action with `put_action/3`, since a command gets the
+server struct and cannot put state:
 
 ```elixir
 state :coords, :tuple
@@ -212,8 +214,12 @@ longer works around it.
 
 ## Things Hologram does not offer yet
 
-As of Hologram 0.13.0, a component has `init`, `action`, `command` and
-`template`, and nothing else.
+As of Hologram 0.13.0, a component's callbacks are `init`, `action`,
+`command` and `template`. 0.13 adds `derived/3`, which declares a field
+computed again from the props and state it reads when they change, and
+`ready?`, which tells whether such a field shows the answer to its current
+query. Both compute values, and JS interop runs only in what an action
+reaches, so neither can tell the browser runtime that something changed.
 
 - **No "props changed" hook.** This is the whole reason for the DOM definition
   protocol described in [Architecture](architecture.html).

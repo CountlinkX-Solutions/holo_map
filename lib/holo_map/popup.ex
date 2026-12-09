@@ -57,12 +57,18 @@ defmodule HoloMap.Popup do
   >
   > The application must escape an untrusted value before it interpolates
   > it. `Plug.HTML.html_escape/1`, which comes with Phoenix, does that. Call
-  > it on the server, in `init/3` or a command:
+  > it on the server: in `init/3`, or in a command, which hands the escaped
+  > value to an action with `put_action/3`, since a command gets the server
+  > struct and cannot put state.
   >
   >     state :html, :string
   >
-  >     name = Plug.HTML.html_escape(place.name)
-  >     put_state(component, :html, "<b>\#{name}</b>")
+  >     def init(_params, component, _server) do
+  >       place = MyApp.Places.get!(1)
+  >       name = Plug.HTML.html_escape(place.name)
+  >
+  >       put_state(component, :html, "<b>\#{name}</b>")
+  >     end
   >
   > A value that only needs showing, such as a place name, is safer in
   > `text`. See the [Limitations guide](limitations.html#untrusted-content-in-popups).
