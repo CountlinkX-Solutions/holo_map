@@ -120,6 +120,15 @@ defmodule HoloMap.Marker do
   is rendered conditionally or MapLibre has to build it again for an option
   it takes only then, goes on top of them until the list is next reordered.
 
+  A reorder moves only the elements out of place, and moves them with
+  `Element.moveBefore` where the browser has it, as Chromium and Firefox do,
+  so a marker holding keyboard focus, or a control in its slot content that
+  holds it, keeps it, with no `blur` or `focus` event. A browser without
+  `moveBefore` takes focus from an element it moves; `HoloMap` then gives
+  focus back, but the element can hear `blur` and `focus` on the way, as it
+  does in Chromium with `moveBefore` taken away, and MapLibre ends a keyboard
+  drag of the marker on a `blur`.
+
   ## Events
 
   `on_click`, `on_drag_start`, `on_drag`, `on_drag_end`. Handlers receive

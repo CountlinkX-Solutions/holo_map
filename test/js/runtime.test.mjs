@@ -2528,6 +2528,78 @@ describe("definitions that move to another place in the template", () => {
     assert.deepEqual(handle.map.layerIds(), ["cities-labels", "cities-halo", "cities-circles"]);
   });
 
+  // A marker the user is on, or a control in its slot content, holds keyboard
+  // focus, which the browser takes from an element taken out of the document.
+  // `focusInMovedMarker` puts a button inside the first of three markers'
+  // elements, applies `prepare` to the canvas container, focuses the button,
+  // or what `focus` returns, and moves that marker to the end of the list.
+  const focusInMovedMarker = async (prepare = () => {}, focus = (button) => button) => {
+    const handle = mountMap({
+      defs: ["a", "b", "c"].map((key, at) => ({ kind: "marker", key, spec: { lngLat: [at, 0] } })),
+    });
+    const container = handle.map.getCanvasContainer();
+    const [first] = handle.map.markers;
+    const button = document.createElement("button");
+    first.getElement().appendChild(button);
+    prepare(container);
+    focus(button).focus();
+
+    move(handle, "a");
+    await settle();
+
+    assert.deepEqual(markerOrder(handle), [1, 2, 0]);
+    return { button, container };
+  };
+
+  test("keeps focus in a marker's element a reorder moves", async () => {
+    let moves = 0;
+    const { button } = await focusInMovedMarker((container) => {
+      const moveBefore = container.moveBefore;
+      container.moveBefore = (...args) => {
+        moves += 1;
+        return moveBefore.apply(container, args);
+      };
+    });
+
+    assert.equal(moves, 1);
+    assert.ok(document.activeElement === button, "the button has focus");
+  });
+
+  test("gives focus back to the element in a moved marker that had it, without moveBefore", async () => {
+    const { button } = await focusInMovedMarker((container) => {
+      container.moveBefore = undefined;
+    });
+
+    assert.ok(document.activeElement === button, "the button has focus");
+  });
+
+  test("moves a marker's element with insertBefore when moveBefore refuses it", async () => {
+    const { button } = await focusInMovedMarker((container) => {
+      container.moveBefore = () => {
+        throw new DOMException("refused", "HierarchyRequestError");
+      };
+    });
+
+    assert.ok(document.activeElement === button, "the button has focus");
+    assert.deepEqual(logged.errors, []);
+  });
+
+  test("leaves focus outside the moved markers where it is", async () => {
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+
+    const { button } = await focusInMovedMarker(
+      (container) => {
+        container.moveBefore = undefined;
+      },
+      () => outside,
+    );
+
+    assert.ok(document.activeElement === outside, "the outside button has focus");
+    assert.ok(document.activeElement !== button);
+    outside.remove();
+  });
+
   test("leaves a marker added after the others on top until the list is reordered", async () => {
     const pin = (key, lng) => ({ kind: "marker", key, spec: { lngLat: [lng, 0] } });
     const handle = mountMap({ defs: [pin("a", 0), pin("c", 2)] });
