@@ -18,6 +18,8 @@ jobs:
   library:
     name: Library
     runs-on: ubuntu-latest
+    # A job that hangs ends here, not at GitHub's six-hour default.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -63,6 +65,8 @@ jobs:
   dialyzer:
     name: Dialyzer
     runs-on: ubuntu-latest
+    # A job that hangs ends here, not at GitHub's six-hour default.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -94,6 +98,8 @@ jobs:
   demo:
     name: Demo
     runs-on: ubuntu-latest
+    # A job that hangs ends here, not at GitHub's six-hour default.
+    timeout-minutes: 20
     # The demo depends on the library by path and compiles it with the Hologram
     # compiler, which transpiles every component to JavaScript and bundles it
     # with the runtime. This is where a change that breaks a component's
