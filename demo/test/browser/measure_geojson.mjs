@@ -20,9 +20,10 @@ import { chromium } from "playwright";
 // does, so it leaves out Hologram's render, which is the same in both modes
 // and which cannot render that many features in the browser (see the live
 // data page). Part two clicks the live data page's buttons, Hologram's
-// render included, with the page's own fifteen hundred vehicles. Hologram
-// 0.12 logs every function an action runs to the console, and this script
-// listens to the console, so part two silences console.log in the page.
+// render included, with the page's own fifteen hundred vehicles. In
+// development Hologram logs every function an action runs to the console,
+// 4,561 lines for one move on 0.13.0, and this script listens to the
+// console, so part two silences console.log in the page.
 
 const BASE = process.env.HOLO_MAP_DEMO_URL || "http://localhost:4000";
 const WARM_UP = 3;

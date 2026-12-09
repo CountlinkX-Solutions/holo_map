@@ -4,6 +4,10 @@ defmodule Demo.PMTilesPage do
   route "/pmtiles"
   layout Demo.MainLayout, page_title: "PMTiles - HoloMap", active: :pmtiles
 
+  state :style, :map
+  state :key, :integer
+  state :errors, :list
+
   # A paper background and nothing else. Everything on top of it comes from
   # files the demo serves itself (see Demo.Data).
   @style %{

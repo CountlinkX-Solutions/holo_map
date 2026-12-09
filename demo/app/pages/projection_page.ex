@@ -4,6 +4,13 @@ defmodule Demo.ProjectionPage do
   route "/projection"
   layout Demo.MainLayout, page_title: "Projection - HoloMap", active: :projection
 
+  state :style, :map
+  state :choice, :string
+  state :projection, :any
+  state :reported, :any
+  state :reports, :integer
+  state :capitals, :map
+
   # MapLibre's demo tiles, for the countries both styles below draw.
   @tiles "https://demotiles.maplibre.org/tiles/tiles.json"
 

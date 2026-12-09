@@ -66,9 +66,14 @@ against the live map rather than against the DOM: `map.getSource/1`,
 `components.mjs` covers one map booting with a non-zero canvas and its controls;
 the settings MapLibre keeps for the whole page, the basic page's map asking
 for two workers, which MapLibre must start, counted as the page constructs
-them, and, on a page whose response enforces Trusted Types, its
-`trusted_types_policy` letting MapLibre start its workers and show its
-attribution, so the map loads its style and tiles with nothing refused;
+them, and, on a page whose Content Security Policy also enforces Trusted
+Types, with the two directives Hologram's configuration adds to its own and no
+`default` policy, its `trusted_types_policy` letting MapLibre start its
+workers and show its attribution, so the map loads its style and tiles with
+nothing refused, and a client-side navigation loading the next page's bundle
+through Hologram's own policy; on the markers page under the same directives,
+a marker's slot markup and a popup's slot content going through the page's
+`default` policy, which the page names, with nothing refused;
 `max_bounds` set from state holding the camera in, and set back to `nil` freeing
 it, with neither move reported to `on_move_end` while the user's drags are;
 `interactive` turning MapLibre's handlers off and on; a
@@ -84,7 +89,11 @@ itself finds, in its order, cut at the request's `limit` with the page saying
 so, and `HoloMap.API.request/4`'s `getCenter` must arrive as `[lng, lat]`,
 along with MapLibre reporting a query for a missing layer through its `error`
 event while the query runs, which the runtime relies on to answer with an
-error; markers including cloned slot markup; a popup opening from state;
+error; markers including cloned slot markup; a visitor's note shown in a
+marker's popup and in a `HoloMap.Popup` as characters, the popups holding none
+of its elements and Hologram's Content Security Policy having nothing to
+refuse, beside a control in which the same note inserted as markup has its
+handler refused and reported; a popup opening from state;
 keyboard focus moving into a marker's popup the user opens, and staying on
 the button that rebuilt the marker, or gave its popup new options, while the
 popup opens again, and moving into a `HoloMap.Popup` the page's state opens,
@@ -184,6 +193,10 @@ the demo's `Plug.Static` answers, then a `request_rules` header on the
 towns' GeoJSON request and on no other, the sprite's and PMTiles' own reads
 of the archive among them, read from the browser context, which sees the
 requests MapLibre's worker makes, and a new key on MapLibre's next request;
+on the stacking page, three fill layers and three markers rendered in a
+`{%for}` from one list in state, MapLibre's stack and the markers' elements
+following the list as it is reversed and its bottom item raised, each layer
+and marker the object it was;
 teardown releasing the WebGL context; and, in a
 Chromium started without WebGL, a map MapLibre cannot build reporting it
 through `on_error`, each of two maps on a page reporting its own failure, and

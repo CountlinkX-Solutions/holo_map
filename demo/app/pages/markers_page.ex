@@ -4,6 +4,22 @@ defmodule Demo.MarkersPage do
   route "/markers"
   layout Demo.MainLayout, page_title: "Markers and popups - HoloMap", active: :markers
 
+  state :style, :string
+  state :selected, :map
+  state :note, :string
+  state :note_open, :boolean
+  state :note_color, :string
+  state :note_popup_width, :string
+  state :note_anchor, :string
+  state :pointer_popup, :boolean
+  state :depot_open, :boolean
+  state :pin, :list
+  state :drag_events, :integer
+  state :drag_phase, :string
+  state :icon, :string
+  state :places, :map
+  state :icon_size, :float
+
   @style_url "https://demotiles.maplibre.org/style.json"
 
   # From MapLibre's own documentation assets. Note that the demo-tiles style
@@ -72,6 +88,11 @@ defmodule Demo.MarkersPage do
       button opens and closes the blue pin's popup through <code>popup_open</code>; a click on
       the pin still toggles it in between.
     </p>
+    <p>
+      Both maps name the Trusted Types policy <code>holo-map</code>, so the page also works
+      where its Content Security Policy enforces Trusted Types. The chip marker's and the
+      details popup's markup then need the page's <code>default</code> policy.
+    </p>
 
     <div class="controls">
       <span>draggable pin: {Demo.MarkersPage.format(@pin)} · {@drag_phase} · {@drag_events} drag events</span>
@@ -92,6 +113,7 @@ defmodule Demo.MarkersPage do
       zoom={6}
       height="480px"
       class="map"
+      trusted_types_policy="holo-map"
       on_click={:clear}
     >
       <HoloMap.Control.Navigation />
@@ -209,6 +231,7 @@ defmodule Demo.MarkersPage do
       zoom={6}
       height="420px"
       class="map"
+      trusted_types_policy="holo-map"
     >
       <HoloMap.Image id="place-pin" url={@icon} />
 

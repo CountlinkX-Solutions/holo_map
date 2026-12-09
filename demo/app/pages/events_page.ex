@@ -4,6 +4,16 @@ defmodule Demo.EventsPage do
   route "/events"
   layout Demo.MainLayout, page_title: "Events - HoloMap", active: :events
 
+  state :style, :string
+  state :ports, :map
+  state :moves, :integer
+  state :moving, :list
+  state :settled, :list
+  state :loading, :map
+  state :loaded, :list
+  state :missing, :list
+  state :log, :list
+
   @style_url "https://demotiles.maplibre.org/style.json"
 
   @ports [

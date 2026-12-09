@@ -4,6 +4,15 @@ defmodule Demo.CameraPage do
   route "/camera"
   layout Demo.MainLayout, page_title: "Camera API - HoloMap", active: :camera
 
+  state :style, :string
+  state :places, :list
+  state :last, :string
+  state :narrow, :boolean
+  state :panel, :boolean
+  state :pivot, :string
+  state :keyboard_rotation, :boolean
+  state :touch_rotation, :boolean
+
   @style_url "https://demotiles.maplibre.org/style.json"
 
   @places [

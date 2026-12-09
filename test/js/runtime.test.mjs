@@ -2085,6 +2085,85 @@ describe("remove", () => {
 
 // MapLibre refuses a layer whose source it does not hold. The runtime holds
 // the layer back instead, and adds it when the source appears.
+// Hologram keys the items of a {%for} and moves their elements when the list
+// is reordered, so the definitions arrive in a new order with nothing in them
+// changed. Layers stack in template order, and so do markers: each marker's
+// element comes after, and is drawn over, those of the markers declared
+// before it.
+describe("definitions that move to another place in the template", () => {
+  const HALO = {
+    kind: "layer",
+    key: "cities-halo",
+    spec: { type: "circle", source: "cities", paint: { "circle-radius": 8 } },
+  };
+
+  // Moves the definition keyed `key` to just before the one keyed `before`,
+  // or to the end, as Hologram moves a keyed loop item's element.
+  const move = (handle, key, before) => {
+    const element = handle.def(key);
+    element.parentNode.insertBefore(element, before === undefined ? null : handle.def(before));
+  };
+
+  const markerOrder = (handle) => {
+    const markers = [...handle.map.markers];
+    return [...handle.map.getCanvasContainer().children]
+      .map((element) => markers.find((marker) => marker.getElement() === element))
+      .filter(Boolean)
+      .map((marker) => marker.getLngLat().lng);
+  };
+
+  test("restacks the layers as the template now orders them, keeping each layer", async () => {
+    const handle = loadedCitiesMap([HALO]);
+    assert.deepEqual(handle.map.layerIds(), ["cities-circles", "cities-labels", "cities-halo"]);
+
+    move(handle, "cities-halo", "cities-circles");
+    move(handle, "cities-circles");
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ["cities-halo", "cities-labels", "cities-circles"]);
+    assert.deepEqual(handle.map.callsTo("removeLayer"), []);
+    assert.deepEqual(handle.map.callsTo("addLayer"), []);
+
+    move(handle, "cities-halo");
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ["cities-labels", "cities-circles", "cities-halo"]);
+    assert.deepEqual(handle.map.callsTo("removeLayer"), []);
+  });
+
+  test("moves no layer when only a source moves", async () => {
+    const handle = loadedCitiesMap();
+
+    move(handle, "cities");
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ["cities-circles", "cities-labels"]);
+    assert.deepEqual(handle.map.callsTo("moveLayer"), []);
+  });
+
+  test("moves the markers' elements as the template now orders them, keeping each marker", async () => {
+    const handle = mountMap({
+      defs: ["a", "b", "c"].map((key, at) => ({ kind: "marker", key, spec: { lngLat: [at, at] } })),
+    });
+    const markers = [...handle.map.markers];
+    assert.deepEqual(markerOrder(handle), [0, 1, 2]);
+
+    move(handle, "c", "a");
+    move(handle, "a");
+    await settle();
+
+    assert.deepEqual(markerOrder(handle), [2, 1, 0]);
+    assert.equal(handle.map.markers.size, 3);
+    assert.ok(markers.every((marker) => handle.map.markers.has(marker)));
+
+    move(handle, "c");
+    await settle();
+
+    assert.deepEqual(markerOrder(handle), [1, 0, 2]);
+    assert.ok(markers.every((marker) => handle.map.markers.has(marker)));
+  });
+});
+
 describe("layers waiting for their source", () => {
   test("adds a layer written above its source once the source is added", () => {
     const { map } = mountMap({ defs: [CIRCLES, SOURCE, LABELS] });

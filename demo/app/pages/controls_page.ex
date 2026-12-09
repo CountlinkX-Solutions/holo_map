@@ -4,6 +4,14 @@ defmodule Demo.ControlsPage do
   route "/controls"
   layout Demo.MainLayout, page_title: "Controls - HoloMap", active: :controls
 
+  state :style, :string
+  state :zoom_to_accuracy, :boolean
+  state :position, :tuple
+  state :tracking, :boolean
+  state :fullscreen, :boolean
+  state :notice, :string
+  state :log, :list
+
   @style_url "https://demotiles.maplibre.org/style.json"
 
   def init(_params, component, _server) do

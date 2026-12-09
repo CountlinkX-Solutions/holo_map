@@ -4,6 +4,15 @@ defmodule Demo.StylesPage do
   route "/styles"
   layout Demo.MainLayout, page_title: "Style changes - HoloMap", active: :styles
 
+  state :style, :any
+  state :choice, :string
+  state :before_labels, :string
+  state :dem, :string
+  state :icon, :string
+  state :stations, :map
+  state :halo, :string
+  state :last, :string
+
   # Two of OpenFreeMap's keyless styles. They share their sprite, their glyphs
   # and their sources, and differ in their layers.
   @bright "https://tiles.openfreemap.org/styles/bright"

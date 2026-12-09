@@ -44,7 +44,9 @@ defmodule HoloMap.Layer do
   to sit beneath one it is not written next to, such as a highlight layer under a
   label layer that belongs to the base style, for example. It can name a layer
   declared further down, or one rendered later, and takes effect once that
-  layer is on the map. Changing `before_id` moves the layer.
+  layer is on the map. Changing `before_id` moves the layer. Layers rendered
+  in a `{%for}` follow the list: reordering it moves the layers in MapLibre's
+  stack, each staying the layer it was.
 
   ## Events
 

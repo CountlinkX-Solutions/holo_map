@@ -4,6 +4,14 @@ defmodule Demo.ClusteringPage do
   route "/clustering"
   layout Demo.MainLayout, page_title: "Clustering - HoloMap", active: :clustering
 
+  state :style, :string
+  state :points, :map
+  state :radius, :integer
+  state :cluster_size, :integer
+  state :leaves, :list
+  state :more_leaves, :boolean
+  state :leaves_error, :string
+
   @style_url "https://demotiles.maplibre.org/style.json"
 
   def init(_params, component, _server) do

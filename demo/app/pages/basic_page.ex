@@ -4,6 +4,14 @@ defmodule Demo.BasicPage do
   route "/basic"
   layout Demo.MainLayout, page_title: "Basic map - HoloMap", active: :basic
 
+  state :style, :string
+  state :zoom, :integer
+  state :pitch, :integer
+  state :bounds, :list
+  state :interactive, :boolean
+  state :log, :list
+  state :notice, :string
+
   # In a HOLO template `@style` resolves to a prop or state entry, never to a
   # module attribute, so the style URL goes into state like any other value.
   @style_url "https://demotiles.maplibre.org/style.json"

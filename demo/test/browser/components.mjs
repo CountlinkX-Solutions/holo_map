@@ -25,6 +25,14 @@ const consoleErrors = [];
 page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text()); });
 page.on("pageerror", (e) => consoleErrors.push("pageerror: " + e.message));
 
+// What the page's Content Security Policy refused, for each document the page
+// loads. Hologram sends a strict one with every page.
+await page.addInitScript(() => {
+  window.__cspViolations = [];
+  document.addEventListener("securitypolicyviolation", (event) =>
+    window.__cspViolations.push(`${event.effectiveDirective}: ${(event.sample || event.blockedURI || "").slice(0, 80)}`));
+});
+
 // Report what MapLibre actually built, read from the live map instance.
 async function mapReport(cid) {
   return page.evaluate(async (cid) => {
@@ -89,36 +97,48 @@ await step("page settings: MapLibre started the workers worker_count asks for", 
   await fresh.close();
 });
 
-// On a page that enforces Trusted Types, MapLibre's worker URL and its
-// attribution's markup need a policy, which trusted_types_policy="holo-map"
-// has the browser runtime create before MapLibre builds the map. Hologram's
-// own code and bundles go through the page's default policy, as the
-// Installation guide shows. The page's response gets the header here.
-await step("page settings: the map draws on a page that enforces Trusted Types", async () => {
-  const strict = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+// Hologram sends every page its own Content Security Policy, scripts by
+// nonce. An application enforces Trusted Types by adding two directives to it
+// with config :hologram, :content_security_policy: require_trusted_types_for:
+// [:script], and trusted_types: ["holo-map"], to which Hologram adds the name
+// of its own policy, "hologram". The pages' responses get those two
+// directives here, added to the policy Hologram sent with its nonce.
+//
+// MapLibre's worker URL and its attribution's markup need a policy, which
+// trusted_types_policy="holo-map" has the browser runtime create before
+// MapLibre builds the map. Hologram's code and bundles need none of the
+// page's: Hologram creates its own, which a client-side navigation uses to
+// load the next page's bundle.
+//
+// A document Playwright fulfils has no address space of its own, and
+// Chromium's Local Network Access checks then refuse its requests to
+// localhost, the runtime's WebSocket among them. These pages run in a browser
+// without those checks.
+const TRUSTED_TYPES = "require-trusted-types-for 'script'; trusted-types hologram holo-map";
+const trustedTypesBrowser = await chromium.launch({
+  args: ["--disable-features=LocalNetworkAccessChecks"],
+});
+
+async function trustedTypesPage(path, directives, initScript = null) {
+  const strict = await trustedTypesBrowser.newPage({ viewport: { width: 1280, height: 900 } });
   await strict.addInitScript(() => {
     window.__violations = [];
     document.addEventListener("securitypolicyviolation", (event) =>
       window.__violations.push(`${event.violatedDirective}: ${(event.sample || "").slice(0, 60)}`));
-    trustedTypes.createPolicy("default", {
-      createScript: (code) => code,
-      createScriptURL: (url) => {
-        if (new URL(url, location.href).pathname.startsWith("/hologram/")) return url;
-        throw new TypeError(`Blocked script URL ${url}`);
-      },
-    });
   });
-  await strict.route(`${BASE}/basic`, async (route) => {
+  if (initScript) await strict.addInitScript(initScript);
+  await strict.route(`${BASE}${path}`, async (route) => {
     const response = await route.fetch();
-    await route.fulfill({
-      response,
-      headers: {
-        ...response.headers(),
-        "content-security-policy": "require-trusted-types-for 'script'; trusted-types default holo-map",
-      },
-    });
+    const headers = response.headers();
+    headers["content-security-policy"] = `${headers["content-security-policy"]}; ${directives}`;
+    await route.fulfill({ response, headers });
   });
-  await strict.goto(`${BASE}/basic`, { waitUntil: "domcontentloaded" });
+  await strict.goto(`${BASE}${path}`, { waitUntil: "domcontentloaded" });
+  return strict;
+}
+
+await step("page settings: the map draws on a page that enforces Trusted Types", async () => {
+  const strict = await trustedTypesPage("/basic", TRUSTED_TYPES);
   const drawn = await strict.waitForFunction(() => {
     const map = window.HoloMap?.map?.("basic");
     return map && map.isStyleLoaded() && map.areTilesLoaded();
@@ -128,8 +148,49 @@ await step("page settings: the map draws on a page that enforces Trusted Types",
     drawn, String(drawn));
   record("page settings: under Trusted Types, nothing was refused", violations.length === 0,
     violations.slice(0, 2).join(" | "));
+
+  await strict.getByRole("link", { name: "Index", exact: true }).click();
+  const arrived = await strict.waitForFunction(() => location.pathname === "/", null, { timeout: 15000 })
+    .then(() => true, () => false);
+  await strict.waitForTimeout(1000);
+  const afterNavigation = await strict.evaluate(() => ({
+    heading: document.querySelector("h1")?.textContent,
+    violations: window.__violations,
+  }));
+  record("page settings: under Trusted Types, Hologram's own policy loads the next page's bundle",
+    arrived && afterNavigation.heading === "HoloMap" && afterNavigation.violations.length === 0,
+    JSON.stringify(afterNavigation));
   await strict.close();
 });
+
+// The components' own markup is the page's to allow: a marker's slot content,
+// which the browser runtime clones with innerHTML, and a popup's slot content,
+// which MapLibre's setHTML inserts. Both go through the page's default
+// policy, which an application creates in a script its layout loads, and
+// names in the trusted-types directive. The markers page's maps name
+// holo-map too.
+await step("trusted types: a marker's and a popup's slot markup go through the page's default policy", async () => {
+  const strict = await trustedTypesPage("/markers", `${TRUSTED_TYPES} default`, () => {
+    trustedTypes.createPolicy("default", { createHTML: (html) => html });
+  });
+  await strict.waitForFunction(() => ["markers", "symbols"].every((cid) => {
+    const map = window.HoloMap?.map?.(cid);
+    return map && map.isStyleLoaded() && map.areTilesLoaded();
+  }), null, { timeout: 30000 });
+  const chip = await strict.evaluate(() => document.querySelector(".maplibregl-marker .chip")?.textContent);
+  record("trusted types: the chip marker's slot markup is on the map", chip === "Punta Cana", String(chip));
+  await strict.locator(".maplibregl-marker", { has: strict.locator(".chip") }).click({ timeout: 5000 });
+  const heading = await strict
+    .waitForFunction(() => document.querySelector(".maplibregl-popup-content h3")?.textContent, null, { timeout: 5000 })
+    .then((handle) => handle.jsonValue(), () => null);
+  record("trusted types: the details popup shows its slot content", heading === "Punta Cana", String(heading));
+  const violations = await strict.evaluate(() => window.__violations);
+  record("trusted types: with the page's default policy, the markers page had nothing refused",
+    violations.length === 0, violations.slice(0, 2).join(" | "));
+  await strict.close();
+});
+
+await trustedTypesBrowser.close();
 
 // --- basic page: a limit set and lifted from state, the map locked ----------
 // What the page logs is what on_move_end reported, so an unchanged log means
@@ -466,6 +527,13 @@ record("markers: the dragged position reached component state",
 // The visitor's note holds a <b> and an img whose onerror would set
 // window.holoMapInjected. Through MapLibre's setText both stay characters:
 // the popup holds no element of the note's, and the handler never runs.
+//
+// The page's Content Security Policy refuses an inline handler whatever
+// inserted it, so the handler not running proves nothing on its own. What
+// proves the note stayed text is the popup's DOM, which holds the note's
+// characters and none of its elements, and the policy having nothing to
+// refuse: markup that reached the page as elements would have had its handler
+// refused and reported, as the last check here shows it would.
 const FIRST_NOTE = '<img src=x onerror="window.holoMapInjected = true"> <b>Best beach</b> on the island';
 const SECOND_NOTE = '<b>Changed:</b> the reef <img src=x onerror="window.holoMapInjected = true">';
 
@@ -514,6 +582,45 @@ await step("popup text: a new text replaces the text of the open HoloMap.Popup",
   await page.waitForTimeout(900);
   recordNote("popup text: a new text replaces the text of the open HoloMap.Popup",
     await popupNote("note-popup"), FIRST_NOTE);
+});
+
+const noteViolations = await page.evaluate(() => window.__cspViolations.slice());
+record("popup text: no handler of the note's reached the page, which had nothing to refuse",
+  noteViolations.length === 0, noteViolations.slice(0, 2).join(" | "));
+
+// The control: the same note inserted as markup, as a popup taking it for
+// HTML would, makes the note's elements, and the page's policy refuses the
+// img's handler and reports it. In a page of its own, since the browser logs
+// the refusal as a console error.
+await step("popup text: the page's policy refuses and reports a handler that reaches the page", async () => {
+  const other = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await other.addInitScript(() => {
+    window.__cspViolations = [];
+    document.addEventListener("securitypolicyviolation", (event) =>
+      window.__cspViolations.push(`${event.effectiveDirective}: ${(event.sample || event.blockedURI || "").slice(0, 80)}`));
+  });
+  await other.goto(`${BASE}/markers`, { waitUntil: "domcontentloaded" });
+  const control = await other.evaluate((note) => new Promise((resolve) => {
+    const before = window.__cspViolations.length;
+    const holder = document.createElement("div");
+    holder.hidden = true;
+    holder.innerHTML = note;
+    document.body.appendChild(holder);
+    setTimeout(() => {
+      const result = {
+        elements: holder.querySelectorAll("img, b").length,
+        injected: window.holoMapInjected === true,
+        violations: window.__cspViolations.slice(before),
+      };
+      holder.remove();
+      resolve(result);
+    }, 1500);
+  }), FIRST_NOTE);
+  record("popup text: the note inserted as markup makes its elements, and the policy refuses its handler",
+    control.elements === 2 && !control.injected &&
+      control.violations.some((violation) => violation.startsWith("script-src")),
+    JSON.stringify(control));
+  await other.close();
 });
 
 record("popup text: nothing errored on the markers page", consoleErrors.length === 0,
@@ -2266,6 +2373,74 @@ page.context().off("requestfinished", onDataRequest);
 record("pmtiles: nothing errored, and on_error heard nothing",
   consoleErrors.length === errorsBeforePMTiles && (await page.getByRole("alert").count()) === 0,
   consoleErrors.slice(errorsBeforePMTiles, errorsBeforePMTiles + 2).join(" | "));
+
+// --- stacking: layers and markers rendered in a {%for} follow the list -------
+// The stacking page renders three fill layers and three markers from one list
+// in its state, bottom first. Hologram keys the loop's items by their :id and
+// moves their elements when the list is reordered, and the browser runtime
+// reconciles the definitions by data-hm-key: the layers must then stack in
+// MapLibre as the list does, and the markers' elements follow it among the
+// map's markers, the last one drawn over the others. Each layer and each
+// marker is tagged on the first reading, so a layer or marker taken off the
+// map and built again would show as untagged.
+await step("stacking: layers and markers in a {%for} follow the list", async () => {
+  const errorsBefore = consoleErrors.length;
+  await page.goto(`${BASE}/stacking`, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => window.HoloMap?.map?.("stacking")?.loaded(), null, { timeout: 20000 });
+  await page.waitForFunction(
+    () => document.querySelectorAll("#hm--stacking .maplibregl-marker.stack-chip").length === 3,
+    null, { timeout: 10000 });
+
+  const reading = () => page.evaluate(() => {
+    const map = window.HoloMap.map("stacking");
+    const markers = Array.from(document.querySelectorAll("#hm--stacking .maplibregl-marker.stack-chip"));
+    const swatchOf = (element) =>
+      Array.from(element.classList).find((name) => name.startsWith("stack-chip-")).slice("stack-chip-".length);
+    return {
+      layers: map.getLayersOrder().filter((id) => id.startsWith("square-")).map((id) => id.slice("square-".length)),
+      markers: markers.map(swatchOf),
+      sameLayers: ["amber", "teal", "violet"].every((id) => map.getLayer(`square-${id}`)?.__stackTag === id),
+      sameMarkers: markers.every((element) => element.__stackTag === swatchOf(element)),
+      list: document.getElementById("stacking-order").textContent.trim(),
+    };
+  });
+
+  await page.evaluate(() => {
+    const map = window.HoloMap.map("stacking");
+    ["amber", "teal", "violet"].forEach((id) => { map.getLayer(`square-${id}`).__stackTag = id; });
+    document.querySelectorAll("#hm--stacking .maplibregl-marker.stack-chip").forEach((element) => {
+      element.__stackTag = Array.from(element.classList)
+        .find((name) => name.startsWith("stack-chip-")).slice("stack-chip-".length);
+    });
+  });
+
+  const first = await reading();
+  record("stacking: the layers stack as the list is ordered, the first at the bottom",
+    first.layers.join() === "amber,teal,violet", JSON.stringify(first));
+  record("stacking: the markers' elements follow the list, the last one on top",
+    first.markers.join() === "amber,teal,violet", JSON.stringify(first));
+
+  const reorder = async (button, list, expected, what) => {
+    await page.getByRole("button", { name: button }).click();
+    await page.waitForFunction((list) =>
+      document.getElementById("stacking-order").textContent.trim() === list, list, { timeout: 5000 });
+    await page.waitForTimeout(800);
+    const after = await reading();
+    record(`stacking: ${what}, the layers moved in MapLibre's stack`,
+      after.layers.join() === expected, JSON.stringify(after));
+    record(`stacking: ${what}, the markers' elements moved with the list`,
+      after.markers.join() === expected, JSON.stringify(after));
+    record(`stacking: ${what}, every layer and marker is the object it was`,
+      after.sameLayers && after.sameMarkers, JSON.stringify(after));
+  };
+
+  await reorder("Reverse the list", "Violet, Teal, Amber", "violet,teal,amber", "reversed");
+  await reorder("Bring the bottom one to the top", "Teal, Amber, Violet", "teal,amber,violet",
+    "the bottom one raised");
+
+  record("stacking: nothing errored", consoleErrors.length === errorsBefore,
+    consoleErrors.slice(errorsBefore, errorsBefore + 2).join(" | "));
+});
 
 // --- teardown: navigating away must dispose the WebGL context ---------------
 await page.goto(`${BASE}/basic`, { waitUntil: "domcontentloaded" });

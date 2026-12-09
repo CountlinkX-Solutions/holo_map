@@ -4,13 +4,25 @@ defmodule Demo.LiveDataPage do
   route "/live"
   layout Demo.MainLayout, page_title: "Live data - HoloMap", active: :live
 
+  state :style, :string
+  state :vehicles, :map
+  state :incremental, :boolean
+  state :step, :integer
+  state :feed, :integer
+
   @style_url "https://demotiles.maplibre.org/style.json"
 
   # How many vehicles the fleet has, and how many a move or a feed update
-  # moves. With 3,000 the page's first render in the browser overflows the
-  # stack inside Hologram's runtime (Hologram 0.12), so the fleet stays at
-  # 1,500. test/browser/measure_geojson.mjs times larger fleets through the
-  # browser runtime alone.
+  # moves. A long enough fleet overflows the stack inside Hologram's runtime,
+  # in its pattern matching, while the page first renders in the browser, and
+  # the map never loads. Measured in Chromium on Hologram 0.13.0, the first
+  # render works with 1,875 vehicles and overflows with 2,060 (on 0.12, 3,000
+  # overflowed and 1,500 worked). A move re-renders the whole page: with
+  # 1,500 vehicles, measure_geojson.mjs times a median of 1.27 s from the
+  # click to the runtime's updateData call (0.12: 1.3 to 1.5 s), and with
+  # 1,875 a move took more than twice as long as with 1,500. So the fleet
+  # stays at 1,500. test/browser/measure_geojson.mjs times larger fleets
+  # through the browser runtime alone.
   @fleet_size 1500
   @batch 50
 

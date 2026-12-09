@@ -108,6 +108,16 @@ defmodule HoloMap.Marker do
   > in place when it changes. See the
   > [Limitations guide](limitations.html#untrusted-content-in-popups).
 
+  ## Ordering
+
+  Markers stack in the order the components appear in the template: a
+  marker's element comes after the elements of the markers declared before
+  it, and is drawn over them where they overlap. Markers rendered in a
+  `{%for}` follow the list when it is reordered: their elements move, and
+  each stays the marker it was. A marker added after the others, because it
+  is rendered conditionally or MapLibre has to build it again for an option
+  it takes only then, goes on top of them until the list is next reordered.
+
   ## Events
 
   `on_click`, `on_drag_start`, `on_drag`, `on_drag_end`. Handlers receive

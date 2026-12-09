@@ -4,6 +4,14 @@ defmodule Demo.RasterPage do
   route "/raster"
   layout Demo.MainLayout, page_title: "Raster and image sources - HoloMap", active: :raster
 
+  state :style, :map
+  state :osm_tiles, :list
+  state :tile_set, :string
+  state :corners, :list
+  state :frame, :integer
+  state :radar_visible, :boolean
+  state :radar_opacity, :float
+
   # Both taken from MapLibre's own examples: OpenStreetMap's tile server, and
   # the radar frames used by "Animate a series of images". The topographic
   # tiles draw OpenStreetMap data with contours and hill shading, from

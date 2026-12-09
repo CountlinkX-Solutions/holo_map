@@ -40,6 +40,8 @@ defmodule Demo.HomePage do
      "Default pins, custom slot markup, dragging, and a popup driven by state."},
     {Demo.ControlsPage, "Controls",
      "The user's position and fullscreen reported as actions, and geolocation from an action."},
+    {Demo.StackingPage, "Stacking order",
+     "Layers and markers rendered in a loop, which keep the list's order as it is reordered."},
     {Demo.TerrainPage, "Terrain, hillshade and sky",
      "One elevation source driving 3D terrain, shaded relief and an atmosphere."},
     {Demo.ReliefPage, "Colour relief",
