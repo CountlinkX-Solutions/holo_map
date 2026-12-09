@@ -88,6 +88,11 @@ defmodule Demo.MarkersPage do
       button opens and closes the blue pin's popup through <code>popup_open</code>; a click on
       the pin still toggles it in between.
     </p>
+    <p>
+      Both maps name the Trusted Types policy <code>holo-map</code>, so the page also works
+      where its Content Security Policy enforces Trusted Types. The chip marker's and the
+      details popup's markup then need the page's <code>default</code> policy.
+    </p>
 
     <div class="controls">
       <span>draggable pin: {Demo.MarkersPage.format(@pin)} · {@drag_phase} · {@drag_events} drag events</span>
@@ -108,6 +113,7 @@ defmodule Demo.MarkersPage do
       zoom={6}
       height="480px"
       class="map"
+      trusted_types_policy="holo-map"
       on_click={:clear}
     >
       <HoloMap.Control.Navigation />
@@ -225,6 +231,7 @@ defmodule Demo.MarkersPage do
       zoom={6}
       height="420px"
       class="map"
+      trusted_types_policy="holo-map"
     >
       <HoloMap.Image id="place-pin" url={@icon} />
 
