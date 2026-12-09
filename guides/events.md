@@ -138,6 +138,8 @@ completes, with `is_source_loaded` true once none is left:
   on_source_data_loading={:source_loading}
   on_source_data={:source_progress}>
 
+state :loading, :map, default: %{}
+
 def action(:source_loading, %{source_id: id}, component) do
   put_state(component, :loading, Map.put(component.state.loading, id, true))
 end
@@ -166,6 +168,8 @@ puts in place or takes away: a style's own as it loads, `HoloMap.Terrain`'s,
 and a click on `HoloMap.Control.Terrain`.
 
 ```elixir
+state :bounds, :list
+
 def action(:map_moved, params, component) do
   put_state(component, :bounds, params.bounds)
 end
@@ -176,6 +180,8 @@ adds its HTTP `status` and `url`, and an error a source reported adds the
 source's `source_id`:
 
 ```elixir
+state :notice, :string
+
 def action(:map_failed, %{error: %{source_id: "dem"} = error}, component) do
   put_state(component, :notice, "Elevation tiles are unavailable: #{error.message}")
 end
@@ -194,6 +200,8 @@ prop reads keeps that state in step with the control and changes nothing on
 the map:
 
 ```elixir
+state :projection, :any
+
 def action(:projection_changed, params, component) do
   put_state(component, :projection, params.projection)
 end
@@ -246,6 +254,8 @@ carried over.
 > with a catch-all falls through without an error.
 
 ```elixir
+state :selected, :any
+
 def action(:parcel_clicked, params, component) do
   case params.features do
     [%{properties: %{parcel_id: id}} | _rest] -> put_state(component, :selected, id)
@@ -282,6 +292,8 @@ open. `on_open` fires when the popup first renders, and when a changed
 declaration reopens a popup MapLibre had closed.
 
 ```elixir
+state :selected, :any
+
 def action(:selection_cleared, _params, component) do
   put_state(component, :selected, nil)
 end
@@ -296,6 +308,8 @@ end
 | `lng_lat` | `[lng, lat]` | For drag events, where the marker has been moved to |
 
 ```elixir
+state :coords, :tuple
+
 def action(:pin_moved, params, component) do
   [lng, lat] = params.lng_lat
   put_state(component, :coords, {lng, lat})
@@ -330,6 +344,9 @@ tracking events carry no payload.
 <HoloMap.Control.Geolocate track_user_location
   on_geolocate={:user_located}
   on_error={:location_failed} />
+
+state :user, :tuple
+state :notice, :string
 
 def action(:user_located, %{coords: %{longitude: lng, latitude: lat}}, component) do
   put_state(component, :user, {lng, lat})
@@ -368,6 +385,8 @@ unique:
 ```
 
 ```elixir
+state :hovered, :any
+
 def action(:parcel_hover, params, component) do
   case params.features do
     [%{id: id} | _rest] ->

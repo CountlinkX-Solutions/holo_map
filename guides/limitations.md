@@ -86,6 +86,9 @@ user input or a field from an external service, before it interpolates it.
 server, in `init/3` or a command, where the value arrives:
 
 ```elixir
+state :coords, :tuple
+state :html, :string
+
 def init(_params, component, _server) do
   place = MyApp.Places.get!(1)
   name = Plug.HTML.html_escape(place.name)
@@ -182,7 +185,7 @@ though Hologram itself already requires cids to be unique.
 ## Hologram gaps this library works around
 
 These are upstream, not `HoloMap`'s, and are worth knowing if you write your own
-interop. This section was last checked against Hologram 0.12.11.
+interop. This section was last checked against Hologram 0.13.0.
 
 **`Float.round/2` rejects integers.** MapLibre reports a whole-number coordinate
 as an integer, and `Float.round/2` only accepts floats. Widen with `* 1.0`
@@ -209,7 +212,7 @@ longer works around it.
 
 ## Things Hologram does not offer yet
 
-As of Hologram 0.12.11, a component has `init`, `action`, `command` and
+As of Hologram 0.13.0, a component has `init`, `action`, `command` and
 `template`, and nothing else.
 
 - **No "props changed" hook.** This is the whole reason for the DOM definition

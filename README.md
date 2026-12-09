@@ -26,6 +26,8 @@ like is component state; what happens on them comes back as Hologram actions.
 ```
 
 ```elixir
+state :selected, :any
+
 def action(:parcel_clicked, params, component) do
   case params.features do
     [%{properties: %{parcel_id: id}} | _rest] -> put_state(component, :selected, id)

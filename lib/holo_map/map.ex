@@ -267,6 +267,8 @@ defmodule HoloMap.Map do
   expression. An action that writes it back into the state the prop reads
   from changes nothing, and keeps that state in step with the control:
 
+      state :projection, :any
+
       def action(:projection_changed, params, component) do
         put_state(component, :projection, params.projection)
       end
@@ -609,12 +611,16 @@ defmodule HoloMap.Map do
     * `terrain` for `on_terrain`: `%{source: id, exaggeration: number}`, or
       `nil` when terrain is taken away.
 
+      state :bounds, :list
+
       def action(:map_moved, params, component) do
         put_state(component, :bounds, params.bounds)
       end
 
   A loading state per source, from `on_source_data_loading` and
   `on_source_data`:
+
+      state :loading, :map, default: %{}
 
       def action(:source_loading, %{source_id: id}, component) do
         put_state(component, :loading, Map.put(component.state.loading, id, true))
@@ -648,6 +654,8 @@ defmodule HoloMap.Map do
   are dropped at once, with a console warning that names MapLibre's error,
   the ones queued for its boot among them. Telling the failure apart from
   the errors of a map that was built takes a match on the camera:
+
+      state :notice, :string
 
       def action(:map_failed, %{center: _center} = params, component) do
         put_state(component, :notice, "The map reported: " <> params.error.message)

@@ -380,6 +380,8 @@ defmodule MyAppWeb.MapPage do
   route "/map"
   layout MyAppWeb.Layout
 
+  state :style, :string
+
   def init(_params, component, _server) do
     put_state(component, :style, "https://demotiles.maplibre.org/style.json")
   end

@@ -47,6 +47,8 @@ defmodule HoloMap.Control.Geolocate do
   | `coords.speed` | number or `nil` | Metres per second, when the device gives it |
   | `timestamp` | number | When the position was taken |
 
+      state :user, :tuple
+
       def action(:user_located, %{coords: %{longitude: lng, latitude: lat, accuracy: acc}}, component) do
         put_state(component, :user, {lng, lat, acc})
       end

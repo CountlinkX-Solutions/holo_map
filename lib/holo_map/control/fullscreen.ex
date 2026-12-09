@@ -46,6 +46,8 @@ defmodule HoloMap.Control.Fullscreen do
 
       <HoloMap.Control.Fullscreen on_enter={:went_fullscreen} on_exit={:left_fullscreen} />
 
+      state :fullscreen, :boolean, default: false
+
       def action(:went_fullscreen, _params, component) do
         put_state(component, :fullscreen, true)
       end

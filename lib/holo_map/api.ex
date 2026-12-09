@@ -9,6 +9,8 @@ defmodule HoloMap.API do
 
   These functions are for that second category. Call them from an action:
 
+      state :selected, :any
+
       def action(:show_parcel, params, component) do
         HoloMap.API.fly_to("explorer", center: {params.lng, params.lat}, zoom: 17)
         put_state(component, :selected, params.id)
@@ -775,6 +777,8 @@ defmodule HoloMap.API do
 
       HoloMap.API.request("explorer", "getZoom", [], reply: :zoom_read)
 
+      state :zoom, :float
+
       def action(:zoom_read, %{result: zoom}, component) do
         put_state(component, :zoom, zoom)
       end
@@ -902,6 +906,9 @@ defmodule HoloMap.API do
         layers: ["parcels-fill"],
         reply: :parcels_found
       )
+
+      state :selection, :list
+      state :more, :boolean
 
       def action(:parcels_found, %{result: features, truncated: truncated}, component) do
         component
@@ -1301,6 +1308,9 @@ defmodule HoloMap.API do
         component
       end
 
+      state :snapshot, :string
+      state :notice, :string
+
       def action(:snapshot_ready, %{result: image}, component) do
         put_state(component, :snapshot, image.data_url)
       end
@@ -1624,6 +1634,9 @@ defmodule HoloMap.API do
         limit: 20,
         reply: :leaves_loaded
       )
+
+      state :leaves, :list
+      state :more, :boolean
 
       def action(:leaves_loaded, %{result: leaves, truncated: more}, component) do
         names = Enum.map(leaves, fn leaf -> leaf.properties.name end)
