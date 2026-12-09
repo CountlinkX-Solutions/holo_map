@@ -2083,13 +2083,11 @@ describe("remove", () => {
   });
 });
 
-// MapLibre refuses a layer whose source it does not hold. The runtime holds
-// the layer back instead, and adds it when the source appears.
-// Hologram keys the items of a {%for} and moves their elements when the list
-// is reordered, so the definitions arrive in a new order with nothing in them
-// changed. Layers stack in template order, and so do markers: each marker's
-// element comes after, and is drawn over, those of the markers declared
-// before it.
+// A reordered {%for} brings the definitions in a new order with nothing in
+// them changed: Hologram moves the elements of keyed items, and writes each
+// unkeyed item's attributes into the element at its new place. Layers stack in
+// template order, and so do markers: each marker's element comes after, and is
+// drawn over, those of the markers declared before it.
 describe("definitions that move to another place in the template", () => {
   const HALO = {
     kind: "layer",
@@ -2131,6 +2129,29 @@ describe("definitions that move to another place in the template", () => {
     assert.deepEqual(handle.map.callsTo("removeLayer"), []);
   });
 
+  // An unkeyed item's element stays where it is, and takes the attributes of
+  // the item now at its place: the definitions carry their keys to new
+  // elements, and arrive in the new order all the same.
+  test("restacks a reorder written into the definitions' elements in place", async () => {
+    const handle = loadedCitiesMap([HALO]);
+    const [circles, labels, halo] = ["cities-circles", "cities-labels", "cities-halo"].map(
+      (key) => handle.def(key),
+    );
+    const attributes = (element) =>
+      ["data-hm-key", "data-hm-spec"].map((name) => [name, element.getAttribute(name)]);
+    const [circlesAttributes, haloAttributes] = [circles, halo].map(attributes);
+
+    haloAttributes.forEach(([name, value]) => circles.setAttribute(name, value));
+    circlesAttributes.forEach(([name, value]) => halo.setAttribute(name, value));
+    await settle();
+
+    assert.equal(handle.def("cities-labels"), labels);
+    assert.deepEqual(handle.map.layerIds(), ["cities-halo", "cities-labels", "cities-circles"]);
+    assert.deepEqual(handle.map.callsTo("removeLayer"), []);
+    assert.deepEqual(handle.map.callsTo("addLayer"), []);
+    assert.equal(handle.map.callsTo("moveLayer").length, 2);
+  });
+
   test("moves no layer when only a source moves", async () => {
     const handle = loadedCitiesMap();
 
@@ -2162,8 +2183,469 @@ describe("definitions that move to another place in the template", () => {
     assert.deepEqual(markerOrder(handle), [1, 0, 2]);
     assert.ok(markers.every((marker) => handle.map.markers.has(marker)));
   });
+
+  // A circle layer on the cities source, keyed `key`.
+  const dots = (key, spec = {}) => ({
+    kind: "layer",
+    key,
+    spec: { type: "circle", source: "cities", paint: { "circle-radius": 4 }, ...spec },
+  });
+
+  const keys = (count, prefix) => Array.from({ length: count }, (_, at) => `${prefix}${at}`);
+
+  // Counts the times the map reads its stack, which copies it.
+  const countReads = (map) => {
+    const reads = { count: 0 };
+    const read = map.getLayersOrder.bind(map);
+
+    map.getLayersOrder = () => {
+      reads.count += 1;
+      return read();
+    };
+
+    return reads;
+  };
+
+  // The elements taken out and put back among the canvas container's
+  // children, in the order they were moved. Assert on what they stand for,
+  // never on the elements: a failed assertion prints both sides, and each
+  // element leads to the whole document, which it prints again from every
+  // node it reaches.
+  const watchMoves = (container) => {
+    const moved = [];
+    let depth = 0;
+
+    ["insertBefore", "moveBefore", "appendChild"].forEach((name) => {
+      const original = container[name];
+
+      if (typeof original === "function") {
+        container[name] = (node, ...rest) => {
+          // insertBefore appends through appendChild: one move.
+          if (depth === 0) {
+            moved.push(node);
+          }
+
+          depth += 1;
+
+          try {
+            return original.call(container, node, ...rest);
+          } finally {
+            depth -= 1;
+          }
+        };
+      }
+    });
+
+    return moved;
+  };
+
+  test("moves one layer, with one read of the stack, when one of fifty moves", async () => {
+    const ids = keys(50, "l");
+    const handle = mountMap({ defs: [SOURCE, ...ids.map((key) => dots(key))] });
+    handle.map.loadStyle();
+    assert.deepEqual(handle.map.layerIds(), ids);
+
+    const reads = countReads(handle.map);
+    handle.map.calls.length = 0;
+    move(handle, "l49", "l0");
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ["l49", ...ids.slice(0, 49)]);
+    assert.deepEqual(handle.map.callsTo("moveLayer"), [["l49", "l0"]]);
+    assert.equal(reads.count, 1);
+
+    reads.count = 0;
+    handle.map.calls.length = 0;
+    move(handle, "l49");
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ids);
+    assert.deepEqual(handle.map.callsTo("moveLayer"), [["l49", undefined]]);
+    assert.equal(reads.count, 1);
+
+    handle.map.calls.length = 0;
+    move(handle, "l0");
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), [...ids.slice(1), "l0"]);
+    assert.deepEqual(handle.map.callsTo("moveLayer"), [["l0", undefined]]);
+
+    handle.map.calls.length = 0;
+    move(handle, "l0", "l1");
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ids);
+    assert.deepEqual(handle.map.callsTo("moveLayer"), [["l0", "l1"]]);
+    assert.deepEqual(handle.map.callsTo("removeLayer"), []);
+    assert.deepEqual(handle.map.callsTo("addLayer"), []);
+  });
+
+  test("moves one marker's element when one of fifty moves", async () => {
+    const ids = keys(50, "m");
+    const handle = mountMap({
+      defs: ids.map((key, at) => ({ kind: "marker", key, spec: { lngLat: [at, 0] } })),
+    });
+    const markers = [...handle.map.markers];
+    const moved = watchMoves(handle.map.getCanvasContainer());
+    // The longitude of each marker whose element moved, which is its place
+    // in the first order.
+    const movedMarkers = () =>
+      moved.map((element) => markers.find((marker) => marker.getElement() === element)?.getLngLat().lng);
+    const first = ids.map((_, at) => at);
+
+    move(handle, "m0");
+    await settle();
+
+    assert.deepEqual(markerOrder(handle), [...first.slice(1), 0]);
+    assert.deepEqual(movedMarkers(), [0]);
+
+    moved.length = 0;
+    move(handle, "m0", "m1");
+    await settle();
+
+    assert.deepEqual(markerOrder(handle), first);
+    assert.deepEqual(movedMarkers(), [0]);
+
+    moved.length = 0;
+    move(handle, "m49", "m0");
+    await settle();
+
+    assert.deepEqual(markerOrder(handle), [49, ...first.slice(0, 49)]);
+    assert.deepEqual(movedMarkers(), [49]);
+    assert.ok(markers.every((marker) => handle.map.markers.has(marker)));
+  });
+
+  // Each `before_id` names a layer of the template's: c, and a beneath it.
+  // Reordered, the template stacks them as they are, and nothing moves.
+  test("moves no layer when the reordered template stacks them as they are", async () => {
+    const handle = mountMap({
+      defs: [SOURCE, dots("a", { beforeId: "c" }), dots("b"), dots("c")],
+    });
+    handle.map.loadStyle();
+    assert.deepEqual(handle.map.layerIds(), ["b", "a", "c"]);
+
+    handle.map.calls.length = 0;
+    move(handle, "b", "a");
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ["b", "a", "c"]);
+    assert.deepEqual(handle.map.callsTo("moveLayer"), []);
+
+    move(handle, "c", "b");
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ["a", "c", "b"]);
+    assert.deepEqual(handle.map.callsTo("moveLayer"), [["b", undefined]]);
+    assert.deepEqual(logged.errors, []);
+  });
+
+  test("keeps the layers beneath the base style's layer their before_id names", async () => {
+    const handle = mountMap({
+      defs: [
+        SOURCE,
+        dots("a", { beforeId: "places" }),
+        dots("b", { beforeId: "places" }),
+        dots("c"),
+      ],
+    });
+    handle.map.loadStyle({
+      layers: [
+        { id: "water", type: "background" },
+        { id: "places", type: "background" },
+      ],
+    });
+    assert.deepEqual(handle.map.layerIds(), ["water", "a", "b", "places", "c"]);
+
+    handle.map.calls.length = 0;
+    move(handle, "b", "a");
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ["water", "b", "a", "places", "c"]);
+    assert.equal(handle.map.callsTo("moveLayer").length, 1);
+
+    handle.map.calls.length = 0;
+    move(handle, "c", "b");
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ["water", "b", "a", "places", "c"]);
+    assert.deepEqual(handle.map.callsTo("moveLayer"), []);
+    assert.deepEqual(logged.errors, []);
+  });
+
+  test("leaves a layer the style took over where the style has it", async () => {
+    const handle = mountMap({ defs: [SOURCE, dots("a"), dots("b"), dots("c")] });
+    handle.map.loadStyle();
+    handle.setSpec("map", { style: "https://tiles.test/other.json" });
+    await settle();
+    handle.map.loadStyle({
+      layers: [
+        { id: "b", type: "background" },
+        { id: "land", type: "background" },
+      ],
+    });
+    await settle();
+    assert.deepEqual(handle.map.layerIds(), ["b", "land", "a", "c"]);
+
+    handle.map.calls.length = 0;
+    move(handle, "c", "a");
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ["b", "land", "c", "a"]);
+    assert.deepEqual(handle.map.callsTo("moveLayer"), [["a", undefined]]);
+  });
+
+  test("restacks a reorder made while a new style loads once it has loaded", async () => {
+    const handle = mountMap({ defs: [SOURCE, dots("a"), dots("b"), dots("c")] });
+    handle.map.loadStyle();
+    handle.setSpec("map", { style: "https://tiles.test/other.json" });
+    await settle();
+
+    move(handle, "c", "a");
+    await settle();
+    handle.map.loadStyle({ layers: [{ id: "land", type: "background" }] });
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ["land", "c", "a", "b"]);
+    assert.deepEqual(logged.errors, []);
+  });
+
+  test("restacks a reorder made while the WebGL context is lost once it is back", async () => {
+    const handle = mountMap({ defs: [SOURCE, dots("a"), dots("b"), dots("c")] });
+    handle.map.loadStyle();
+    handle.map.loseContext();
+
+    move(handle, "c", "a");
+    await settle();
+    handle.map.restoreContext();
+    handle.map.loadStyle();
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ["c", "a", "b"]);
+    assert.deepEqual(logged.errors, []);
+  });
+
+  test("restacks a reorder that comes with an added and a removed layer", async () => {
+    const handle = mountMap({ defs: [SOURCE, dots("a"), dots("b"), dots("c")] });
+    handle.map.loadStyle();
+    handle.map.calls.length = 0;
+
+    handle.remove("b");
+    handle.add(dots("x"), "a");
+    move(handle, "c", "x");
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ["c", "x", "a"]);
+    assert.deepEqual(sequence(handle.map, ["addLayer", "removeLayer"]), [
+      ["addLayer", "x"],
+      ["removeLayer", "b"],
+    ]);
+    assert.deepEqual(logged.errors, []);
+  });
+
+  test("puts a layer that waited for its source in its place after a reorder", async () => {
+    const waiting = { ...dots("w"), spec: { ...dots("w").spec, source: "later" } };
+    const handle = mountMap({ defs: [SOURCE, dots("a"), waiting, dots("b")] });
+    handle.map.loadStyle();
+
+    move(handle, "b", "a");
+    await settle();
+    assert.deepEqual(handle.map.layerIds(), ["b", "a"]);
+
+    handle.add({ kind: "source", key: "later", spec: { type: "geojson", data: POINTS } });
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ["b", "a", "w"]);
+    assert.deepEqual(logged.errors, []);
+  });
+
+  // Thirty reorders of ten layers, some beneath base-style layers and some
+  // beneath each other: after each one, the stack is the one a map loading
+  // the template in its new order builds, and no layer was taken off.
+  test("ends each of many reorders with the stack a fresh map builds", async () => {
+    const template = [
+      dots("a"),
+      dots("b", { beforeId: "places" }),
+      dots("c", { beforeId: "f" }),
+      dots("d"),
+      dots("e", { beforeId: "water" }),
+      dots("f"),
+      dots("g", { beforeId: "places" }),
+      dots("h", { beforeId: "c" }),
+      dots("i"),
+      dots("j"),
+    ];
+    const style = {
+      layers: [
+        { id: "water", type: "background" },
+        { id: "roads", type: "background" },
+        { id: "places", type: "background" },
+      ],
+    };
+    const handle = mountMap({ defs: [SOURCE, ...template] });
+    handle.map.loadStyle(style);
+
+    let seed = 7;
+    const random = (below) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % below;
+    };
+
+    for (let round = 0; round < 30; round += 1) {
+      const order = handle.def("a").parentNode.children
+        .map((element) => element.getAttribute("data-hm-key"))
+        .filter((key) => key !== "map" && key !== "cities");
+      const key = order[random(order.length)];
+      const before = order[random(order.length)];
+      move(handle, key, before === key ? undefined : before);
+      await settle();
+
+      const now = handle.def("a").parentNode.children
+        .map((element) => element.getAttribute("data-hm-key"))
+        .filter((each) => each !== "map" && each !== "cities");
+      const fresh = mountMap({
+        defs: [SOURCE, ...now.map((each) => template.find((def) => def.key === each))],
+      });
+      fresh.map.loadStyle(style);
+
+      assert.deepEqual(handle.map.layerIds(), fresh.map.layerIds(), `round ${round}: ${now}`);
+    }
+
+    assert.deepEqual(handle.map.callsTo("removeLayer"), []);
+    assert.deepEqual(logged.errors, []);
+  });
+
+  test("keeps each marker's popup through a reorder", async () => {
+    const handle = mountMap({
+      defs: [0, 1, 2].map((at) => ({
+        kind: "marker",
+        key: `m${at}`,
+        spec: { lngLat: [at, 0], popup: { html: `<p>${at}</p>`, options: {} } },
+      })),
+    });
+    const markers = [...handle.map.markers];
+    const popups = markers.map((marker) => marker.getPopup());
+
+    move(handle, "m2", "m0");
+    await settle();
+
+    assert.deepEqual(markerOrder(handle), [2, 0, 1]);
+    assert.ok(popups.every(Boolean));
+    assert.ok(markers.every((marker, at) => marker.getPopup() === popups[at]));
+  });
+
+  // Only a reorder restacks: what else changes leaves the stack as it is,
+  // where a script of the page's or a late arrival put something.
+  test("leaves a layer the page's script moved where it is until the list is reordered", async () => {
+    const handle = loadedCitiesMap([HALO]);
+    window.HoloMap.map(handle.cid).moveLayer("cities-halo", "cities-circles");
+    assert.deepEqual(handle.map.layerIds(), ["cities-halo", "cities-circles", "cities-labels"]);
+
+    handle.setSpec("cities-labels", { ...LABELS.spec, paint: { "text-color": "#333333" } });
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ["cities-halo", "cities-circles", "cities-labels"]);
+
+    move(handle, "cities-circles");
+    await settle();
+
+    assert.deepEqual(handle.map.layerIds(), ["cities-labels", "cities-halo", "cities-circles"]);
+  });
+
+  // A marker the user is on, or a control in its slot content, holds keyboard
+  // focus, which the browser takes from an element taken out of the document.
+  // `focusInMovedMarker` puts a button inside the first of three markers'
+  // elements, applies `prepare` to the canvas container, focuses the button,
+  // or what `focus` returns, and moves that marker to the end of the list.
+  const focusInMovedMarker = async (prepare = () => {}, focus = (button) => button) => {
+    const handle = mountMap({
+      defs: ["a", "b", "c"].map((key, at) => ({ kind: "marker", key, spec: { lngLat: [at, 0] } })),
+    });
+    const container = handle.map.getCanvasContainer();
+    const [first] = handle.map.markers;
+    const button = document.createElement("button");
+    first.getElement().appendChild(button);
+    prepare(container);
+    focus(button).focus();
+
+    move(handle, "a");
+    await settle();
+
+    assert.deepEqual(markerOrder(handle), [1, 2, 0]);
+    return { button, container };
+  };
+
+  test("keeps focus in a marker's element a reorder moves", async () => {
+    let moves = 0;
+    const { button } = await focusInMovedMarker((container) => {
+      const moveBefore = container.moveBefore;
+      container.moveBefore = (...args) => {
+        moves += 1;
+        return moveBefore.apply(container, args);
+      };
+    });
+
+    assert.equal(moves, 1);
+    assert.ok(document.activeElement === button, "the button has focus");
+  });
+
+  test("gives focus back to the element in a moved marker that had it, without moveBefore", async () => {
+    const { button } = await focusInMovedMarker((container) => {
+      container.moveBefore = undefined;
+    });
+
+    assert.ok(document.activeElement === button, "the button has focus");
+  });
+
+  test("moves a marker's element with insertBefore when moveBefore refuses it", async () => {
+    const { button } = await focusInMovedMarker((container) => {
+      container.moveBefore = () => {
+        throw new DOMException("refused", "HierarchyRequestError");
+      };
+    });
+
+    assert.ok(document.activeElement === button, "the button has focus");
+    assert.deepEqual(logged.errors, []);
+  });
+
+  test("leaves focus outside the moved markers where it is", async () => {
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+
+    const { button } = await focusInMovedMarker(
+      (container) => {
+        container.moveBefore = undefined;
+      },
+      () => outside,
+    );
+
+    assert.ok(document.activeElement === outside, "the outside button has focus");
+    assert.ok(document.activeElement !== button);
+    outside.remove();
+  });
+
+  test("leaves a marker added after the others on top until the list is reordered", async () => {
+    const pin = (key, lng) => ({ kind: "marker", key, spec: { lngLat: [lng, 0] } });
+    const handle = mountMap({ defs: [pin("a", 0), pin("c", 2)] });
+
+    handle.add(pin("b", 1), "c");
+    await settle();
+
+    assert.deepEqual(markerOrder(handle), [0, 2, 1]);
+
+    handle.setSpec("a", { lngLat: [0, 1] });
+    await settle();
+
+    assert.deepEqual(markerOrder(handle), [0, 2, 1]);
+
+    move(handle, "a");
+    await settle();
+
+    assert.deepEqual(markerOrder(handle), [1, 2, 0]);
+  });
 });
 
+// MapLibre refuses a layer whose source it does not hold. The runtime holds
+// the layer back instead, and adds it when the source appears.
 describe("layers waiting for their source", () => {
   test("adds a layer written above its source once the source is added", () => {
     const { map } = mountMap({ defs: [CIRCLES, SOURCE, LABELS] });

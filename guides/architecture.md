@@ -96,10 +96,13 @@ Definitions render inside `#hm--<cid>--defs`, a hidden sibling of the canvas
 container. MapLibre owns `#hm--<cid>`; Hologram owns the defs. Keeping them
 apart means MapLibre's DOM and Hologram's DOM never contend for the same node.
 
-A definition's place among the others is its template order. Hologram keys
-the items of a `{%for}` and moves their elements when the list is reordered,
-so the runtime reads the same keys in a new order: it moves the layers in
-MapLibre's stack and the markers' elements to match, and keeps every object.
+A definition's place among the others is its template order. When a
+`{%for}` list is reordered, Hologram 0.13 moves the elements of its keyed
+items, those with an `:id` or a `$key`, and writes unkeyed items into the
+elements at their new places. Either way the runtime, which matches
+definitions by `data-hm-key`, reads the same keys in a new order: it moves
+the layers in MapLibre's stack and the markers' elements to match, only the
+ones out of place, and keeps every object.
 
 ## Readiness
 

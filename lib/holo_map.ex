@@ -44,9 +44,10 @@ defmodule HoloMap do
   ## Installation
 
   `HoloMap` cannot ship its own npm dependency, because Hologram resolves bare import
-  specifiers against the *host application's* `assets/package.json`. Installing
-  `maplibre-gl` and its stylesheet is a step you perform once per application,
-  described in the [Installation guide](installation.html).
+  specifiers against the *host application's* `assets/node_modules`, which Hologram
+  does not install. Installing `maplibre-gl` and its stylesheet is a step you
+  perform once per application, described in the
+  [Installation guide](installation.html).
   """
 
   @maplibre_version "6.19.0"

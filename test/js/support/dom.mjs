@@ -1,7 +1,8 @@
 // A document just large enough for runtime.mjs.
 //
 // The runtime touches a small slice of the DOM: elements with attributes and
-// children (appended, inserted and walked as siblings), `getElementById`,
+// children (appended, inserted, moved and walked as siblings), keyboard focus
+// as `focus()` and `activeElement` keep it, `getElementById`,
 // `querySelector(All)` with attribute and class selectors, `classList`,
 // `innerHTML` as an opaque string, `isConnected`, DOM listeners with bubbling, and
 // MutationObserver. Implementing that slice here keeps the unit
@@ -154,12 +155,54 @@ class Element {
     return child;
   }
 
+  // A node taken out takes keyboard focus with it, if it or a node inside it
+  // had it: the document's focus goes back to its body (the focus fixup of
+  // the HTML standard), as it does when insertBefore or appendChild moves an
+  // element, which takes it out first.
   removeChild(child) {
     this.children = this.children.filter((node) => node !== child);
     child.parentNode = null;
+
+    if (child.contains(this.ownerDocument.focused)) {
+      this.ownerDocument.focused = null;
+    }
+
     notify(this, { type: "childList", attributeName: null });
 
     return child;
+  }
+
+  // Element.moveBefore: moves `child` to just before `reference`, or last,
+  // without taking it out of the document, so it keeps focus. Like a browser,
+  // it refuses a node of another tree, such as one the document does not hold
+  // when this element is in it, with a HierarchyRequestError.
+  moveBefore(child, reference) {
+    if (root(child) !== root(this)) {
+      throw new DOMException("the nodes are not in the same tree", "HierarchyRequestError");
+    }
+
+    if (reference !== null && reference !== undefined && !this.children.includes(reference)) {
+      throw new DOMException("the reference node is not a child of this node", "NotFoundError");
+    }
+
+    const from = child.parentNode;
+    from.children = from.children.filter((node) => node !== child);
+    notify(from, { type: "childList", attributeName: null });
+
+    const at = reference ? this.children.indexOf(reference) : this.children.length;
+    child.parentNode = this;
+    this.children.splice(at, 0, child);
+    notify(this, { type: "childList", attributeName: null });
+
+    return child;
+  }
+
+  // Takes keyboard focus, if the element is in the document. A test calls it
+  // on any element, as if it were focusable.
+  focus() {
+    if (this.isConnected) {
+      this.ownerDocument.focused = this;
+    }
   }
 
   remove() {
@@ -287,6 +330,13 @@ class Document {
     this.documentElement = new Element(this, "html");
     this.body = new Element(this, "body");
     this.documentElement.appendChild(this.body);
+    // The element focus() last gave keyboard focus to, while it has it.
+    this.focused = null;
+  }
+
+  // The body when no element in the document has focus.
+  get activeElement() {
+    return this.focused?.isConnected ? this.focused : this.body;
   }
 
   createElement(tagName) {
@@ -370,6 +420,18 @@ function observes({ target, options }, node, record) {
     Boolean(options.attributes) &&
     (!options.attributeFilter || options.attributeFilter.includes(record.attributeName))
   );
+}
+
+// The node at the top of the tree that holds `node`: the document's
+// documentElement, for a node in the document.
+function root(node) {
+  let top = node;
+
+  while (top.parentNode) {
+    top = top.parentNode;
+  }
+
+  return top;
 }
 
 function contains(ancestor, node) {

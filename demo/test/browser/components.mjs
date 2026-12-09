@@ -2438,6 +2438,61 @@ await step("stacking: layers and markers in a {%for} follow the list", async () 
   await reorder("Bring the bottom one to the top", "Teal, Amber, Violet", "teal,amber,violet",
     "the bottom one raised");
 
+  // A marker holding keyboard focus while the list is reordered: the bottom
+  // marker's element is made focusable and focused, and the button is
+  // clicked from script, which moves no focus, as a reorder the page makes
+  // by itself does. Raising the bottom item moves that marker's element. The
+  // browser keeps focus on an element Element.moveBefore moves; without it,
+  // as in a browser that lacks it, the runtime gives focus back after
+  // insertBefore, and the element hears blur and focus on the way.
+  const focusedReorder = async (list, withoutMoveBefore) => page.evaluate(async ({ list, withoutMoveBefore }) => {
+    const container = window.HoloMap.map("stacking").getCanvasContainer();
+    const bottom = document.querySelector("#hm--stacking .maplibregl-marker.stack-chip");
+    const events = [];
+    bottom.setAttribute("tabindex", "0");
+    bottom.focus();
+    const focusedBefore = document.activeElement === bottom;
+    ["blur", "focus"].forEach((type) => bottom.addEventListener(type, () => events.push(type)));
+
+    if (withoutMoveBefore) {
+      container.moveBefore = undefined;
+    }
+
+    const button = Array.from(document.querySelectorAll("button"))
+      .find((each) => each.textContent.trim() === "Bring the bottom one to the top");
+    button.click();
+
+    const deadline = Date.now() + 5000;
+    while (document.getElementById("stacking-order").textContent.trim() !== list && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    const markers = Array.from(document.querySelectorAll("#hm--stacking .maplibregl-marker.stack-chip"));
+    const result = {
+      browserHasMoveBefore: typeof Element.prototype.moveBefore === "function",
+      list: document.getElementById("stacking-order").textContent.trim(),
+      focusedBefore,
+      movedToTop: markers[markers.length - 1] === bottom,
+      keptFocus: document.activeElement === bottom,
+      events: [...events],
+    };
+
+    delete container.moveBefore;
+    bottom.removeAttribute("tabindex");
+    bottom.blur();
+    return result;
+  }, { list, withoutMoveBefore });
+
+  const kept = await focusedReorder("Amber, Violet, Teal", false);
+  record("stacking: a focused marker the reorder moves keeps focus, with no blur, through moveBefore",
+    kept.browserHasMoveBefore && kept.focusedBefore && kept.movedToTop && kept.keptFocus &&
+      kept.events.length === 0, JSON.stringify(kept));
+
+  const restored = await focusedReorder("Violet, Teal, Amber", true);
+  record("stacking: without moveBefore, the runtime gives focus back to the marker it moved",
+    restored.focusedBefore && restored.movedToTop && restored.keptFocus, JSON.stringify(restored));
+
   record("stacking: nothing errored", consoleErrors.length === errorsBefore,
     consoleErrors.slice(errorsBefore, errorsBefore + 2).join(" | "));
 });

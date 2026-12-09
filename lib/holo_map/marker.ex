@@ -94,12 +94,18 @@ defmodule HoloMap.Marker do
   >
   > The application must escape an untrusted value before it interpolates
   > it. `Plug.HTML.html_escape/1`, which comes with Phoenix, does that. Call
-  > it on the server, in `init/3` or a command:
+  > it on the server: in `init/3`, or in a command, which hands the escaped
+  > value to an action with `put_action/3`, since a command gets the server
+  > struct and cannot put state.
   >
   >     state :popup_html, :string
   >
-  >     name = Plug.HTML.html_escape(place.name)
-  >     put_state(component, :popup_html, "Hi \#{name}")
+  >     def init(_params, component, _server) do
+  >       place = MyApp.Places.get!(1)
+  >       name = Plug.HTML.html_escape(place.name)
+  >
+  >       put_state(component, :popup_html, "Hi \#{name}")
+  >     end
   >
   > A value that only needs showing, such as a place name, is safer in
   > `popup_text`, which MapLibre's `setText` puts in a text node:
@@ -119,6 +125,15 @@ defmodule HoloMap.Marker do
   each stays the marker it was. A marker added after the others, because it
   is rendered conditionally or MapLibre has to build it again for an option
   it takes only then, goes on top of them until the list is next reordered.
+
+  A reorder moves only the elements out of place, and moves them with
+  `Element.moveBefore` where the browser has it, as Chromium and Firefox do,
+  so a marker holding keyboard focus, or a control in its slot content that
+  holds it, keeps it, with no `blur` or `focus` event. A browser without
+  `moveBefore` takes focus from an element it moves; `HoloMap` then gives
+  focus back, but the element can hear `blur` and `focus` on the way, as it
+  does in Chromium with `moveBefore` taken away, and MapLibre ends a keyboard
+  drag of the marker on a `blur`.
 
   ## Events
 

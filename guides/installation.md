@@ -54,7 +54,8 @@ releases. Hologram is not yet at 1.0, and a minor release can change behaviour
 the library depends on, as 0.13 did by requiring declared state. The
 requirement therefore stops below 0.14. An application on `HoloMap` 0.4 and
 Hologram 0.12 upgrades both together, as
-[Upgrading from HoloMap 0.4](#upgrading-from-holomap-0-4) describes.
+[Upgrading from an earlier release](#upgrading-from-an-earlier-release)
+describes.
 
 Follow Hologram's own [installation guide](https://hologram.page/docs/installation)
 for the compiler entry, the router plug and the formatter, all of which belong
@@ -194,29 +195,52 @@ documentation describes the rest.
 
 A `default-src` restricts what Hologram's policy leaves open, and a page with
 a map then needs more. With `default-src 'self'` added to Hologram's policy,
-the demo's maps did not load, and the browser refused:
+seven of the demo's pages were tried, and the browser refused:
 
 * the `style` attribute `HoloMap.Map` renders on the map's container for its
-  `height` and `width` (`style-src-attr`);
+  `height` and `width` (`style-src-attr`), on every page;
 * the `data:` images in MapLibre's stylesheet, the icons of its controls
-  (`img-src`);
+  (`img-src`), on every page;
 * every request MapLibre made to another host for a style, tiles, a sprite,
   glyphs or an image (`connect-src`).
 
+The maps whose style is a URL on another host did not load, on the basic,
+styles, markers and terrain pages. The raster, resources and PMTiles pages,
+which hand their map a style object, loaded, the raster page without its
+tiles and its image, which come from other hosts.
+
 MapLibre's workers needed nothing more: the policy names no `worker-src`, so
-the browser checks a worker against Hologram's `script-src`. With these
-directives as well, ten of the demo's pages, among them its vector, raster,
-image, PMTiles, terrain, sprite, glyph and font pages, loaded with nothing
-refused:
+the browser checks a worker against Hologram's `script-src`. With the
+configuration below, whose `connect_src` names every host the demo's maps
+reach, each of the demo's 21 pages with a map loaded in Chromium, with its
+workers started and nothing refused: `/basic`, `/styles`, `/resources`,
+`/state`, `/projection`, `/events`, `/geojson`, `/vector`, `/pmtiles`,
+`/raster`, `/heatmap`, `/clustering`, `/live`, `/markers`, `/controls`,
+`/terrain`, `/relief`, `/extrusion`, `/camera`, `/javascript` and
+`/stacking`:
 
 ```elixir
 config :hologram, :content_security_policy,
   default_src: [:self],
   style_src_attr: [:unsafe_inline],
   img_src: [:self, "data:"],
-  # Every host your styles, tiles, sprites, glyphs and images come from.
-  connect_src: [:self, "https://demotiles.maplibre.org", "https://tiles.openfreemap.org"]
+  # Every host your styles, tiles, sprites, glyphs and images come from,
+  # here the ones the demo's maps reach.
+  connect_src: [
+    :self,
+    "https://demotiles.maplibre.org",
+    "https://tiles.openfreemap.org",
+    "https://tile.openstreetmap.org",
+    "https://tiles.mapterhorn.com",
+    "https://maplibre.org"
+  ]
 ```
+
+A host left out is refused. With only the first two hosts in `connect_src`,
+15 of those pages loaded with nothing refused, and on the other six the
+browser refused what MapLibre asked of the last three: OpenStreetMap's
+tiles, the TileJSON of Mapterhorn's elevation source, and images from
+`maplibre.org`.
 
 ## Trusted Types
 
@@ -471,10 +495,11 @@ end
 You should get a world map with zoom buttons. If you get a coloured rectangle
 with no countries in it, step 3 is the one to revisit.
 
-## Upgrading from HoloMap 0.4
+## Upgrading from an earlier release
 
-`HoloMap` 0.5 requires Hologram 0.13, and 0.4 requires Hologram 0.12, so an
-application upgrades both together:
+This section takes an application from `HoloMap` 0.4 to 0.5. `HoloMap` 0.5
+requires Hologram 0.13, and 0.4 requires Hologram 0.12, so an application
+upgrades both together:
 
 ```elixir
 {:hologram, "~> 0.13.0"},
