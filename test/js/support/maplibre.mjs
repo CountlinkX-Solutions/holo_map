@@ -631,14 +631,18 @@ class FakeMap extends Evented {
     maps.push(this);
   }
 
-  // What _setupContainer builds inside the container. MapLibre puts marker
-  // elements in the canvas container, and makes its own `click` from DOM
-  // clicks that bubble up to it, through a listener in the bubble phase. An
-  // interactive map's canvas container has the class that gives it a grab
-  // cursor, and its canvas a place in the tab order. The control container
-  // holds one element per corner, with MapLibre's class names.
+  // What _setupContainer builds inside the container. MapLibre gives the
+  // container the class its stylesheet lays the map out with, and listens
+  // for its `scroll`. It puts marker elements in the canvas container, and
+  // makes its own `click` from DOM clicks that bubble up to it, through a
+  // listener in the bubble phase. An interactive map's canvas container has
+  // the class that gives it a grab cursor, and its canvas a place in the tab
+  // order. The control container holds one element per corner, with
+  // MapLibre's class names.
   setupContainer(container, interactive) {
     this.container = container;
+    container.classList.add("maplibregl-map");
+    this.onMapScroll = () => {};
     this.canvasContainer = document.createElement("div");
     this.canvasContainer.className = interactive
       ? "maplibregl-canvas-container maplibregl-interactive"
@@ -669,6 +673,7 @@ class FakeMap extends Evented {
     });
 
     container.appendChild(this.controlContainer);
+    container.addEventListener("scroll", this.onMapScroll);
   }
 
   // What toDataURL and toBlob read from the canvas. MapLibre asks for a WebGL
@@ -713,10 +718,14 @@ class FakeMap extends Evented {
     return `data:${written};base64,${image}`;
   }
 
-  // _cleanupContainer, which both a failed constructor and remove() run.
+  // _cleanupContainer, which both a failed constructor and remove() run. It
+  // takes the class and the listener off the container the map was built on,
+  // whatever has been built on that container since.
   cleanupContainer() {
     this.canvasContainer.remove();
     this.controlContainer.remove();
+    this.container.removeEventListener("scroll", this.onMapScroll);
+    this.container.classList.remove("maplibregl-map");
   }
 
   // --- requests and images ---------------------------------------------------

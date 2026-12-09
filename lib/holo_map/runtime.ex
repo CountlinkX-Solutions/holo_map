@@ -17,7 +17,10 @@ defmodule HoloMap.Runtime do
   > Hologram executes JS interop exclusively inside action handlers. Calling
   > these functions from `init/2`, `init/3` or a command silently does nothing.
   > On the server they are compiled to no-ops. `HoloMap.Map` therefore boots
-  > through `put_action/3` rather than directly from `init/3`.
+  > through an action rather than directly from `init/3`: the one `init/3`
+  > puts in place with `put_action/3`, and the same action dispatched by a
+  > script in its markup, which also runs on a page Hologram restores from
+  > history without running `init`.
   """
 
   use Hologram.JS
@@ -31,7 +34,8 @@ defmodule HoloMap.Runtime do
   Creates the MapLibre instance for `cid` and starts watching its definitions.
 
   Idempotent. Calling it for a map that is already running reconciles that map
-  instead of building a second one, and calling it after a client-side
+  instead of building a second one, as the second of the two boots
+  `HoloMap.Map` makes on a first load does, and calling it after a client-side
   navigation, where the same cid is rendered onto a fresh DOM node, disposes
   the stale instance first.
 

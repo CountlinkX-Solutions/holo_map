@@ -228,6 +228,35 @@ reaches, so neither can tell the browser runtime that something changed.
   would let `HoloMap` drop a good deal of machinery.
 - **Interop only runs in actions.** A map cannot be constructed during SSR, so
   the first paint is always a blank container.
+- **No hook for a page restored from history.** Hologram shows a page the
+  browser goes Back or Forward to from the state it saved when the page was
+  left, and runs no component's `init`. `HoloMap.Map` therefore boots from a
+  script in its markup as well as from `init`, since Hologram runs the script
+  whenever it puts the markup in the page.
+
+## Pages restored from history
+
+When the browser goes Back or Forward to a page, Hologram shows it again from
+the state it saved when the page was left, and `HoloMap` builds each map on it
+afresh, as on a first load. A restored map shows what the restored page
+renders: the style, camera, sources, layers, markers, popups and controls its
+props and its children's props give. It does not show what was only in
+MapLibre:
+
+- **The camera the user moved it to.** A drag, a zoom or a turn is not
+  component state, so the map starts where its `center`, `zoom`, `bearing` and
+  `pitch` props put it. Keep the camera in state, from `on_move_end`, to bring
+  the map back where the user left it.
+- **What `HoloMap.API` changed.** A camera move, feature state, a style set
+  with `HoloMap.API.set_style/3` and data sent with
+  `HoloMap.API.update_geojson/3` are gone: the map has the style its `style`
+  prop names, and each GeoJSON source the data its `data` prop holds.
+- **What an action chained from `init` did.** The page's own `init` does not
+  run on a restore either, so an action it puts in place, such as one that
+  moves the camera at mount time, does not run again.
+- **What the user opened on the map.** A marker's popup opened with a click,
+  and a control's own state, such as the geolocate control following the
+  user, start as they would on a first load.
 
 ## A sprite that changes while it loads
 

@@ -6,6 +6,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A map on a page the browser goes Back or Forward to starts again and works
+  as on a first load: `HoloMap.cids()` lists it, `HoloMap.API` calls and
+  requests reach it, its events reach the page's actions, and leaving the page
+  tears it down. Hologram restores such a page from the snapshot it saved when
+  the page was left, without running its components' `init`, so the map's boot
+  action never came and the page showed an empty container (#129).
+  `HoloMap.Map` now also renders a `<script>` after its definitions that
+  dispatches the boot action through `Hologram.dispatchAction`, which Hologram
+  runs whenever it puts the markup in the page. Hologram puts the page's nonce
+  on it, so a Content Security Policy needs nothing added. On a first load and
+  on a navigation both the script and `init` boot the map, and it is built
+  once. A restored map is built from what the restored page renders: the
+  camera its props give, not the one the user had moved it to, and nothing
+  `HoloMap.API` had changed (see "Pages restored from history" in the
+  Limitations guide).
+
 ## [0.5.0] - 2026-12-09
 
 This release moves `HoloMap` to Hologram 0.13, which fixes a stored XSS in

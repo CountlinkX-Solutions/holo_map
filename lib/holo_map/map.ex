@@ -17,6 +17,16 @@ defmodule HoloMap.Map do
   A `cid` is mandatory. Hologram only runs `init/3`, and therefore only allows
   actions, on stateful components, and the map needs an action to boot.
 
+  ## Back and Forward
+
+  Hologram shows a page the browser goes Back or Forward to from the state it
+  saved when the page was left, without running `init`. The map boots on it
+  all the same, from a script its markup carries, and is built afresh from
+  what the restored page renders: the camera its props give rather than the
+  one the user had moved it to, and nothing `HoloMap.API` had changed. The
+  [Limitations guide](limitations.html)'s "Pages restored from history" lists
+  what a restored map leaves out.
+
   ## Sizing
 
   A map with no height renders as a zero-pixel box, which is the single most
@@ -917,7 +927,9 @@ defmodule HoloMap.Map do
   # Booting has to happen in an action: Hologram's JS interop is a no-op during
   # server-side rendering and inside `init`, so the map can only be constructed
   # once the client runtime is live. `put_action/3` is the supported way to
-  # schedule that for mount time.
+  # schedule that for mount time. A page Hologram restores from history runs no
+  # `init`, so the template's script dispatches the same action as well (see
+  # "Pages restored from history" in the Architecture guide).
   #
   # The cid travels as the action's param, so the component puts nothing in
   # its state: since Hologram 0.13 every state key has to be declared, and the
@@ -1074,6 +1086,7 @@ defmodule HoloMap.Map do
         ></div>
         <slot />
       </div>
+      <script>globalThis.Hologram?.dispatchAction?.("__holo_map_boot__", "{@cid}", \{cid: "{@cid}"\});</script>
     </div>
     """
   end

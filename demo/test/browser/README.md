@@ -244,3 +244,17 @@ Hologram does not tear the old page's DOM down and build the new one, it
 
 Neither is visible on a single page, and both are the sort of thing that only
 shows up in a browser.
+
+It then goes Back and Forward, because Hologram restores a page from history
+without running its components' `init`, which left a restored page with an
+empty container and no map (#129): from the GeoJSON page to the basic page and
+back, from the index to the GeoJSON page, from the GeoJSON page to the camera
+page with its three maps and back, and from a document outside the app to the
+basic page. Each restored map must have one canvas in its container, be
+listed by `HoloMap.cids()`, and work as on a first load: on the basic page it
+is built at the zoom the restored state holds, follows a change to that state
+and reports a drag to `on_move_end`; on the GeoJSON page
+`HoloMap.API.request/4` reads the centre and a click on a city reaches
+`on_click`; on the camera page `HoloMap.API.zoom_in/2` moves the map. After
+three rounds of Back and Forward over four entries, the document must hold one
+live map, one canvas and one live WebGL context.

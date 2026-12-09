@@ -826,6 +826,31 @@ defmodule HoloMap.MapTest do
       assert component.state == %{}
     end
 
+    # Hologram restores a page from its history snapshot without running its
+    # components' init, so the boot action init puts in place never comes on
+    # Back or Forward. A script in the markup runs whenever the markup is put
+    # in the page: on a first load, on a navigation and on a restore.
+    test "renders a script that dispatches the boot action when the markup is put in the page" do
+      html = render(HoloMap.Map, cid: "explorer", style: "s.json")
+
+      script =
+        ~s|<script>globalThis.Hologram?.dispatchAction?.("__holo_map_boot__", "explorer", {cid: "explorer"});</script>|
+
+      assert html =~ script
+
+      # After the definitions, so the map's own definition is in the page by
+      # the time the script runs during a first load.
+      [before_script, _after] = String.split(html, script)
+      assert before_script =~ ~s(id="hm--explorer--defs")
+    end
+
+    test "writes the cid into the script as the text of a JavaScript string" do
+      html = render(HoloMap.Map, cid: ~s(a"b</script>), style: "s.json")
+
+      assert html =~ ~S|"__holo_map_boot__", "a\"b\u{3C}/script>", {cid: "a\"b\u{3C}/script>"}|
+      refute html =~ ~s(a"b</script>)
+    end
+
     test "the boot action boots the map the param names, reading no state" do
       component = %Hologram.Component{state: %{}}
 
