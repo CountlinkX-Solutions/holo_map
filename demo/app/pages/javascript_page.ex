@@ -4,6 +4,13 @@ defmodule Demo.JavaScriptPage do
   route "/javascript"
   layout Demo.MainLayout, page_title: "JavaScript - HoloMap", active: :javascript
 
+  state :style, :map
+  state :dark, :boolean
+  state :colour, :string
+  state :bounds, :list
+  state :legend, :boolean
+  state :errors, :list
+
   # Two inline styles, light and dark paper, which MapLibre diffs into each
   # other. Neither needs the network.
   @light %{

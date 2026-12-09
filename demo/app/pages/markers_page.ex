@@ -4,6 +4,22 @@ defmodule Demo.MarkersPage do
   route "/markers"
   layout Demo.MainLayout, page_title: "Markers and popups - HoloMap", active: :markers
 
+  state :style, :string
+  state :selected, :map
+  state :note, :string
+  state :note_open, :boolean
+  state :note_color, :string
+  state :note_popup_width, :string
+  state :note_anchor, :string
+  state :pointer_popup, :boolean
+  state :depot_open, :boolean
+  state :pin, :list
+  state :drag_events, :integer
+  state :drag_phase, :string
+  state :icon, :string
+  state :places, :map
+  state :icon_size, :float
+
   @style_url "https://demotiles.maplibre.org/style.json"
 
   # From MapLibre's own documentation assets. Note that the demo-tiles style

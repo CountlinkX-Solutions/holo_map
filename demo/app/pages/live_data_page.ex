@@ -4,6 +4,12 @@ defmodule Demo.LiveDataPage do
   route "/live"
   layout Demo.MainLayout, page_title: "Live data - HoloMap", active: :live
 
+  state :style, :string
+  state :vehicles, :map
+  state :incremental, :boolean
+  state :step, :integer
+  state :feed, :integer
+
   @style_url "https://demotiles.maplibre.org/style.json"
 
   # How many vehicles the fleet has, and how many a move or a feed update

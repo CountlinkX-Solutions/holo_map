@@ -4,6 +4,12 @@ defmodule Demo.GlobalStatePage do
   route "/state"
   layout Demo.MainLayout, page_title: "Global state - HoloMap", active: :state
 
+  state :style, :map
+  state :basemap, :string
+  state :theme, :string
+  state :min_population, :integer
+  state :cities, :map
+
   # MapLibre's demo tiles, for the countries, and OpenFreeMap's glyphs, for the
   # labels. Both basemaps below use them.
   @tiles "https://demotiles.maplibre.org/tiles/tiles.json"

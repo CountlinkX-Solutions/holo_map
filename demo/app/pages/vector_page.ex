@@ -4,6 +4,15 @@ defmodule Demo.VectorPage do
   route "/vector"
   layout Demo.MainLayout, page_title: "Vector tiles - HoloMap", active: :vector
 
+  state :style, :map
+  state :tiles, :string
+  state :last, :string
+  state :filter_europe, :boolean
+  state :fill_colour, :string
+  state :debug, :boolean
+  state :snapshot, :map
+  state :export_notice, :string
+
   # MapLibre's own demo tileset. Its vector tiles carry three source layers:
   # countries, centroids and geolines.
   @tiles "https://demotiles.maplibre.org/tiles/tiles.json"

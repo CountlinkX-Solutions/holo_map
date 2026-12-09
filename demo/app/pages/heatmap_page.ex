@@ -4,6 +4,10 @@ defmodule Demo.HeatmapPage do
   route "/heatmap"
   layout Demo.MainLayout, page_title: "Heatmap - HoloMap", active: :heatmap
 
+  state :style, :string
+  state :data, :string
+  state :intensity, :integer
+
   # The earthquake feed MapLibre's own heatmap example uses: 6,107 points.
   @earthquakes "https://maplibre.org/maplibre-gl-js/docs/assets/earthquakes.geojson"
 

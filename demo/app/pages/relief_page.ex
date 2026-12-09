@@ -4,6 +4,12 @@ defmodule Demo.ReliefPage do
   route "/relief"
   layout Demo.MainLayout, page_title: "Colour relief - HoloMap", active: :relief
 
+  state :style, :map
+  state :dem, :string
+  state :ramp, :string
+  state :paper, :string
+  state :relief, :boolean
+
   # The elevation source of the terrain page: global coverage,
   # terrarium-encoded.
   @dem "https://tiles.mapterhorn.com/tilejson.json"

@@ -4,6 +4,12 @@ defmodule Demo.ResourcesPage do
   route "/resources"
   layout Demo.MainLayout, page_title: "Sprites and fonts - HoloMap", active: :resources
 
+  state :style, :map
+  state :sprite, :boolean
+  state :glyphs, :string
+  state :font_faces, :map
+  state :landmarks, :map
+
   # OpenFreeMap's keyless glyph server, which carries the Noto Sans the labels
   # name. The page's own style has no glyphs, so without these MapLibre draws
   # the labels with the device's fonts.

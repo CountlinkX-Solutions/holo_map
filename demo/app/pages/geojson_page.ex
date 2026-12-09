@@ -4,6 +4,17 @@ defmodule Demo.GeoJSONPage do
   route "/geojson"
   layout Demo.MainLayout, page_title: "GeoJSON layers - HoloMap", active: :geojson
 
+  state :style, :string
+  state :cities, :map
+  state :region, :string
+  state :colour, :string
+  state :selected, :string
+  state :hovered, :any
+  state :listed, :list
+  state :more, :boolean
+  state :centre, :string
+  state :answer_error, :string
+
   @style_url "https://demotiles.maplibre.org/style.json"
 
   @cities [

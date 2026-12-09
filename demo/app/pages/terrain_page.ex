@@ -4,6 +4,13 @@ defmodule Demo.TerrainPage do
   route "/terrain"
   layout Demo.MainLayout, page_title: "Terrain, hillshade and sky - HoloMap", active: :terrain
 
+  state :style, :string
+  state :dem, :string
+  state :exaggeration, :float
+  state :pitch, :integer
+  state :hillshade, :boolean
+  state :sky, :boolean
+
   # The elevation source MapLibre's own "Sky, Fog, Terrain" example uses.
   # Global coverage, terrarium-encoded.
   @dem "https://tiles.mapterhorn.com/tilejson.json"

@@ -4,6 +4,16 @@ defmodule Demo.ExtrusionPage do
   route "/extrusion"
   layout Demo.MainLayout, page_title: "3D extrusion - HoloMap", active: :extrusion
 
+  state :basemap, :string
+  state :before_labels, :string
+  state :osm_tiles, :list
+  state :street_style, :map
+  state :blocks, :map
+  state :scale, :integer
+  state :base_visible, :boolean
+  state :light, :map
+  state :light_name, :string
+
   # The basemap MapLibre's own "Display buildings in 3D" example uses: a free,
   # keyless vector style whose `openmaptiles` source carries a `building` layer
   # with per-building heights from OpenStreetMap.
