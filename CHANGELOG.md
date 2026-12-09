@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-09
+
 ### Fixed
 
 - A map on a page the browser goes Back or Forward to starts again and works
@@ -1107,7 +1109,8 @@ can break an application that upgrades are marked **Breaking** below.
 - Elixir 1.19+, OTP 28.1+, Hologram 0.11+
 - MapLibre GL JS 6.x, installed and served by the host application
 
-[Unreleased]: https://github.com/CountlinkX-Solutions/holo_map/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/CountlinkX-Solutions/holo_map/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/CountlinkX-Solutions/holo_map/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/CountlinkX-Solutions/holo_map/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/CountlinkX-Solutions/holo_map/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/CountlinkX-Solutions/holo_map/compare/v0.2.0...v0.3.0
