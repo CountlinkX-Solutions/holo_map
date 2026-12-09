@@ -812,8 +812,24 @@ defmodule HoloMap.MapTest do
       {component, _server} =
         HoloMap.Map.init(%{cid: "explorer"}, %Hologram.Component{}, %Hologram.Server{})
 
-      assert component.state.map_cid == "explorer"
-      assert %Hologram.Component.Action{name: :__holo_map_boot__} = component.next_action
+      assert %Hologram.Component.Action{name: :__holo_map_boot__, params: %{cid: "explorer"}} =
+               component.next_action
+    end
+
+    # Hologram 0.13 raises Hologram.StateError for a state key the component
+    # does not declare, and a component's state is the application's to read.
+    # The map needs nothing there: the boot action gets the cid as a param.
+    test "keeps no state of its own" do
+      {component, _server} =
+        HoloMap.Map.init(%{cid: "explorer"}, %Hologram.Component{}, %Hologram.Server{})
+
+      assert component.state == %{}
+    end
+
+    test "the boot action boots the map the param names, reading no state" do
+      component = %Hologram.Component{state: %{}}
+
+      assert HoloMap.Map.action(:__holo_map_boot__, %{cid: "explorer"}, component) == component
     end
 
     test "publishes its cid on the context children read from" do
@@ -826,8 +842,11 @@ defmodule HoloMap.MapTest do
     test "the client-side init does the same" do
       component = HoloMap.Map.init(%{cid: "explorer"}, %Hologram.Component{})
 
-      assert component.state.map_cid == "explorer"
+      assert component.state == %{}
       assert component.emitted_context[HoloMap.Def.context_key()] == "explorer"
+
+      assert %Hologram.Component.Action{name: :__holo_map_boot__, params: %{cid: "explorer"}} =
+               component.next_action
     end
   end
 end
