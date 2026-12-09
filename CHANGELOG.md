@@ -8,8 +8,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 This release moves `HoloMap` to Hologram 0.13, which fixes a stored XSS in
 server-rendered pages. An application on `HoloMap` 0.4 changes this when it
-upgrades, and the Installation guide's "Upgrading from HoloMap 0.4" section
-has the details:
+upgrades, and the Installation guide's "Upgrading from an earlier release"
+section has the details:
 
 1. Require `{:hologram, "~> 0.13.0"}` together with this release; 0.4 requires
    Hologram 0.12, and this release requires 0.13.
