@@ -264,6 +264,25 @@ describe("HoloMap.Layer.Custom", () => {
     assert.deepEqual(handle.map.getLayersOrder(), ["land", "glow", "three", "over"]);
   });
 
+  // A diff leaves a custom layer where it was, here where the page's script
+  // moved it, just above the style's layer its before_id names. Putting it
+  // back takes one move either way, and the one that moves is the runtime's.
+  test("moves only its own layers to put one back beneath a style's layer after a diff", async () => {
+    const three = registerLayer();
+    const handle = await mapWith([
+      customLayer("three", three.name, { beforeId: "labels" }),
+      background("over"),
+    ]);
+    window.HoloMap.map(handle.cid).moveLayer("three", "over");
+    assert.deepEqual(handle.map.getLayersOrder(), ["background", "labels", "three", "over"]);
+    handle.map.calls.length = 0;
+
+    await changeStyle(handle, { layers: [{ id: "land", type: "background" }, ...BASEMAP.layers] });
+
+    assert.deepEqual(handle.map.getLayersOrder(), ["land", "background", "three", "labels", "over"]);
+    assert.deepEqual(handle.map.callsTo("moveLayer"), [["three", "labels"]]);
+  });
+
   // MapLibre drops the custom layers of a style it replaces without calling
   // their onRemove (_updateStyle in src/ui/map.ts), so the runtime does.
   test("calls onRemove for MapLibre on a style built from scratch, and adds the object again in its place", async () => {

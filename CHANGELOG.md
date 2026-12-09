@@ -52,12 +52,15 @@ The changes that can break an application are marked **Breaking** below.
   elements, and the browser runtime now moves the layers in MapLibre's stack
   to where the template puts them, and the markers' elements among the map's
   markers, so that each marker is drawn over the ones declared before it.
-  Every layer and marker stays the object it was. Before, a reorder left
-  both as they were: MapLibre's stack no longer matched the template, which
-  `HoloMap.Layer`'s Ordering section says it follows, and the markers kept
-  the order they were added in. A marker added after the others, rendered
-  conditionally or built again for an option MapLibre takes only at build
-  time, still goes on top of them until a reorder.
+  Only the layers and markers out of place move, as few as can be: one item
+  moved anywhere in the list costs one `moveLayer` or one move of a marker's
+  element, and a list whose layers MapLibre already stacks in the new order
+  moves none. Every layer and marker stays the object it was. Before, a
+  reorder left both as they were: MapLibre's stack no longer matched the
+  template, which `HoloMap.Layer`'s Ordering section says it follows, and the
+  markers kept the order they were added in. A marker added after the
+  others, rendered conditionally or built again for an option MapLibre takes
+  only at build time, still goes on top of them until a reorder.
 
 - The README, the guides and the modules' examples describe Hologram 0.13:
   every example that puts state declares it, the Installation guide's
